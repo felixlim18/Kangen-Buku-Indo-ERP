@@ -302,7 +302,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
   return (
     <>
       {/* ── TOP BAR · the "bound edge" ────────────────────────────────────── */}
-      <header className="md:hidden kbi-mtop">
+      <header className={`md:hidden kbi-mtop ${currentTab === 'purchases' ? 'kbi-mtop--po' : ''}`}>
         <div className="kbi-mtop__left">
           {currentTab !== 'dashboard' && currentTab !== 'sales' && currentTab !== 'purchases' ? (
             <button

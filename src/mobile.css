@@ -320,6 +320,24 @@
   }
   .dark .kbi-mtop__icon.is-active { color: #06120D; }
 
+  /* Tab Purchase Orders: bar atas menyatu dengan header gradien hijau-tosca di halaman */
+  .kbi-mtop.kbi-mtop--po {
+    background: linear-gradient(100deg, #D6F5E7 0%, #D3EFF4 100%);
+    border-bottom-color: transparent;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    align-items: flex-end;
+    padding-bottom: 4px;
+  }
+  .kbi-mtop--po::after { display: none; }
+  .kbi-mtop--po .kbi-mtop__title { font-family: 'Nunito', sans-serif; font-size: 24px; font-weight: 900; letter-spacing: -.02em; line-height: 1.1; color: #10261F; }
+  .kbi-mtop--po .kbi-mtop__eyebrow { display: none; }
+  .kbi-mtop--po .kbi-mtop__icon { background: rgba(255,255,255,.75); border-color: transparent; color: #10261F; }
+  .dark .kbi-mtop.kbi-mtop--po { background: linear-gradient(100deg, #022c22 0%, #083344 100%); }
+  .dark .kbi-mtop--po .kbi-mtop__title { color: #fff; }
+  .kbi-main.kbi-main--po { background: #F3FAF7; }
+  .dark .kbi-main.kbi-main--po { background: #0c0a12; }
+
   /* ─────────────────────────────────────────────────────────────────────────
      5 · BOTTOM DOCK — the floating "shelf"
      Not an edge-to-edge bar. A detached, rounded shelf with a bookmark

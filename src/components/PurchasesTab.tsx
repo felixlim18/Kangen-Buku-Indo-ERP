@@ -66,7 +66,7 @@ import { Decimal } from 'decimal.js';
 import { Eye, Pencil, ChevronLeft, Edit2, LayoutGrid, PackageCheck, Package, X, Check, Search, Calendar, ChevronDown, ChevronUp, Trash2, Printer, Plus, SlidersHorizontal } from 'lucide-react';
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
 
-import { FileSpreadsheet, Download, Upload, CheckCircle2, BookOpen, Copy, Loader2, AlertTriangle, RefreshCw, RotateCcw, Scan, Truck, ChevronRight, AlertCircle, MessageSquareWarning, MoreHorizontal, Settings, History, Lock } from 'lucide-react';
+import { FileSpreadsheet, Download, Upload, CheckCircle2, BookOpen, Copy, Loader2, AlertTriangle, RefreshCw, RotateCcw, Scan, Truck, ChevronRight, AlertCircle, MessageSquareWarning, Settings, History, Lock } from 'lucide-react';
 import { PurchaseOrderMobileFilter } from './purchases/PurchaseOrderMobileFilter';
 import { SellerShippedChecklist, type PoShippingMark, getPoShippingAlertRank, poShippingAlertCardClass } from './purchases/SellerShippedChecklist';
 import { PurchaseOrderMobileCard } from './purchases/PurchaseOrderMobileCard';
@@ -350,12 +350,9 @@ export const PurchasesTab = () => {
   const { collapsed: sidebarCollapsed, sidebarHidden } = useSidebar();
   
   const [isMobileScreen, setIsMobileScreen] = useState(typeof window !== 'undefined' ? window.innerWidth < 768 : false);
-  const [isActionsOpen, setIsActionsOpen] = useState(false);
   const [isFilterDrawerOpen, setIsFilterDrawerOpen] = useState(false);
-  const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
 
   useEffect(() => {
-    setPortalTarget(document.getElementById('top-header-actions-portal'));
     const handleResize = () => setIsMobileScreen(window.innerWidth < 768);
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
@@ -4599,19 +4596,6 @@ export const PurchasesTab = () => {
 
   return (
     <div className="space-y-4 animate-fade-in select-text">
-      {/* Portal for Mobile Topbar Actions */}
-      {portalTarget && isMobileScreen && hasPerm('purchases.import') && createPortal(
-        <button
-          type="button"
-          className="flex items-center justify-center w-9 h-9 rounded-full bg-transparent active:bg-neutral-200/50 dark:active:bg-neutral-800 text-[#3d4451] dark:text-neutral-200 transition"
-          onClick={() => setIsActionsOpen(true)}
-          aria-label="Aksi lainnya"
-        >
-          <MoreHorizontal className="w-[22px] h-[22px]" />
-        </button>,
-        portalTarget
-      )}
-
       {/* Header Panel / Masthead */}
       <div className="hidden md:flex bg-white dark:bg-neutral-900 border border-[#E7E1D2] dark:border-neutral-800 rounded-[14px] p-4 sm:p-5 shadow-xs flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
@@ -5030,6 +5014,16 @@ export const PurchasesTab = () => {
 
                 {/* 4a. MOBILE SEARCH & FILTER BAR (<768px) */}
                 <PurchaseOrderMobileFilter
+                  resultCount={filteredPOs.length}
+                  onScan={hasPerm('purchases.receive') ? () => {
+                    setScanSuccessToast(null);
+                    setScanErrorToast(null);
+                    setKodeEkspedisi("");
+                    setTempKodeEkspedisi("");
+                    setScanStep(1);
+                    scanStepRef.current = 1;
+                    setIsBulkReceiveScanOpen(true);
+                  } : undefined}
                   activeFilterTab={poStatusFilter}
                   setActiveFilterTab={(tab) => {
                     setPoStatusFilter(tab);
@@ -5729,7 +5723,7 @@ export const PurchasesTab = () => {
           </div>
 
           {/* 4b. MOBILE PURCHASE ORDER CARDS (<768px) */}
-          <div className="md:hidden space-y-3">
+          <div className="md:hidden space-y-3.5">
             {paginatedPOs.map((po, poIdx) => {
               const poPlatform = platforms.find(p => p.id === po.supplierId);
               return (
@@ -5749,18 +5743,18 @@ export const PurchasesTab = () => {
                       onConfirm: () => handleRevertPOStatus(targetPo)
                     });
                   }}
-                  onDeletePO={(targetPo) => setDeleteConfirmPoId(targetPo.id)}
+                  onDeletePO={(targetPo) => handleDeletePurchase({ preventDefault() {}, stopPropagation() {} } as React.MouseEvent, targetPo.id)}
                   onClosePO={(targetPo) => handleOpenClosePoModal(targetPo)}
                 />
               );
             })}
 
             {filteredPOs.length === 0 && (
-              <div className="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-200 dark:border-neutral-800 p-8 text-center space-y-2">
-                <div className="w-10 h-10 rounded-full bg-neutral-100 dark:bg-neutral-800 text-neutral-400 mx-auto flex items-center justify-center">
+              <div className="bg-white dark:bg-neutral-900 rounded-[26px] p-8 text-center space-y-2 font-['Nunito']">
+                <div className="w-12 h-12 rounded-full bg-[#E0F4EC] dark:bg-emerald-950/40 text-[#047857] mx-auto flex items-center justify-center">
                   <Search className="w-5 h-5" />
                 </div>
-                <p className="text-xs font-semibold text-neutral-600 dark:text-neutral-300">
+                <p className="text-[14px] font-bold text-[#536861] dark:text-neutral-300">
                   Tidak ada data pembelian yang cocok dengan filter ini.
                 </p>
               </div>
@@ -5768,7 +5762,7 @@ export const PurchasesTab = () => {
           </div>
 
             {paginatedPOs.length === 0 && (
-              <div className="p-12 text-center text-[#AB9F92] dark:text-neutral-500 font-semibold border border-dashed border-[#E9E2D8] dark:border-neutral-800 rounded-2xl bg-white/40 dark:bg-neutral-900/20 font-text">
+              <div className="hidden md:block p-12 text-center text-[#AB9F92] dark:text-neutral-500 font-semibold border border-dashed border-[#E9E2D8] dark:border-neutral-800 rounded-2xl bg-white/40 dark:bg-neutral-900/20 font-text">
                 Tidak ada data pembelian yang cocok dengan filter penelusuran.
               </div>
             )}
@@ -9205,75 +9199,11 @@ export const PurchasesTab = () => {
         document.body,
       )}
 
-      {/* Mobile Actions Bottom Sheet */}
-      {isActionsOpen && createPortal(
-        <div
-          className="md:hidden kbi-msheet-scrim"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Aksi Pembelian"
-          onClick={(e) => { if (e.target === e.currentTarget) setIsActionsOpen(false); }}
-        >
-          <div className="kbi-msheet">
-            <div className="kbi-msheet__grip"><span /></div>
-            <div className="kbi-msheet__head">
-              <div className="kbi-msheet__headrow">
-                <div>
-                  <h2 className="kbi-msheet__title">Aksi Lainnya</h2>
-                  <p className="kbi-msheet__sub">Purchase Orders</p>
-                </div>
-                <button
-                  type="button"
-                  className="kbi-msheet__close"
-                  onClick={() => setIsActionsOpen(false)}
-                  aria-label="Tutup"
-                >
-                  <X className="h-5 w-5" />
-                </button>
-              </div>
-            </div>
-            <div className="kbi-msheet__body">
-              {[
-                { icon: LayoutGrid, label: 'Platform Pembelian', hint: 'Pengaturan sumber platform', run: () => setIsPlatformOpen(true), show: true },
-                { icon: Scan, label: 'Terima Barang', hint: 'Scan untuk terima PO banyak sekaligus', run: () => {
-                  setScanSuccessToast(null);
-                  setScanErrorToast(null);
-                  setKodeEkspedisi("");
-                  setTempKodeEkspedisi("");
-                  setScanStep(1);
-                  scanStepRef.current = 1;
-                  setIsBulkReceiveScanOpen(true);
-                }, show: hasPerm('purchases.receive') },
-                { icon: Upload, label: 'Import Excel / CSV', hint: 'Unggah PO dari berkas', run: () => {
-                  setCsvPlatformId('');
-                  setCsvValidationResult(null);
-                  setIsCsvUploadOpen(true);
-                }, show: hasPerm('purchases.import') },
-              ].filter(a => a.show).map(({ icon: Icon, label, hint, run }) => (
-                <button
-                  key={label}
-                  type="button"
-                  className="kbi-sosheet__row"
-                  onClick={() => { setIsActionsOpen(false); run(); }}
-                >
-                  <span className="kbi-sosheet__icon"><Icon className="w-[18px] h-[18px]" /></span>
-                  <span className="kbi-sosheet__text">
-                    <span className="kbi-sosheet__label">{label}</span>
-                    <span className="kbi-sosheet__hint">{hint}</span>
-                  </span>
-                  <ChevronRight className="w-4 h-4 kbi-sosheet__chev" />
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>,
-        document.body,
-      )}
-
       {/* 5. Mobile Purchase Detail Drawer */}
       {viewingDetailPo && isMobileScreen && (
         <PurchaseDetailDrawer
-          po={viewingDetailPo}
+          po={purchaseOrders.find(p => p.id === viewingDetailPo.id) || viewingDetailPo}
+          onSellerShippedChange={handleSetSellerShipped}
           isOpen={!!viewingDetailPo && isMobileScreen}
           onClose={() => setViewingDetailPo(null)}
           books={books}
