@@ -91,6 +91,17 @@ video.environment-facing-camera {
   -webkit-transform: none !important;
 }
 
+/* Terima Barang Massal mobile: video kamera memenuhi layar, bingkai bidik digambar sendiri */
+.kbi-bulk-cam video {
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: cover !important;
+  border-radius: 0 !important;
+}
+.kbi-bulk-cam #qr-shaded-region {
+  display: none !important;
+}
+
 input[type="number"]::-webkit-outer-spin-button,
 input[type="number"]::-webkit-inner-spin-button {
   -webkit-appearance: none;

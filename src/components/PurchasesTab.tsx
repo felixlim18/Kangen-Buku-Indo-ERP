@@ -71,6 +71,8 @@ import { PurchaseOrderMobileFilter } from './purchases/PurchaseOrderMobileFilter
 import { SellerShippedChecklist, type PoShippingMark, getPoShippingAlertRank, poShippingAlertCardClass } from './purchases/SellerShippedChecklist';
 import { PurchaseOrderMobileCard } from './purchases/PurchaseOrderMobileCard';
 import { PurchaseDetailDrawer } from './purchases/PurchaseDetailDrawer';
+import { PurchaseReceiveSheet } from './purchases/PurchaseReceiveSheet';
+import { PurchaseBulkReceiveMobile } from './purchases/PurchaseBulkReceiveMobile';
 
 const PriceMismatchBadge = ({ item, idx, pricingTiers, currentFXRate, selectedPlatform, catalogBook, onReviewAction }: any) => {
   const [isOpen, setIsOpen] = useState(false);
@@ -285,7 +287,7 @@ export const PurchasesTab = () => {
   const setCsvPlatformId = (id: any) => {};
   const formatToHTMLDate = (date: any) => formatToHTMLDateImpl(date);
 
-  const [poStatusFilter, setPoStatusFilter] = useState('Semua');
+  const [poStatusFilter, setPoStatusFilter] = useState('Menunggu');
   const [sellerShippedFilter, setSellerShippedFilter] = useState<'all' | 'shipped' | 'not_shipped'>('all');
   const [arrivedFilter, setArrivedFilter] = useState<'all' | 'arrived' | 'not_arrived'>('all');
   const [currentPage, setCurrentPage] = useState(1);
@@ -7484,8 +7486,31 @@ export const PurchasesTab = () => {
         </div>
       )}
 
+      {/* Terima Barang versi mobile: lembar dari bawah */}
+      {isReceiveOpen && selectedPo && isMobileScreen && (
+        <PurchaseReceiveSheet
+          po={selectedPo}
+          platformName={platforms.find(p => p.id === selectedPo.supplierId)?.name || selectedPo.supplierName || ''}
+          books={books}
+          receiveDate={receiveDate}
+          setReceiveDate={setReceiveDate}
+          kodeEkspedisi={receiveKodeEkspedisi}
+          setKodeEkspedisi={setReceiveKodeEkspedisi}
+          freightRecords={getPendingFreightInRecords()}
+          itemsState={receiveItemsState as any}
+          onStep={handleStep}
+          onDirectInput={handleDirectInput}
+          parseQty={parseCommasToNumber}
+          note={receiveNoteGlobal}
+          setNote={setReceiveNoteGlobal}
+          isProcessing={isProcessingReceive}
+          onSubmit={handleProcessReceiveGoods}
+          onClose={() => setIsReceiveOpen(false)}
+        />
+      )}
+
       {/* Warehouse Goods Receipt Modal (Diterima / Cancel) */}
-      {isReceiveOpen && selectedPo && (
+      {isReceiveOpen && selectedPo && !isMobileScreen && (
         <div 
           onClick={(e) => {
             if (e.target === e.currentTarget) {
@@ -8311,7 +8336,74 @@ export const PurchasesTab = () => {
       })()}
 
       {/* Large Full-Screen Barcode & QR Scanner Modal View for Bulk Receiving — Redesign */}
-      {isBulkReceiveScanOpen && (
+      {/* Terima Barang Massal versi mobile (kamera penuh + antrean di lembar bawah) */}
+      {isBulkReceiveScanOpen && isMobileScreen && (
+        <PurchaseBulkReceiveMobile
+          step={scanStep}
+          freightRecords={getPendingFreightInRecords()}
+          tempKode={tempKodeEkspedisi}
+          setTempKode={setTempKodeEkspedisi}
+          activeKode={kodeEkspedisi}
+          onUseFreight={() => {
+            const cleanCode = tempKodeEkspedisi.trim().toUpperCase();
+            if (getFreightStatus(cleanCode) === 'Completed') {
+              alert(`Nomor Freight-In "${cleanCode}" sudah dijurnalkan (dikapitalisasi) dan tidak boleh digunakan lagi.`);
+              return;
+            }
+            setKodeEkspedisi(cleanCode);
+            setScanSuccessToast(`Nomor Freight-In "${cleanCode}" dipilih.`);
+            setScanStep(2);
+            scanStepRef.current = 2;
+            setTimeout(() => setScanSuccessToast(null), 3500);
+          }}
+          onSkipFreight={() => {
+            setKodeEkspedisi("");
+            setScanStep(2);
+            scanStepRef.current = 2;
+            setScanSuccessToast("Langkah 1 dilewati (Tanpa Kode Freight-In).");
+            setTimeout(() => setScanSuccessToast(null), 3000);
+          }}
+          onChangeFreight={() => {
+            setScanStep(1);
+            scanStepRef.current = 1;
+          }}
+          cameraFacing={bulkCameraFacingMode}
+          isSwitchingCamera={isSwitchingCamera}
+          onToggleCamera={toggleBulkCameraFacingMode}
+          query={bulkScanSearchQuery}
+          setQuery={setBulkScanSearchQuery}
+          suggestions={bulkScanSuggestions}
+          onPickSuggestion={(po, value) => addPoToScanQueue(po, value)}
+          onSubmitSearch={handleBulkManualSearchSubmit}
+          scannedPos={scannedPos}
+          expandedId={expandedScannedPoId}
+          setExpandedId={setExpandedScannedPoId}
+          platformName={(supplierId, fallback) => platforms.find(p => p.id === supplierId)?.name || fallback || 'Supplier'}
+          onRemove={(id) => {
+            setScannedPos(prev => prev.filter(item => item.id !== id));
+            if (expandedScannedPoId === id) setExpandedScannedPoId(null);
+          }}
+          onSetQty={(entryId, bookId, value) => {
+            setScannedPos(prev => prev.map(old => old.id === entryId
+              ? { ...old, receiveItemsState: { ...old.receiveItemsState, [bookId]: { ...(old.receiveItemsState?.[bookId] || { isCancelled: false }), qtyReceivedThisTime: value } } }
+              : old));
+          }}
+          onSaveOne={(id) => handleSaveBulkScannedPO(id)}
+          hasExceeded={computeHasAnyQtyExceeded}
+          onAcceptAll={handleAcceptAllScanned}
+          isAcceptingAll={isAcceptingAll}
+          acceptAllDone={acceptAllDone}
+          successToast={scanSuccessToast}
+          errorToast={scanErrorToast}
+          onDismissToast={() => { setScanErrorToast(null); setScanSuccessToast(null); }}
+          onClose={async () => {
+            await handleStopBulkReceiveScan();
+            setIsBulkReceiveScanOpen(false);
+          }}
+        />
+      )}
+
+      {isBulkReceiveScanOpen && !isMobileScreen && (
         <div 
           onClick={async (e) => {
             if (e.target === e.currentTarget) {

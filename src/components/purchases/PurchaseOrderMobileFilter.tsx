@@ -57,14 +57,14 @@ const MONTHS = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 
 const WEEKDAYS = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
 
 const pillClass = (active: boolean) =>
-  `flex-1 min-h-[42px] px-3 rounded-full border-[1.5px] text-[14px] font-extrabold transition cursor-pointer active:scale-[0.98] ${
+  `flex-1 min-h-[42px] px-3 rounded-full border-[1.5px] text-[14px] font-medium transition cursor-pointer active:scale-[0.98] ${
     active
       ? 'bg-gradient-to-r from-[#047857] to-[#0E7490] border-transparent text-white shadow-[0_6px_14px_-8px_rgba(4,120,87,0.7)]'
       : 'bg-white dark:bg-neutral-900 border-[#DCEDE6] dark:border-neutral-700 text-[#10261F] dark:text-neutral-200'
   }`;
 const segWrap = 'flex bg-[#F0F8F4] dark:bg-neutral-800 rounded-2xl p-1 gap-0.5';
 const segClass = (active: boolean) =>
-  `flex-1 min-h-[42px] rounded-xl text-[13.5px] font-extrabold transition cursor-pointer ${
+  `flex-1 min-h-[42px] rounded-xl text-[13.5px] font-medium transition cursor-pointer ${
     active ? 'bg-white dark:bg-neutral-950 text-[#047857] dark:text-emerald-300 shadow-[0_2px_8px_rgba(4,120,87,0.14)]' : 'text-[#536861] dark:text-neutral-400'
   }`;
 
@@ -265,11 +265,11 @@ export const PurchaseOrderMobileFilter: React.FC<PurchaseOrderMobileFilterProps>
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
 
   const statusTabs = [
-    { key: 'Semua', count: allCount },
     { key: 'Menunggu', count: pendingCount },
     { key: 'Sebagian', count: partialCount },
     { key: 'Diterima', count: receivedCount },
     { key: 'Cancel', count: cancelledCount },
+    { key: 'Semua', count: allCount },
   ];
 
   const isPlatformActive = Boolean(selectedPlatform && selectedPlatform !== 'all' && selectedPlatform !== '');
@@ -353,13 +353,13 @@ export const PurchaseOrderMobileFilter: React.FC<PurchaseOrderMobileFilterProps>
               type="button"
               aria-pressed={isActive}
               onClick={() => setActiveFilterTab(tab.key)}
-              className={`flex-1 min-w-0 min-h-[46px] rounded-[14px] flex flex-col items-center justify-center leading-[1.1] text-[11.5px] font-bold transition cursor-pointer select-none ${
+              className={`flex-1 min-w-0 min-h-[46px] rounded-[14px] flex flex-col items-center justify-center leading-[1.1] text-[11.5px] font-medium transition cursor-pointer select-none ${
                 isActive
                   ? 'bg-white dark:bg-neutral-950 text-[#047857] dark:text-emerald-300 shadow-[0_2px_8px_rgba(4,120,87,0.14)]'
                   : 'text-[#536861] dark:text-neutral-400'
               }`}
             >
-              <b className="text-[15px] font-black">{tab.count}</b>
+              <span className="text-[15px] font-medium">{tab.count}</span>
               {tab.key}
             </button>
           );
@@ -413,7 +413,7 @@ export const PurchaseOrderMobileFilter: React.FC<PurchaseOrderMobileFilterProps>
                 <div className="px-5 pt-3.5 pb-5 space-y-6 overflow-y-auto flex-1" data-vaul-no-drag>
                   {/* Periode */}
                   <div className="space-y-2.5">
-                    <label className="block text-[13px] font-extrabold text-[#536861] dark:text-neutral-400">Periode tanggal PO</label>
+                    <label className="block text-[13px] font-medium text-[#536861] dark:text-neutral-400">Periode tanggal PO</label>
                     <div className="flex gap-2">
                       {DATE_PRESETS.map((preset) => (
                         <button
@@ -436,10 +436,10 @@ export const PurchaseOrderMobileFilter: React.FC<PurchaseOrderMobileFilterProps>
                         <CalendarDays className="w-[18px] h-[18px]" strokeWidth={2.2} />
                       </span>
                       <span className="flex-1 min-w-0 flex flex-col leading-tight">
-                        <small className="text-[12px] font-bold text-[#536861] dark:text-neutral-400">
+                        <small className="text-[12px] font-normal text-[#536861] dark:text-neutral-400">
                           {activePreset === 'Custom' ? 'Tanggal pilihan' : activePreset === 'Semua' ? 'Pilih tanggal sendiri' : activePreset}
                         </small>
-                        <b className="text-[15.5px] font-black">
+                        <b className="text-[15.5px] font-medium">
                           {startDate ? `${formatDate(startDate)}  –  ${formatDate(endDate || startDate)}` : 'Semua tanggal'}
                         </b>
                       </span>
@@ -450,7 +450,7 @@ export const PurchaseOrderMobileFilter: React.FC<PurchaseOrderMobileFilterProps>
                   {/* Platform: grid dua kolom, platform berikutnya turun ke baris bawah */}
                   {platforms.length > 0 && setSelectedPlatform && (
                     <div className="space-y-2.5">
-                      <label className="block text-[13px] font-extrabold text-[#536861] dark:text-neutral-400">Platform</label>
+                      <label className="block text-[13px] font-medium text-[#536861] dark:text-neutral-400">Platform</label>
                       <div className="grid grid-cols-2 gap-2">
                         {[{ id: '', name: 'Semua Platform' }, ...platforms].map((plat) => {
                           const isSelected = plat.id === '' ? !isPlatformActive : selectedPlatform === plat.id;
@@ -460,7 +460,7 @@ export const PurchaseOrderMobileFilter: React.FC<PurchaseOrderMobileFilterProps>
                               type="button"
                               aria-pressed={isSelected}
                               onClick={() => setSelectedPlatform(plat.id)}
-                              className={`flex items-center gap-2.5 min-h-[50px] px-3.5 rounded-2xl border-[1.5px] text-[14px] font-extrabold text-left min-w-0 transition cursor-pointer ${
+                              className={`flex items-center gap-2.5 min-h-[50px] px-3.5 rounded-2xl border-[1.5px] text-[14px] font-medium text-left min-w-0 transition cursor-pointer ${
                                 isSelected
                                   ? 'border-[#047857] bg-[#F0F8F4] dark:bg-emerald-950/40'
                                   : 'border-[#DCEDE6] dark:border-neutral-700 bg-white dark:bg-neutral-900'
@@ -481,7 +481,7 @@ export const PurchaseOrderMobileFilter: React.FC<PurchaseOrderMobileFilterProps>
 
                   {setSellerShippedFilter && (
                     <div className="space-y-2.5">
-                      <label className="block text-[13px] font-extrabold text-[#536861] dark:text-neutral-400">Pengiriman penjual</label>
+                      <label className="block text-[13px] font-medium text-[#536861] dark:text-neutral-400">Pengiriman penjual</label>
                       <div role="group" aria-label="Pengiriman penjual" className={segWrap}>
                         {([['all', 'Semua'], ['shipped', 'Sudah dikirim'], ['not_shipped', 'Belum']] as const).map(([key, label]) => (
                           <button key={key} type="button" aria-pressed={sellerShippedFilter === key} onClick={() => setSellerShippedFilter(key)} className={segClass(sellerShippedFilter === key)}>
@@ -494,7 +494,7 @@ export const PurchaseOrderMobileFilter: React.FC<PurchaseOrderMobileFilterProps>
 
                   {setArrivedFilter && (
                     <div className="space-y-2.5">
-                      <label className="block text-[13px] font-extrabold text-[#536861] dark:text-neutral-400">Sampai di ekspedisi</label>
+                      <label className="block text-[13px] font-medium text-[#536861] dark:text-neutral-400">Sampai di ekspedisi</label>
                       <div role="group" aria-label="Sampai di ekspedisi" className={segWrap}>
                         {([['all', 'Semua'], ['arrived', 'Sudah sampai'], ['not_arrived', 'Belum']] as const).map(([key, label]) => (
                           <button key={key} type="button" aria-pressed={arrivedFilter === key} onClick={() => setArrivedFilter(key)} className={segClass(arrivedFilter === key)}>
