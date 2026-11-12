@@ -1,6 +1,7 @@
-// Halaman Shopee 全家店到店寄件單: labelnya bitmap di <canvas> yang jauh lebih lebar dari kertas.
-// Tiap label dipotong dari bingkainya ke halaman sendiri (kertas 4x6 in, tanpa atur scale), dan QR digambar ulang sebagai vektor.
-// Halaman membuka dialog cetak sendiri setelah semua label digambar, jadi penyusunan dilakukan di beforeprint.
+// Halaman Shopee 全家店到店寄件單: tiap lembar A4 berupa satu gambar (<img>; versi lama <canvas>) berisi sampai 4 label
+// dengan garis potong. Tiap label dipotong dari bingkainya ke halaman sendiri (kertas 4x6 in, tanpa atur scale), QR digambar
+// ulang sebagai vektor, dan halaman diurutkan mengikuti modal ERP (nomor order Shopee dibaca dari isi QR).
+// Disusun begitu gambar selesai dimuat, jadi tampilan layar sama dengan hasil cetak; selesai -> data-kbi-label-layout.
 (() => {
   const PAGE_W = '4in';
   const PAGE_H = '6in';
@@ -173,16 +174,40 @@
     return { page, label };
   }
 
-  // Satu halaman per label di canvas; kalau bingkai tidak ketemu, canvas dipakai apa adanya
-  function buildPages(source) {
+  function toCanvas(el) {
+    if (el instanceof HTMLCanvasElement) return el;
+    const c = document.createElement('canvas');
+    c.width = el.naturalWidth;
+    c.height = el.naturalHeight;
+    c.getContext('2d').drawImage(el, 0, 0);
+    return c;
+  }
+
+  function crop(source, x, y, w, h) {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(source, x, y, w, h, 0, 0, w, h);
+    return c;
+  }
+
+  // Satu halaman per label; kalau bingkai tidak ketemu, gambar dipakai apa adanya
+  function buildPages(el) {
+    let source = null;
     let px = null;
-    try { px = reader(source); } catch { /* canvas tidak bisa dibaca: pakai apa adanya */ }
+    try {
+      source = toCanvas(el);
+      px = reader(source);
+    } catch { /* gambar tidak bisa dibaca: pakai apa adanya */ }
     const frames = px ? findFrames(px) : [];
     if (frames.length === 0) {
       const { page, label } = newPage();
-      label.style.aspectRatio = `${source.width} / ${source.height}`;
-      label.append(source);
-      return [page];
+      label.style.aspectRatio = `${el.naturalWidth || el.width} / ${el.naturalHeight || el.height}`;
+      label.append(el);
+      return [{ page }];
     }
     return frames.map((frame) => buildPage(source, px, frame));
   }
@@ -198,33 +223,66 @@
     };
     const w = f.r - f.l + 1;
     const h = f.b - f.t + 1;
-    const out = document.createElement('canvas');
-    out.width = w;
-    out.height = h;
-    const ctx = out.getContext('2d');
-    ctx.drawImage(source, f.l, f.t, w, h, 0, 0, w, h);
+    const out = crop(source, f.l, f.t, w, h);
     label.style.aspectRatio = `${w} / ${h}`;
     label.append(out);
 
+    const item = { page };
     const qr = findQr(px, frame);
-    const grid = qr && readModules(px, qr);
+    if (!qr) return item;
+    const margin = Math.round(qr.size * 0.15);
+    item.qrImage = crop(source, qr.x - margin, qr.y - margin, qr.size + 2 * margin, qr.size + 2 * margin);
+    const grid = readModules(px, qr);
     if (grid) {
-      const box = growQr(px, qr, grid);
+      const ctx = out.getContext('2d');
       ctx.fillStyle = '#fff';
-      ctx.fillRect(qr.x - f.l, qr.y - f.t, qr.size, qr.size);
-      label.append(qrSvg(grid, box, f, w, h));
+      ctx.fillRect(qr.x - f.l, qr.y - f.t, qr.size, qr.size + 2);
+      const svg = qrSvg(grid, growQr(px, qr, grid), f, w, h);
+      label.append(svg);
+      item.grid = grid;
+      item.restore = () => {
+        svg.remove();
+        ctx.drawImage(item.qrImage, qr.x - margin - f.l, qr.y - margin - f.t);
+      };
     }
-    return page;
+    return item;
   }
 
-  function apply() {
-    const pages = [...document.querySelectorAll('body > canvas')].flatMap(buildPages);
-    document.querySelectorAll('body > canvas').forEach((c) => c.remove());
-    document.body.append(...pages);
+  const detector = 'BarcodeDetector' in window ? new BarcodeDetector({ formats: ['qr_code'] }) : null;
+  const decode = async (canvas) => {
+    try { return (await detector.detect(canvas))[0]?.rawValue ?? null; } catch { return null; }
+  };
 
+  function gridCanvas(grid) {
+    const s = 6;
+    const c = document.createElement('canvas');
+    c.width = c.height = (grid.n + 8) * s;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.fillStyle = '#000';
+    grid.modules.forEach((line, r) => line.forEach((on, col) => { if (on) ctx.fillRect((col + 4) * s, (r + 4) * s, s, s); }));
+    return c;
+  }
+
+  // Isi QR asli: nomor order Shopee untuk urutan halaman. QR gambar ulang harus terbaca sama persis, kalau tidak QR asli dipakai.
+  async function checkQr(item) {
+    if (!detector || !item.qrImage) return;
+    const value = await decode(item.qrImage);
+    if (value === null) return;
+    if (item.grid && (await decode(gridCanvas(item.grid))) !== value) item.restore();
+    item.orderNo = value.split('||').map((x) => x.trim()).find((x) => /^\d{6}[A-Z0-9]{8}$/.test(x));
+  }
+
+  async function shipOrder() {
+    try { return (await chrome.storage.local.get('kbiShipOrder')).kbiShipOrder || []; } catch { return []; }
+  }
+
+  function addStyle() {
     const style = document.createElement('style');
     style.textContent = `
       @page { size: ${PAGE_W} ${PAGE_H}; margin: 0; }
+      body { margin: 0; }
       /* Tinggi dikurangi sedikit: tepat setinggi kertas bisa menghasilkan halaman kosong karena pembulatan */
       .kbi-page {
         width: ${PAGE_W}; height: calc(${PAGE_H} - 0.5mm); overflow: hidden;
@@ -233,14 +291,36 @@
       }
       .kbi-page:last-child { break-after: auto; }
       .kbi-label { position: relative; height: calc(${PAGE_H} - 2 * ${PAGE_PAD}); flex: none; }
-      .kbi-label canvas { display: block; width: 100% !important; height: 100% !important; }
+      .kbi-label canvas, .kbi-label img { display: block; width: 100% !important; height: 100% !important; }
       @media screen {
-        body { background: #eee; }
+        body { background: #eee; padding: 1px 0; }
         .kbi-page { background: #fff; margin: 12px auto; }
       }
     `;
     document.head.append(style);
   }
 
-  window.addEventListener('beforeprint', apply, { once: true });
+  let started = false;
+
+  // Saat dimuat hanya <img> (sudah lengkap); <canvas> versi lama baru lengkap saat halaman membuka dialog cetak
+  async function apply(selector) {
+    if (started) return;
+    const sources = [...document.querySelectorAll(selector)].filter((e) => (e.naturalWidth || e.width) >= 500);
+    if (sources.length === 0) return;
+    started = true;
+    const items = sources.flatMap(buildPages);
+    sources.filter((e) => !e.closest('.kbi-page')).forEach((e) => e.remove());
+    addStyle();
+    document.body.append(...items.map((i) => i.page));
+
+    await Promise.all(items.map(checkQr));
+    const rank = new Map((await shipOrder()).map((no, i) => [no, i]));
+    const rankOf = (item) => rank.get(item.orderNo) ?? Number.MAX_SAFE_INTEGER;
+    const sorted = items.map((item, i) => ({ item, i })).sort((a, b) => rankOf(a.item) - rankOf(b.item) || a.i - b.i);
+    document.body.append(...sorted.map((x) => x.item.page));
+    document.documentElement.dataset.kbiLabelLayout = String(items.length);
+  }
+
+  window.addEventListener('load', () => apply('img'), { once: true });
+  window.addEventListener('beforeprint', () => apply('img, canvas'));
 })();

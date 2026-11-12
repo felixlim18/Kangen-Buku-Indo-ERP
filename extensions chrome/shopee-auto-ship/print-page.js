@@ -6,13 +6,12 @@ const text = (el) => (el?.textContent || '').replace(/\s+/g, ' ').trim();
 
 let printStarted = false;
 let printEnded = false;
-window.addEventListener('beforeprint', () => {
-  printStarted = true;
-  // Halaman yang membuka dialog sendiri (全家) membekukan script ini sampai dialog ditutup: minta tab ditampilkan
-  // sekarang, kalau tidak dialognya tersembunyi di tab latar belakang. Di luar Print Resi ERP pesan ini diabaikan.
-  chrome.runtime.sendMessage({ type: 'PRINT_FOCUS' }).catch(() => {});
-});
+window.addEventListener('beforeprint', () => { printStarted = true; });
 window.addEventListener('afterprint', () => { printEnded = true; });
+
+const isFamilyMart = location.hostname === 'api.sls.shopee.tw';
+// Label 全家 dipotong per halaman oleh familymart-label-layout.js; tunggu selesai sebelum mencetak
+const layoutReady = () => !isFamilyMart || !!document.documentElement.dataset.kbiLabelLayout;
 
 async function waitFor(fn, timeoutMs, intervalMs = 300) {
   const end = Date.now() + timeoutMs;
@@ -53,6 +52,7 @@ async function printHtmlPage() {
   if (document.readyState !== 'complete') await new Promise((r) => window.addEventListener('load', r, { once: true }));
   await document.fonts?.ready;
   await sleep(2500); // tata letak label berubah sesaat setelah dimuat
+  await waitFor(layoutReady, 15000);
   await focusTab();
   if (printStarted) {
     // Halaman sudah membuka dialog cetak sendiri
@@ -80,10 +80,11 @@ if (document.readyState === 'loading') {
   chrome.runtime.sendMessage({ type: 'READY' });
 }
 
-// 7-11 dibuka manual dari tombol 下載所選文件 (bukan Print Resi ERP): tidak ada PRINT_STEP, buka dialog cetak sendiri
-if (location.hostname === 'epayment.7-11.com.tw') {
+// 7-11 / 全家 dibuka manual dari tombol 下載所選文件 (bukan Print Resi ERP): tidak ada PRINT_STEP, buka dialog cetak sendiri
+if (location.hostname === 'epayment.7-11.com.tw' || isFamilyMart) {
   window.addEventListener('load', () => {
-    setTimeout(() => {
+    setTimeout(async () => {
+      await waitFor(layoutReady, 15000);
       if (!stepReceived && !printStarted) window.print();
     }, 2500);
   }, { once: true });
