@@ -1090,7 +1090,7 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
                       <React.Fragment key={row.orderId || i}>
                         <div 
                           className={`grid gap-0 border-b border-[#dde4f0] transition-colors items-stretch
-                            ${row.status === 'success' ? 'bg-[#e5f5f0] shadow-[inset_3px_0_0_#12876b]' : row.status === 'error' ? 'bg-[#fbebea] shadow-[inset_3px_0_0_#b8433a]' : isSelected ? 'bg-[#edf4fc]' : i % 2 !== 0 ? 'bg-[#f8fafc]' : 'bg-white'}
+                            ${row.status === 'success' ? 'bg-[#e5f5f0] shadow-[inset_3px_0_0_#12876b]' : row.status === 'error' ? 'bg-[#fbebea] shadow-[inset_3px_0_0_#b8433a]' : isSelected ? 'bg-[#ece6fb] shadow-[inset_3px_0_0_#6d4fc2]' : i % 2 !== 0 ? 'bg-[#eef2f7]' : 'bg-white'}
                           `}
                           style={{ gridTemplateColumns: '48px 190px 300px 170px minmax(280px, 1fr) 80px minmax(120px, 200px) 210px' }}
                         >
