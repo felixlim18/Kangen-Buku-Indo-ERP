@@ -683,7 +683,7 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
   };
 
   // "Print Resi": cetak label lewat extension untuk order yang sudah punya resi, semua sekaligus,
-  // per bagian (Shopee 蝦皮店到店 / Shopee 7-ELEVEN / iOPEN Mall), atau per baris
+  // per bagian (Shopee 蝦皮店到店 / Shopee 7-ELEVEN / Shopee 全家 / iOPEN Mall), atau per baris
   const printTargets = rows
     .filter(r => r.status !== 'success')
     .map(r => ({ row: r, section: getPrintSection(r.orderNo, r.resi) }))

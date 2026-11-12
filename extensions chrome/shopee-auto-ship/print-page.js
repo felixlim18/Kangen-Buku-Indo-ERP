@@ -1,12 +1,17 @@
 // Halaman cetak label: Shopee /awbprint (蝦皮店到店), 7-11 交貨便服務單 (Shopee 7-ELEVEN),
-// iOPEN st711_c2c_od_print.php. Dijalankan di document_start supaya cetak otomatis dari halaman ikut terdeteksi.
+// 全家店到店寄件單 (Shopee 全家), iOPEN st711_c2c_od_print.php. Dijalankan di document_start supaya cetak otomatis dari halaman ikut terdeteksi.
 // Tombol "Print" di dialog cetak Chrome tetap ditekan user (extension tidak bisa menekannya).
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const text = (el) => (el?.textContent || '').replace(/\s+/g, ' ').trim();
 
 let printStarted = false;
 let printEnded = false;
-window.addEventListener('beforeprint', () => { printStarted = true; });
+window.addEventListener('beforeprint', () => {
+  printStarted = true;
+  // Halaman yang membuka dialog sendiri (全家) membekukan script ini sampai dialog ditutup: minta tab ditampilkan
+  // sekarang, kalau tidak dialognya tersembunyi di tab latar belakang. Di luar Print Resi ERP pesan ini diabaikan.
+  chrome.runtime.sendMessage({ type: 'PRINT_FOCUS' }).catch(() => {});
+});
 window.addEventListener('afterprint', () => { printEnded = true; });
 
 async function waitFor(fn, timeoutMs, intervalMs = 300) {
@@ -43,7 +48,7 @@ async function printShopeeAwb() {
   if (opened) await waitFor(() => document.hasFocus(), 10 * 60000, 500);
 }
 
-// Halaman label HTML (7-11 / iOPEN): cetak seperti Ctrl+P setelah label selesai dirender
+// Halaman label HTML (7-11 / 全家 / iOPEN): cetak seperti Ctrl+P setelah label selesai dirender
 async function printHtmlPage() {
   if (document.readyState !== 'complete') await new Promise((r) => window.addEventListener('load', r, { once: true }));
   await document.fonts?.ready;

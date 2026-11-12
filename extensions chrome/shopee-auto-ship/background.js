@@ -342,6 +342,7 @@ async function startPrint() {
   job.steps = [
     { site: 'shopee', method: '30015', label: 'Shopee 蝦皮店到店', orders: sec['shopee-store'] || [], url: shopeeMassUrl('30015') },
     { site: 'shopee', method: '7', label: 'Shopee 7-ELEVEN', orders: sec['shopee-711'] || [], url: shopeeMassUrl('7') },
+    { site: 'shopee', method: '8', label: 'Shopee 全家', orders: sec['shopee-fami'] || [], url: shopeeMassUrl('8') },
     { site: 'iopen', label: 'iOPEN Mall', orders: sec.iopen || [], url: IOPEN_BATCH_URL },
   ].filter((s) => s.orders.length > 0);
   if (job.steps.length === 0) {

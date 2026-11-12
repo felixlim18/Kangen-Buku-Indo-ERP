@@ -59,23 +59,26 @@ tekan **Print / Enter** di setiap dialog (extension tidak bisa menekan tombol it
 1. Shopee 蝦皮店到店: 批次出貨 → 下載出貨文件 → 已處理 · 出貨天數 全部 → centang order modal →
    寄件單 + 熱感列印 → 下載所選文件 → 列印出貨文件.
 2. Shopee 7-ELEVEN: sama, tanpa 熱感列印 → halaman 7-11 交貨便服務單 → cetak.
-3. iOPEN Mall: 訂單批次作業 → 出貨中 → centang order modal → 列印超商標籤 → 列印寄件標籤(單排) → cetak.
+3. Shopee 全家 (resi 11 angka): sama, tanpa 熱感列印 (物流方式 kode 8) → halaman 全家店到店寄件單 → cetak.
+4. iOPEN Mall: 訂單批次作業 → 出貨中 → centang order modal → 列印超商標籤 → 列印寄件標籤(單排) → cetak.
 
-Ketiganya berjalan **bersamaan** di tab latar belakang di sebelah tab ERP (tidak saling menunggu).
+Semuanya berjalan **bersamaan** di tab latar belakang di sebelah tab ERP (tidak saling menunggu).
 Tab yang dialog cetaknya siap ditampilkan; kalau ada dialog lain yang masih terbuka, tab berikutnya
 ditampilkan setelah dialog itu selesai. Halaman cetak dibuka di tab itu (bukan popup), jadi tidak perlu
-mengizinkan pop-up. Tab label 7-11 & iOPEN tertutup sendiri setelah dialog cetak selesai.
+mengizinkan pop-up. Tab label 7-11, 全家 & iOPEN tertutup sendiri setelah dialog cetak selesai.
 
 ### Label 7-ELEVEN: 1 label per halaman
 Halaman 7-11 交貨便服務單 otomatis disusun ulang dari grid 2 kolom menjadi 1 label per halaman, kertas 100x150 mm
 ([711-label-layout.js](711-label-layout.js)). Ini berlaku juga saat 下載所選文件 ditekan manual di Shopee:
 dialog cetak terbuka sendiri, tekan **Print**. Ukuran kertas & besar label diatur di konstanta awal file itu.
 
-### Label 全家 (FamilyMart): penuh tanpa atur scale
-Halaman 全家店到店寄件單 berisi bitmap di canvas. [familymart-label-layout.js](familymart-label-layout.js) memotong label
-dari garis potongnya, memaskannya ke kertas 4x6 in, dan menggambar ulang QR sebagai vektor (sedikit lebih besar, selama
-tidak menabrak teks). Kalau pola QR tidak terbaca jelas, QR asli dibiarkan. Dialog cetak dibuka oleh halamannya sendiri
-dan penyusunan terjadi tepat sebelum dialog tampil; Scale cukup **Default**.
+### Label 全家 (FamilyMart): 1 label per halaman
+Halaman 全家店到店寄件單 berisi bitmap di canvas; label hanya menempati sebagian canvas (sisanya area garis potong) dan
+satu canvas bisa berisi beberapa label. [familymart-label-layout.js](familymart-label-layout.js) mencari bingkai tiap label,
+memotongnya ke halaman sendiri (kertas 4x6 in, urutan seperti membaca: kiri→kanan, atas→bawah), dan menggambar ulang QR
+sebagai vektor (sampai 1,3x lebih besar, selama tidak menabrak teks). Kalau pola QR tidak terbaca jelas, QR asli dibiarkan.
+Dialog cetak dibuka oleh halamannya sendiri dan penyusunan terjadi tepat sebelum dialog tampil; Scale cukup **Default**.
+Saat dialog itu muncul dari Print Resi ERP, tab label langsung ditampilkan supaya dialognya tidak tersembunyi.
 
 ### Urutan label mengikuti modal ERP
 Setiap urutan modal *Proses Massal Pesanan Dikemas* berubah (termasuk lewat **Urutkan Pengiriman**), ERP mengirimnya ke

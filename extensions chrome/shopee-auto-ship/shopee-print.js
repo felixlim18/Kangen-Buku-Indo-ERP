@@ -1,5 +1,5 @@
 // 批次出貨 → 下載出貨文件 (已處理, 全部, satu 物流方式 dari URL): centang order dari modal ERP,
-// pilih 寄件單 (+ 熱感列印 untuk 蝦皮店到店), lalu 下載所選文件. Halaman cetaknya dibuka di tab yang sama.
+// pilih 寄件單 (+ 熱感列印 untuk 蝦皮店到店), lalu 下載所選文件 (7-ELEVEN / 全家 tanpa 熱感列印). Halaman cetaknya dibuka di tab yang sama.
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const text = (el) => (el?.textContent || '').replace(/\s+/g, ' ').trim();
 
@@ -24,10 +24,10 @@ const rowOrderNo = (row) => text(row.querySelector('.order-id-wrapper a'));
 const docCheckbox = (name) => [...document.querySelectorAll('label.eds-checkbox')].find((l) => text(l) === name);
 
 async function selectAndDownload(step) {
-  // "無資料" sudah tampil sebelum data dimuat, jadi pakai angka di filter 物流方式 yang aktif, mis. "7-ELEVEN (10)",
+  // "無資料" sudah tampil sebelum data dimuat, jadi pakai angka di filter 物流方式 yang aktif, mis. "7-ELEVEN (10)" / "全家 (3)",
   // lalu tunggu sampai semua barisnya dirender (klik saat masih memuat akan ter-reset)
   const counted = await waitFor(() => {
-    const label = [...document.querySelectorAll('label.eds-radio-button.checked')].map(text).find((x) => /^(蝦皮店到店|7-ELEVEN) \(\d+\)$/.test(x));
+    const label = [...document.querySelectorAll('label.eds-radio-button.checked')].map(text).find((x) => /^(蝦皮店到店|7-ELEVEN|全家) \(\d+\)$/.test(x));
     return label ? { n: Number(label.match(/\((\d+)\)/)[1]) } : null;
   }, 20000);
   if (!counted) throw new Error('Daftar 批次出貨 tidak termuat. Pastikan sudah login Shopee.');

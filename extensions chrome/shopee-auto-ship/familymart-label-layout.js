@@ -1,5 +1,5 @@
 // Halaman Shopee 全家店到店寄件單: labelnya bitmap di <canvas> yang jauh lebih lebar dari kertas.
-// Label dipotong dari garis potong, dipaskan ke kertas 4x6 in tanpa atur scale, dan QR digambar ulang sebagai vektor.
+// Tiap label dipotong dari bingkainya ke halaman sendiri (kertas 4x6 in, tanpa atur scale), dan QR digambar ulang sebagai vektor.
 // Halaman membuka dialog cetak sendiri setelah semua label digambar, jadi penyusunan dilakukan di beforeprint.
 (() => {
   const PAGE_W = '4in';
@@ -40,12 +40,35 @@
     return { W, H, dark, rowCount, colCount };
   }
 
-  // Bingkai label = garis utuh terluar, di luar area garis potong
-  function findFrame(px) {
-    const rows = runs(0, Math.floor(px.H * EDGE), (y) => px.rowCount(y) > px.W * 0.8, 1);
-    const cols = runs(0, Math.floor(px.W * EDGE), (x) => px.colCount(x) > px.H * 0.8, 1);
-    if (rows.length < 2 || cols.length < 2) return null;
-    return { l: cols[0][0], t: rows[0][0], r: cols[cols.length - 1][1], b: rows[rows.length - 1][1] };
+  // Bingkai label: garis mendatar utuh yang ujung kirinya disambung garis tegak utuh sampai garis mendatar berikutnya.
+  // Label hanya menempati sebagian canvas (sisanya area garis potong), dan satu canvas bisa berisi beberapa label.
+  // Hasil diurutkan seperti membaca: baris atas dulu, kiri ke kanan.
+  function findFrames(px) {
+    const minLen = Math.round(px.W * 0.3);
+    const tol = Math.max(3, Math.round(px.W * 0.01));
+    const lines = []; // { y0, y1, x0, x1 }: garis mendatar (tebal beberapa piksel digabung)
+    for (let y = 0; y < Math.floor(px.H * EDGE); y++) {
+      for (const [x0, x1] of runs(0, Math.floor(px.W * EDGE), (x) => px.dark(x, y), 1)) {
+        if (x1 - x0 + 1 < minLen) continue;
+        const prev = lines.find((l) => l.y1 === y - 1 && Math.abs(l.x0 - x0) <= tol && Math.abs(l.x1 - x1) <= tol);
+        if (prev) prev.y1 = y;
+        else lines.push({ y0: y, y1: y, x0, x1 });
+      }
+    }
+    const solidDown = (x, y0, y1) => {
+      let n = 0;
+      for (let y = y0; y <= y1; y++) if (px.dark(x, y) || px.dark(x + 1, y)) n++;
+      return n >= (y1 - y0 + 1) * 0.98;
+    };
+    const frames = [];
+    for (const line of lines) {
+      const open = frames.find((f) => Math.abs(f.l - line.x0) <= tol && Math.abs(f.r - line.x1) <= tol && solidDown(f.l, f.b, line.y0));
+      if (open) open.b = line.y1;
+      else frames.push({ l: line.x0, t: line.y0, r: line.x1, b: line.y1 });
+    }
+    return frames
+      .filter((f) => f.b - f.t > (f.r - f.l) * 0.5)
+      .sort((a, b) => (Math.abs(a.t - b.t) <= tol ? a.l - b.l : a.t - b.t));
   }
 
   // QR ada di kanan atas: blok paling tinggi di area itu, kolom paling kanan
@@ -73,20 +96,18 @@
     const n = Math.round(qr.size / (run / 7));
     if ((n - 17) % 4 !== 0 || n < 21) return null;
     const m = qr.size / n;
-    const inset = Math.max(1, Math.floor(m * 0.25));
+    const half = Math.floor(m * 0.25); // sampel di tengah modul; modul kecil (±3 px) cukup 1 piksel tengahnya
     const modules = [];
     let unclear = 0;
     for (let r = 0; r < n; r++) {
       const line = [];
       for (let c = 0; c < n; c++) {
-        const cx0 = Math.round(qr.x + c * m) + inset;
-        const cy0 = Math.round(qr.y + r * m) + inset;
-        const cx1 = Math.round(qr.x + (c + 1) * m) - inset;
-        const cy1 = Math.round(qr.y + (r + 1) * m) - inset;
+        const cx = Math.floor(qr.x + (c + 0.5) * m);
+        const cy = Math.floor(qr.y + (r + 0.5) * m);
         let on = 0;
         let all = 0;
-        for (let y = cy0; y < cy1; y++) for (let x = cx0; x < cx1; x++) { all++; if (px.dark(x, y)) on++; }
-        const ratio = all ? on / all : 0;
+        for (let y = cy - half; y <= cy + half; y++) for (let x = cx - half; x <= cx + half; x++) { all++; if (px.dark(x, y)) on++; }
+        const ratio = on / all;
         if (ratio > 0.1 && ratio < 0.9) unclear++;
         line.push(ratio >= 0.5);
       }
@@ -117,7 +138,7 @@
       let clear = true;
       for (let y = Y - quiet; clear && y < Y + side + quiet; y++) {
         for (let x = X - quiet; x < right; x++) {
-          const inOld = x >= qr.x && y >= qr.y && y < qr.y + qr.size;
+          const inOld = x >= qr.x - 2 && y >= qr.y - 2 && y < qr.y + qr.size + 2; // QR lama bisa 1 px lebih tinggi dari lebarnya
           if (!inOld && px.dark(x, y)) { clear = false; break; }
         }
       }
@@ -143,21 +164,31 @@
     return svg;
   }
 
-  function buildPage(source) {
+  function newPage() {
     const page = document.createElement('div');
     page.className = 'kbi-page';
     const label = document.createElement('div');
     label.className = 'kbi-label';
     page.append(label);
+    return { page, label };
+  }
 
+  // Satu halaman per label di canvas; kalau bingkai tidak ketemu, canvas dipakai apa adanya
+  function buildPages(source) {
     let px = null;
     try { px = reader(source); } catch { /* canvas tidak bisa dibaca: pakai apa adanya */ }
-    const frame = px && findFrame(px);
-    if (!frame) {
+    const frames = px ? findFrames(px) : [];
+    if (frames.length === 0) {
+      const { page, label } = newPage();
       label.style.aspectRatio = `${source.width} / ${source.height}`;
       label.append(source);
-      return page;
+      return [page];
     }
+    return frames.map((frame) => buildPage(source, px, frame));
+  }
+
+  function buildPage(source, px, frame) {
+    const { page, label } = newPage();
     const pad = 2;
     const f = {
       l: Math.max(0, frame.l - pad),
@@ -187,7 +218,7 @@
   }
 
   function apply() {
-    const pages = [...document.querySelectorAll('body > canvas')].map(buildPage);
+    const pages = [...document.querySelectorAll('body > canvas')].flatMap(buildPages);
     document.querySelectorAll('body > canvas').forEach((c) => c.remove());
     document.body.append(...pages);
 
