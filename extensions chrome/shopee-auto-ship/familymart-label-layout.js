@@ -282,19 +282,27 @@
     const style = document.createElement('style');
     style.textContent = `
       @page { size: ${PAGE_W} ${PAGE_H}; margin: 0; }
-      body { margin: 0; }
-      /* Tinggi dikurangi sedikit: tepat setinggi kertas bisa menghasilkan halaman kosong karena pembulatan */
       .kbi-page {
-        width: ${PAGE_W}; height: calc(${PAGE_H} - 0.5mm); overflow: hidden;
+        overflow: hidden;
         display: flex; align-items: center; justify-content: center;
         break-after: page;
       }
       .kbi-page:last-child { break-after: auto; }
-      .kbi-label { position: relative; height: calc(${PAGE_H} - 2 * ${PAGE_PAD}); flex: none; }
+      .kbi-label { position: relative; flex: none; }
       .kbi-label canvas, .kbi-label img { display: block; width: 100% !important; height: 100% !important; }
       @media screen {
-        body { background: #eee; padding: 1px 0; }
-        .kbi-page { background: #fff; margin: 12px auto; }
+        body { margin: 0; background: #eee; padding: 1px 0; }
+        .kbi-page { width: ${PAGE_W}; height: ${PAGE_H}; background: #fff; margin: 12px auto; }
+        .kbi-label { height: calc(${PAGE_H} - 2 * ${PAGE_PAD}); }
+      }
+      /* Saat cetak, ukuran mengikuti area kertas (vw/vh), jadi Scale & Margins di dialog cetak tidak membuat label
+         tumpah ke halaman berikutnya. Elemen lain halaman (form, dll.) disembunyikan supaya tidak ada halaman kosong.
+         Tinggi dikurangi sedikit: tepat setinggi kertas bisa menghasilkan halaman kosong karena pembulatan. */
+      @media print {
+        html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; }
+        body > :not(.kbi-page) { display: none !important; }
+        .kbi-page { width: 100vw; height: calc(100vh - 0.5mm); margin: 0; }
+        .kbi-label { height: calc(100vh - 2 * ${PAGE_PAD}); max-width: calc(100vw - 2 * ${PAGE_PAD}); }
       }
     `;
     document.head.append(style);
