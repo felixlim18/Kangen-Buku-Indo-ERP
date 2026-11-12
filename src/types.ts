@@ -45,6 +45,8 @@ export interface SalesOrderItem {
   isFree?: boolean;
   markedRefund?: boolean;     // flag if marked as not shipped / refund
   markedTertinggal?: boolean; // flag if item was left behind / split to child SO
+  tertinggalPriceMoved?: boolean; // harga item tertinggal ikut pindah ke SO sisa (opsi "Harga dipisah"), tidak dihitung di total SO ini
+  tertinggalCancelled?: boolean;  // item tertinggal tidak jadi dikirim (SO sisa di-cancel), tidak dihitung di total SO ini
   // Skenario C: komisi per-item (diinput manual di BusinessPartner tab)
   itemKomisiMode?: 'persen' | 'nominal'; // 'persen' = % dari lineTotal, 'nominal' = NT$ per unit
   itemKomisiValue?: number;              // nilai komisi
@@ -134,6 +136,8 @@ export interface SalesOrder {
   parentOrderCode?: string;   // Document code of parent SO
   childOrderIds?: string[];   // Array of child SO IDs split from this SO
   childOrderCodes?: string[]; // Array of child SO document codes
+  splitPricingMode?: 'separate' | 'zero'; // SO sisa: 'separate' = membawa harga barangnya sendiri, 'zero' = 0 NTD (nilai tetap di SO awal)
+  tertinggalCancelApplied?: boolean; // SO sisa sudah diproses "Tidak jadi dikirim" (SO awal sudah dikurangi)
   isMarketplaceRefunded?: boolean; // Flag if marketplace refund journal has been processed for missing item
   refundJournalId?: string;   // Linked journal ID for marketplace refund
   shippedAt?: any;

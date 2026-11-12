@@ -203,6 +203,11 @@ export function isUnpaidTransferOrder(order: Pick<SalesOrder, 'paymentMethod' | 
   return order.paymentStatus !== 'paid' && (order.amountPaid || 0) < (order.totalPrice || 0) - 5;
 }
 
+/** SO sudah menerima pembayaran (lunas atau sebagian): opsi kirim sebagian "Harga dipisah" tidak boleh dipakai. */
+export function hasSalesOrderPayment(order: Pick<SalesOrder, 'paymentStatus' | 'amountPaid'>): boolean {
+  return (order.amountPaid || 0) > 0 || order.paymentStatus === 'paid' || order.paymentStatus === 'partial';
+}
+
 /**
  * Deducts physical stock when an order is packed ('packed' status).
  * Does NOT post any journal entry.
@@ -1216,7 +1221,9 @@ export async function revertCompletedSalesOrderToShipped(
       query(
         collection(db, 'journalEntries'),
         where('refId', '==', orderId),
-        where('refType', '==', 'sales_order_completed')
+        // Jurnal "Tidak jadi dikirim" ikut dihapus: total order sudah dikurangi, jadi saat diselesaikan ulang
+        // jurnal pendapatannya sudah memakai nilai yang dikurangi.
+        where('refType', 'in', ['sales_order_completed', 'sales_order_tertinggal_cancel'])
       )
     );
     const journalDocs = journalSnap.docs;
@@ -1394,11 +1401,17 @@ export async function propagateBookNameChange(bookId: string, newBookName: strin
 
 /**
  * Splits a Sales Order into a Parent SO (ready items kept) and a Child SO (unfulfilled items moved to new draft SO).
+ *
+ * pricingMode:
+ * - 'separate': SO sisa membawa harga barangnya sendiri; subtotal & total SO awal dikurangi sebesar harga itu.
+ *   Diskon dan biaya platform tetap seluruhnya di SO awal. Tidak boleh dipakai kalau SO awal sudah ada pembayaran.
+ * - 'zero': SO sisa bernilai 0 NTD; nilai SO awal tidak berubah (barang tertinggal tetap dihitung di SO awal).
  */
 export async function splitSalesOrderTransaction(
   parentOrderId: string,
   splitBookIds: string[],
-  currentUserId: string
+  currentUserId: string,
+  pricingMode: 'separate' | 'zero'
 ): Promise<{ childOrderId: string; childOrderCode: string }> {
   const path = `salesOrders/${parentOrderId}`;
   try {
@@ -1412,6 +1425,9 @@ export async function splitSalesOrderTransaction(
     if (parentOrder.status !== 'draft' && parentOrder.status !== 'confirmed') {
       throw new Error('Hanya orderan berstatus Draft atau Confirmed yang dapat dikirim sebagian');
     }
+    if (pricingMode === 'separate' && hasSalesOrderPayment(parentOrder)) {
+      throw new Error('SO ini sudah ada pembayaran. Harga tidak bisa dipisah, pilih "SO sisa 0 NTD".');
+    }
 
     const keptItems = (parentOrder.items || []).filter(item => !splitBookIds.includes(item.bookId));
     const splitItems = (parentOrder.items || []).filter(item => splitBookIds.includes(item.bookId));
@@ -1423,22 +1439,9 @@ export async function splitSalesOrderTransaction(
       throw new Error('Tidak ada barang yang dipindahkan ke SO baru');
     }
 
-    // Calculate subtotal for kept and split items
     const originalSubtotal = parentOrder.subtotal || keptItems.concat(splitItems).reduce((sum, i) => sum + i.lineTotal, 0);
-    const keptSubtotal = keptItems.reduce((sum, item) => sum + item.lineTotal, 0);
     const splitSubtotal = splitItems.reduce((sum, item) => sum + item.lineTotal, 0);
-
-    // Pro-rate discount based on subtotal ratio
-    const originalDiscount = parentOrder.discount || 0;
-    let splitDiscount = 0;
-    let keptDiscount = originalDiscount;
-    if (originalSubtotal > 0 && originalDiscount > 0) {
-      splitDiscount = Math.round(originalDiscount * (splitSubtotal / originalSubtotal));
-      keptDiscount = Math.max(0, originalDiscount - splitDiscount);
-    }
-
-    const keptTotalPrice = Math.max(0, keptSubtotal - keptDiscount);
-    const splitTotalPrice = Math.max(0, splitSubtotal - splitDiscount);
+    const isSeparate = pricingMode === 'separate';
 
     const updatedParentItems = (parentOrder.items || []).map(item => {
       if (splitBookIds.includes(item.bookId)) {
@@ -1446,6 +1449,7 @@ export async function splitSalesOrderTransaction(
           ...item,
           markedTertinggal: true,
           markedRefund: true,
+          ...(isSeparate ? { tertinggalPriceMoved: true } : {}),
         };
       }
       return item;
@@ -1455,6 +1459,12 @@ export async function splitSalesOrderTransaction(
       const copy = { ...item };
       delete copy.markedTertinggal;
       delete copy.markedRefund;
+      delete copy.tertinggalPriceMoved;
+      delete copy.tertinggalCancelled;
+      if (!isSeparate) {
+        copy.unitPrice = 0;
+        copy.lineTotal = 0;
+      }
       return copy;
     });
 
@@ -1478,9 +1488,10 @@ export async function splitSalesOrderTransaction(
       pickupLogistics: parentOrder.pickupLogistics || '',
       pickupDetails: parentOrder.pickupDetails || '',
       items: cleanedSplitItems,
-      subtotal: splitSubtotal,
-      discount: splitDiscount,
-      totalPrice: splitTotalPrice,
+      subtotal: isSeparate ? splitSubtotal : 0,
+      discount: 0,
+      totalPrice: isSeparate ? splitSubtotal : 0,
+      splitPricingMode: pricingMode,
       status: 'draft',
       isDraft: true,
       orderNumber: '', // Dikosongkan sesuai instruksi
@@ -1516,12 +1527,133 @@ export async function splitSalesOrderTransaction(
       items: updatedParentItems,
       childOrderIds: updatedChildIds,
       childOrderCodes: updatedChildCodes,
+      ...(isSeparate ? {
+        subtotal: Math.max(0, originalSubtotal - splitSubtotal),
+        totalPrice: Math.max(0, (parentOrder.totalPrice || 0) - splitSubtotal),
+      } : {}),
       updatedAt: Timestamp.now(),
     });
 
     await batch.commit();
 
     return { childOrderId, childOrderCode };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+    throw error;
+  }
+}
+
+/**
+ * "Tidak jadi dikirim" untuk SO sisa hasil kirim sebagian: SO sisa di-cancel, item tertinggalnya di SO awal diberi
+ * label Cancel, dan nilai SO awal dikurangi sebesar harga barang itu (kecuali harganya sudah pindah ke SO sisa lewat
+ * opsi "Harga dipisah"). Diskon dan biaya platform SO awal tidak berubah. Kalau SO awal sudah Selesai, selisihnya
+ * dijurnal D Beban Lain-lain (5500) / K Piutang Usaha (1110).
+ */
+export async function cancelTertinggalChildOrderTransaction(
+  childOrderId: string,
+  currentUserId: string
+): Promise<{ reducedAmount: number; parentOrderCode: string }> {
+  const path = `salesOrders/${childOrderId}`;
+  try {
+    const childRef = doc(db, 'salesOrders', childOrderId);
+    const childSnap = await getDoc(childRef);
+    if (!childSnap.exists()) {
+      throw new Error('Sales order not found');
+    }
+    const child = childSnap.data() as SalesOrder;
+    if (!child.parentOrderId) {
+      throw new Error('SO ini bukan SO sisa dari kirim sebagian');
+    }
+    if (child.tertinggalCancelApplied) {
+      throw new Error('SO sisa ini sudah diproses "Tidak jadi dikirim"');
+    }
+    if (child.isMarketplaceRefunded) {
+      throw new Error('SO sisa ini sudah diproses Refund Marketplace');
+    }
+    if (child.status !== 'draft' && child.status !== 'packed' && child.status !== 'cancelled') {
+      throw new Error('Hanya SO sisa berstatus Pending atau Dikemas yang bisa dibatalkan. Kembalikan statusnya dulu.');
+    }
+
+    // 1. Cancel SO sisa; stok yang sudah dikemas kembali ke gudang.
+    //    SO yang sudah cancelled (percobaan sebelumnya gagal di langkah 2) langsung lanjut ke langkah 2.
+    if (child.status !== 'cancelled') {
+      await reverseSalesOrderTransaction(childOrderId, currentUserId, 'cancelled', 'stock');
+    }
+
+    // 2. Kurangi SO awal
+    const parentRef = doc(db, 'salesOrders', child.parentOrderId);
+    const parentPreSnap = await getDoc(parentRef);
+    if (!parentPreSnap.exists()) {
+      throw new Error(`SO awal ${child.parentOrderCode || ''} tidak ditemukan`);
+    }
+    let journalId: string | null = null;
+    if ((parentPreSnap.data() as SalesOrder).status === 'completed') {
+      await ensureAutoAccountExists(AUTO_ACCOUNTS.BEBAN_LAIN_LAIN);
+      await ensureAutoAccountExists(AUTO_ACCOUNTS.PIUTANG_USAHA);
+      journalId = await getNextJournalId(toLocalDateStr());
+    }
+
+    const childBookIds = new Set((child.items || []).map(it => it.bookId));
+
+    return await runTransaction(db, async (transaction) => {
+      const liveChildSnap = await transaction.get(childRef);
+      const parentSnap = await transaction.get(parentRef);
+      if (!parentSnap.exists()) {
+        throw new Error(`SO awal ${child.parentOrderCode || ''} tidak ditemukan`);
+      }
+      if (liveChildSnap.data()?.tertinggalCancelApplied) {
+        throw new Error('SO sisa ini sudah diproses "Tidak jadi dikirim"');
+      }
+      const parent = parentSnap.data() as SalesOrder;
+      if (parent.status === 'completed' && !journalId) {
+        throw new Error('Status SO awal berubah saat diproses. Silakan coba lagi.');
+      }
+
+      let itemValue = 0;
+      const updatedItems = (parent.items || []).map(it => {
+        if (!childBookIds.has(it.bookId) || !it.markedTertinggal || it.tertinggalCancelled) return it;
+        if (!it.tertinggalPriceMoved) itemValue += it.lineTotal || 0;
+        return { ...it, tertinggalCancelled: true };
+      });
+
+      const oldTotal = parent.totalPrice || 0;
+      const newTotal = Math.max(0, oldTotal - itemValue);
+      const reducedAmount = oldTotal - newTotal;
+
+      const parentUpdate: Record<string, any> = {
+        items: updatedItems,
+        subtotal: Math.max(0, (parent.subtotal || 0) - itemValue),
+        totalPrice: newTotal,
+        updatedAt: Timestamp.now(),
+      };
+
+      if (parent.status === 'completed' && reducedAmount > 0 && journalId) {
+        const paid = parent.amountPaid || 0;
+        parentUpdate.paymentStatus = paid >= newTotal - 5 ? 'paid' : paid > 0 ? 'partial' : 'unpaid';
+
+        transaction.set(doc(db, 'journalEntries', journalId), {
+          id: journalId,
+          date: Timestamp.now(),
+          description: `Barang Tertinggal Tidak Jadi Dikirim - SO ${parent.orderCode} (SO sisa ${child.orderCode})`,
+          lines: [
+            { account: AUTO_ACCOUNTS.BEBAN_LAIN_LAIN.name, accountCode: AUTO_ACCOUNTS.BEBAN_LAIN_LAIN.code, debit: reducedAmount, credit: 0 },
+            { account: AUTO_ACCOUNTS.PIUTANG_USAHA.name, accountCode: AUTO_ACCOUNTS.PIUTANG_USAHA.code, debit: 0, credit: reducedAmount }
+          ],
+          refType: 'sales_order_tertinggal_cancel',
+          refId: child.parentOrderId,
+          isAuto: true,
+          createdAt: Timestamp.now()
+        } as JournalEntry);
+      }
+
+      transaction.update(parentRef, parentUpdate);
+      transaction.update(childRef, {
+        tertinggalCancelApplied: true,
+        updatedAt: Timestamp.now(),
+      });
+
+      return { reducedAmount, parentOrderCode: parent.orderCode };
+    });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
     throw error;

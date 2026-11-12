@@ -44,7 +44,7 @@ import {
   arrayRemove
 } from 'firebase/firestore';
 import { Book, SalesOrder, SalesOrderItem, InventoryRecord, OrderTypeConfig, ChannelConfig, PlatformOrderConfig, LogisticsConfig, BusinessPartner } from '../types';
-import { confirmSalesOrderTransaction, packSalesOrderTransaction, isUnpaidTransferOrder, generateOrderCode, completeSalesOrderTransaction, reverseSalesOrderTransaction, revertCompletedSalesOrderToShipped, splitSalesOrderTransaction, processMarketplaceRefundTransaction, revertDiambilToReturned } from '../lib/db-helpers';
+import { confirmSalesOrderTransaction, packSalesOrderTransaction, isUnpaidTransferOrder, generateOrderCode, completeSalesOrderTransaction, reverseSalesOrderTransaction, revertCompletedSalesOrderToShipped, splitSalesOrderTransaction, processMarketplaceRefundTransaction, revertDiambilToReturned, hasSalesOrderPayment, cancelTertinggalChildOrderTransaction } from '../lib/db-helpers';
 import { formatNTD, formatInputWithCommas, cleanCommas } from '../lib/decimal-utils';
 import { getCurrentKontrolStokForBook, getPhysicalOnHandStockForBook } from "../lib/inventory-utils";
 import { useAuth } from '../lib/auth-context';
@@ -700,6 +700,9 @@ export const SalesTab: React.FC = () => {
   const [splitOrderModalData, setSplitOrderModalData] = useState<SalesOrder | null>(null);
   const [selectedSplitBookIds, setSelectedSplitBookIds] = useState<string[]>([]);
   const [isSplitSubmitting, setIsSplitSubmitting] = useState(false);
+  // Cara menentukan harga SO sisa: wajib dipilih tiap kali modal Kirim Sebagian dibuka
+  const [splitPricingMode, setSplitPricingMode] = useState<'separate' | 'zero' | null>(null);
+  const [cancellingTertinggalId, setCancellingTertinggalId] = useState<string | null>(null);
 
   // Marketplace Refund Confirmation state
   const [refundConfirmOrder, setRefundConfirmOrder] = useState<SalesOrder | null>(null);
@@ -738,6 +741,7 @@ export const SalesTab: React.FC = () => {
       }
     }
     setSelectedSplitBookIds(bookIdsToSplit);
+    setSplitPricingMode(null);
     setSplitOrderModalData(order);
   };
 
@@ -751,13 +755,18 @@ export const SalesTab: React.FC = () => {
       alert('Harus ada minimal 1 barang yang tetap dikirim di Sales Order Awal ini.');
       return;
     }
+    if (!splitPricingMode) {
+      alert('Pilih dulu cara menentukan harga SO sisa.');
+      return;
+    }
 
     try {
       setIsSplitSubmitting(true);
       const res = await splitSalesOrderTransaction(
         splitOrderModalData.id,
         selectedSplitBookIds,
-        user?.email || 'System'
+        user?.email || 'System',
+        splitPricingMode
       );
 
       setSplitOrderModalData(null);
@@ -767,6 +776,40 @@ export const SalesTab: React.FC = () => {
       alert(err.message || 'Gagal membagi order');
     } finally {
       setIsSplitSubmitting(false);
+    }
+  };
+
+  // "Tidak jadi dikirim": hanya untuk SO sisa hasil kirim sebagian yang belum dikirim
+  const canCancelTertinggal = (o: SalesOrder) =>
+    !!o.parentOrderId && !o.tertinggalCancelApplied && !o.isMarketplaceRefunded && (o.status === 'draft' || o.status === 'packed');
+
+  const handleCancelTertinggal = async (order: SalesOrder) => {
+    if (cancellingTertinggalId) return;
+    const parent = orders.find(p => p.id === order.parentOrderId);
+    const childBookIds = new Set((order.items || []).map(it => it.bookId));
+    const reduce = (parent?.items || [])
+      .filter(it => childBookIds.has(it.bookId) && it.markedTertinggal && !it.tertinggalCancelled && !it.tertinggalPriceMoved)
+      .reduce((sum, it) => sum + (it.lineTotal || 0), 0);
+    const parentCode = (parent?.orderCode || order.parentOrderCode || '').replace(/^#/, '');
+    let msg = `SO sisa #${order.orderCode.replace(/^#/, '')} akan di-Cancel dan buku tertinggalnya di SO awal #${parentCode} diberi label Cancel.`;
+    msg += reduce > 0
+      ? `\n\nNilai SO awal berkurang ${formatNTD(reduce)} (diskon dan biaya platform tidak berubah).`
+      : '\n\nNilai SO awal tidak berubah (harga barang ini sudah dipisah ke SO sisa).';
+    if (reduce > 0 && parent?.status === 'completed') {
+      msg += '\nSO awal sudah Selesai, jadi dijurnal D Beban Lain-lain (5500) / K Piutang Usaha (1110).';
+    }
+    if (!confirm(`${msg}\n\nLanjutkan?`)) return;
+
+    try {
+      setCancellingTertinggalId(order.id);
+      const res = await cancelTertinggalChildOrderTransaction(order.id, user?.email || 'System');
+      setViewingOrderDetail(null);
+      alert(`SO sisa #${order.orderCode.replace(/^#/, '')} dibatalkan.${res.reducedAmount > 0 ? ` Nilai SO awal #${res.parentOrderCode.replace(/^#/, '')} berkurang ${formatNTD(res.reducedAmount)}.` : ''}`);
+    } catch (err: any) {
+      console.error(err);
+      alert(err.message || 'Gagal memproses Tidak jadi dikirim');
+    } finally {
+      setCancellingTertinggalId(null);
     }
   };
 
@@ -1820,7 +1863,8 @@ export const SalesTab: React.FC = () => {
   };
 
   // Pricing calculations
-  const cartSubtotal = cartItems.reduce((acc, item) => acc + item.lineTotal, 0);
+  // Barang tertinggal yang harganya pindah ke SO sisa / tidak jadi dikirim tidak dihitung lagi di SO ini
+  const cartSubtotal = cartItems.reduce((acc, item) => (item.tertinggalPriceMoved || item.tertinggalCancelled) ? acc : acc + item.lineTotal, 0);
   const discountCents = Math.round(parseFloat(cleanCommas(discountInput)) * 100) || 0;
   // Biaya Platform hanya berlaku untuk iOPEN Mall (nama di order bisa "IopenMall" / "Iopen Mall").
   // Platform lain selalu 0 walau Data Master punya adminFee, supaya fee tidak ikut tercatat ke SO non-iOPEN.
@@ -5266,6 +5310,11 @@ export const SalesTab: React.FC = () => {
                                   Tertinggal
                                 </span>
                               )}
+                              {it.tertinggalCancelled && (
+                                <span className="px-1.5 py-0.5 text-[9px] font-bold rounded bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300 border border-rose-300 dark:border-rose-700 shrink-0">
+                                  Cancel
+                                </span>
+                              )}
                             </div>
                             <div className="bs">{it.qty} Pcs × {formatNTD(it.unitPrice)}</div>
                           </div>
@@ -5407,7 +5456,19 @@ export const SalesTab: React.FC = () => {
               </button>
             )}
 
-            {isStaffValue && !o.isMarketplaceRefunded && (o.parentOrderId || o.status === 'cancelled' || o.status === 'draft' || o.status === 'confirmed') && (
+            {isStaffValue && canCancelTertinggal(o) && (
+              <button
+                type="button"
+                disabled={cancellingTertinggalId === o.id}
+                className="btn bg-amber-50 text-amber-800 hover:bg-amber-100 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800 disabled:opacity-50"
+                onClick={() => handleCancelTertinggal(o)}
+              >
+                <X className="w-4 h-4" />
+                Tidak Jadi Dikirim
+              </button>
+            )}
+
+            {isStaffValue && !o.isMarketplaceRefunded && !o.tertinggalCancelApplied && o.splitPricingMode !== 'zero' && (o.parentOrderId || o.status === 'cancelled' || o.status === 'draft' || o.status === 'confirmed') && (
               <button
                 type="button"
                 className="btn bg-rose-50 text-rose-700 hover:bg-rose-100 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800"
@@ -7302,6 +7363,11 @@ export const SalesTab: React.FC = () => {
                                     Tertinggal
                                   </span>
                                 )}
+                                {it.tertinggalCancelled && (
+                                  <span className="px-1.5 py-0.5 text-[9px] font-bold rounded bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300 border border-rose-300 dark:border-rose-700 shrink-0">
+                                    Cancel
+                                  </span>
+                                )}
                               </div>
                               <p className="text-[10px] text-neutral-500 font-numeric">
                                 {it.qty} pcs
@@ -8340,6 +8406,11 @@ export const SalesTab: React.FC = () => {
                             Tertinggal
                           </span>
                         )}
+                        {it.tertinggalCancelled && (
+                          <span className="px-1.5 py-0.5 text-[9px] font-bold rounded bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300 border border-rose-300 dark:border-rose-700 shrink-0">
+                            Cancel
+                          </span>
+                        )}
                       </div>
                       <div className="flex items-center gap-2 mt-0.5">
                         <div className={`kbi-so-item-stock-note ${backorder ? 'warn' : 'ok'}`}>
@@ -9156,6 +9227,8 @@ export const SalesTab: React.FC = () => {
           role={profile?.role}
           onOpenSplitOrderModal={handleOpenSplitOrderModal}
           onOpenRefundConfirm={(ord) => setRefundConfirmOrder(ord)}
+          onCancelTertinggal={handleCancelTertinggal}
+          canCancelTertinggal={canCancelTertinggal}
           onOpenSelesaiConfirm={(ord) => openSelesaiConfirm(ord)}
           onTransitionToReturned={(orderId) => handleTransitionToReturned(orderId)}
           onEditOrder={(ord) => handleEditOrderClick(ord)}
@@ -9711,8 +9784,26 @@ export const SalesTab: React.FC = () => {
         const keptItems = (splitOrderModalData.items || []).filter(i => !selectedSplitBookIds.includes(i.bookId));
         const splitItems = (splitOrderModalData.items || []).filter(i => selectedSplitBookIds.includes(i.bookId));
 
-        const keptTotal = keptItems.reduce((sum, i) => sum + i.lineTotal, 0);
         const splitTotal = splitItems.reduce((sum, i) => sum + i.lineTotal, 0);
+        // Uang yang sudah diterima milik SO awal: harga tidak boleh dipisah, SO sisa harus 0 NTD
+        const splitHasPayment = hasSalesOrderPayment(splitOrderModalData);
+        const effectivePricingMode = splitHasPayment && splitPricingMode === 'separate' ? null : splitPricingMode;
+        const pricingOptions: { key: 'separate' | 'zero'; title: string; desc: string; disabled: boolean }[] = [
+          {
+            key: 'separate',
+            title: 'Harga dipisah per barang',
+            desc: splitHasPayment
+              ? 'Tidak bisa: SO ini sudah ada pembayaran.'
+              : 'SO awal hanya bernilai barang yang dikirim. SO sisa membawa harga barangnya sendiri. Diskon & biaya platform tetap di SO awal.',
+            disabled: splitHasPayment,
+          },
+          {
+            key: 'zero',
+            title: 'SO sisa 0 NTD',
+            desc: 'Seluruh nilai tetap di SO awal. SO sisa bernilai NT$0 (barangnya tetap dihitung di SO awal dengan label Tertinggal).',
+            disabled: false,
+          },
+        ];
 
         return createPortal(
           <div
@@ -9806,15 +9897,59 @@ export const SalesTab: React.FC = () => {
                 </div>
               </div>
 
+              {/* Cara menentukan harga (wajib dipilih) */}
+              <div className="space-y-2.5">
+                <div className="text-xs font-bold text-neutral-700 dark:text-neutral-300 uppercase tracking-wider">
+                  Harga SO Sisa <span className="text-rose-500">*</span>
+                </div>
+                <div className="grid gap-2">
+                  {pricingOptions.map(opt => {
+                    const active = effectivePricingMode === opt.key;
+                    return (
+                      <label
+                        key={opt.key}
+                        className={`p-3 rounded-xl border flex items-start gap-2.5 transition ${opt.disabled ? 'opacity-50 cursor-not-allowed border-neutral-200 dark:border-neutral-800' : 'cursor-pointer'} ${active ? 'border-indigo-500 bg-indigo-50/60 dark:bg-indigo-950/30' : !opt.disabled ? 'border-neutral-200 dark:border-neutral-800 hover:border-indigo-300' : ''}`}
+                      >
+                        <input
+                          type="radio"
+                          name="split-pricing-mode"
+                          checked={active}
+                          disabled={opt.disabled}
+                          onChange={() => setSplitPricingMode(opt.key)}
+                          className="mt-0.5 w-4 h-4 text-indigo-600 border-neutral-300 focus:ring-indigo-500 cursor-pointer disabled:cursor-not-allowed"
+                        />
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-neutral-900 dark:text-white">{opt.title}</div>
+                          <div className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-0.5 leading-relaxed">{opt.desc}</div>
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+
               {/* Breakdown summary */}
               <div className="grid grid-cols-2 gap-3 p-3 bg-neutral-50 dark:bg-neutral-800/50 rounded-xl border border-neutral-200 dark:border-neutral-800 text-xs">
                 <div className="space-y-1">
                   <div className="font-semibold text-neutral-600 dark:text-neutral-400">Dikirim Sekarang (SO Awal):</div>
-                  <div className="text-neutral-900 dark:text-white font-bold">{keptItems.length} item ({formatNTD(keptTotal)})</div>
+                  <div className="text-neutral-900 dark:text-white font-bold">
+                    {keptItems.length} item
+                    {effectivePricingMode === 'separate' && ` (${formatNTD(Math.max(0, (splitOrderModalData.totalPrice || 0) - splitTotal))})`}
+                    {effectivePricingMode === 'zero' && ` (${formatNTD(splitOrderModalData.totalPrice || 0)})`}
+                  </div>
+                  {effectivePricingMode && (
+                    <div className="text-[10.5px] text-neutral-500 dark:text-neutral-400">
+                      {effectivePricingMode === 'zero' ? 'total, termasuk barang tertinggal' : 'total setelah diskon & biaya platform'}
+                    </div>
+                  )}
                 </div>
                 <div className="space-y-1 border-l border-neutral-200 dark:border-neutral-700 pl-3">
                   <div className="font-semibold text-amber-700 dark:text-amber-400">Pindah ke SO Baru (Tertinggal):</div>
-                  <div className="text-amber-900 dark:text-amber-200 font-bold">{splitItems.length} item ({formatNTD(splitTotal)})</div>
+                  <div className="text-amber-900 dark:text-amber-200 font-bold">
+                    {splitItems.length} item
+                    {effectivePricingMode === 'separate' && ` (${formatNTD(splitTotal)})`}
+                    {effectivePricingMode === 'zero' && ` (${formatNTD(0)})`}
+                  </div>
                 </div>
               </div>
 
@@ -9829,7 +9964,7 @@ export const SalesTab: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  disabled={isSplitSubmitting || selectedSplitBookIds.length === 0 || selectedSplitBookIds.length === splitOrderModalData.items.length}
+                  disabled={isSplitSubmitting || !effectivePricingMode || selectedSplitBookIds.length === 0 || selectedSplitBookIds.length === splitOrderModalData.items.length}
                   onClick={handleConfirmSplitOrder}
                   className="px-4 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-xs transition cursor-pointer flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
                 >

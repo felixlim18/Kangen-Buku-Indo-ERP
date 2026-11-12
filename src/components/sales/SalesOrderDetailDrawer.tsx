@@ -37,6 +37,8 @@ interface SalesOrderDetailDrawerProps {
   role?: string;
   onOpenSplitOrderModal?: (order: SalesOrder) => void;
   onOpenRefundConfirm?: (order: SalesOrder) => void;
+  onCancelTertinggal?: (order: SalesOrder) => void;
+  canCancelTertinggal?: (order: SalesOrder) => boolean;
   onOpenSelesaiConfirm?: (order: SalesOrder) => void;
   onTransitionToReturned?: (orderId: string) => void;
   onEditOrder?: (order: SalesOrder) => void;
@@ -56,6 +58,8 @@ export const SalesOrderDetailDrawer: React.FC<SalesOrderDetailDrawerProps> = ({
   role,
   onOpenSplitOrderModal,
   onOpenRefundConfirm,
+  onCancelTertinggal,
+  canCancelTertinggal,
   onOpenSelesaiConfirm,
   onTransitionToReturned,
   onEditOrder,
@@ -531,6 +535,11 @@ export const SalesOrderDetailDrawer: React.FC<SalesOrderDetailDrawerProps> = ({
                               Tertinggal
                             </span>
                           )}
+                          {it.tertinggalCancelled && (
+                            <span className="px-1.5 py-0.2 rounded text-[9.5px] font-bold bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300">
+                              Cancel
+                            </span>
+                          )}
                         </div>
                         <div className="text-[11.5px] text-neutral-500 dark:text-neutral-400 mt-1">
                           {it.qty} Pcs × {formatNTD(it.unitPrice)}
@@ -643,6 +652,18 @@ export const SalesOrderDetailDrawer: React.FC<SalesOrderDetailDrawerProps> = ({
               >
                 <GitFork className="w-4 h-4" />
                 <span>Split</span>
+              </button>
+            )}
+
+            {/* Tidak jadi dikirim (SO sisa kirim sebagian) */}
+            {isStaffValue && onCancelTertinggal && canCancelTertinggal?.(order) && (
+              <button
+                type="button"
+                onClick={() => onCancelTertinggal(order)}
+                className="h-11 px-3 rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 text-xs font-bold flex items-center justify-center gap-1.5 active:scale-95 transition cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+                <span>Tidak Jadi Dikirim</span>
               </button>
             )}
 
