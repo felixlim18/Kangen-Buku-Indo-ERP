@@ -8219,7 +8219,9 @@ export const SalesTab: React.FC = () => {
                         onChange={e => {
                           const val = e.target.value;
                           setPlatformOrder(val);
-                          if (!editingOrder) {
+                          // SO Pending yang diedit juga ikut: dulu ganti platform ke iOPEN saat edit tidak mengisi
+                          // biaya platform, sehingga SO iOPEN tersimpan tanpa biaya. SO terkunci tidak mengubah harga.
+                          if (!isLockedOrder) {
                             const listToUse = buyerType === 'marketplace' ? resolvedMarketplaces : filteredPlatformsByPayment;
                             const matched = listToUse.find((p: any) => p.name === val);
                             if (matched && matched.adminFee !== undefined) {
