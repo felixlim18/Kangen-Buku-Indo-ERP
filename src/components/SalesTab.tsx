@@ -3185,6 +3185,16 @@ export const SalesTab: React.FC = () => {
   const hasUnmatchedBook = (o: SalesOrder) => (o.items || []).some(it => it.bookId === 'unknown' && !it.markedRefund && !it.markedTertinggal);
   const UNMATCHED_BOOK_KEMAS_MSG = 'Order ini masih punya buku yang belum cocok dengan katalog. Edit order, tekan "Cocokkan" atau "Tambah ke katalog" dulu sebelum dikemas.';
 
+  // Stok digudang per buku untuk packSalesOrderTransaction, supaya cek stok saat kemas memakai angka yang sama
+  // dengan modal Kemas & menu Stok & Value (bukan field inventory.endingStock yang bisa selisih).
+  const getPhysicalStockByBook = (o: SalesOrder) => {
+    const map: Record<string, number> = {};
+    for (const it of o.items || []) {
+      if (!(it.bookId in map)) map[it.bookId] = getPhysicalOnHandStockForBook(it.bookId, inventories, ledgerEntries, purchaseOrders, orders, damagedRecords);
+    }
+    return map;
+  };
+
   const handleConfirmKemas = async () => {
     if (!confirmingKemasOrder) return;
     if (hasUnmatchedBook(confirmingKemasOrder)) {
@@ -3202,7 +3212,7 @@ export const SalesTab: React.FC = () => {
     }
     setIsKemasSubmitting(true);
     try {
-      await packSalesOrderTransaction(confirmingKemasOrder.id, user?.uid || 'anonymous');
+      await packSalesOrderTransaction(confirmingKemasOrder.id, user?.uid || 'anonymous', getPhysicalStockByBook(confirmingKemasOrder));
       setConfirmingKemasOrder(null);
     } catch (err: any) {
       console.error("Gagal mengemas order:", err);
@@ -3299,14 +3309,20 @@ export const SalesTab: React.FC = () => {
     const failed: string[] = [];
     // Kalau satu order gagal dikemas, order sesudahnya yang memesan buku yang sama ikut dilewati (urutan tetap)
     const failedBooks = new Set<string>();
+    // Stok digudang berjalan: `orders` di closure ini belum memuat order yang baru dikemas di putaran ini
+    const physical: Record<string, number> = {};
     for (const order of autoKemasPlan.toPack) {
       const items = getKemasItems(order);
       if (items.some(it => failedBooks.has(it.bookId))) {
         failed.push(`${order.orderCode}: SO lebih lama untuk buku yang sama gagal dikemas`);
         continue;
       }
+      for (const [bookId, qty] of Object.entries(getPhysicalStockByBook(order))) {
+        if (!(bookId in physical)) physical[bookId] = qty;
+      }
       try {
-        await packSalesOrderTransaction(order.id, user?.uid || 'anonymous');
+        await packSalesOrderTransaction(order.id, user?.uid || 'anonymous', physical);
+        items.forEach(it => { physical[it.bookId] -= it.qty; });
         packed.push(order.orderCode);
       } catch (err: any) {
         items.forEach(it => failedBooks.add(it.bookId));

@@ -206,8 +206,16 @@ export function isUnpaidTransferOrder(order: Pick<SalesOrder, 'paymentMethod' | 
 /**
  * Deducts physical stock when an order is packed ('packed' status).
  * Does NOT post any journal entry.
+ *
+ * physicalStockByBook: stok digudang per buku dari getPhysicalOnHandStockForBook (angka yang sama dengan menu
+ * Stok & Value dan modal Kemas). Kalau diisi, cek stok memakai angka ini, bukan field inventory.endingStock
+ * yang bisa selisih, dan endingStock ikut diselaraskan ke angka ini sebelum dikurangi.
  */
-export async function packSalesOrderTransaction(orderId: string, currentUserId: string): Promise<void> {
+export async function packSalesOrderTransaction(
+  orderId: string,
+  currentUserId: string,
+  physicalStockByBook?: Record<string, number>
+): Promise<void> {
   const path = `salesOrders/${orderId}`;
   try {
     const orderRef = doc(db, 'salesOrders', orderId);
@@ -266,6 +274,8 @@ export async function packSalesOrderTransaction(orderId: string, currentUserId: 
       }
 
       // 2. Perform calculations and write operations (no more reads)
+      // Disalin per percobaan: runTransaction bisa mengulang callback ini
+      const remainingPhysical = physicalStockByBook ? { ...physicalStockByBook } : undefined;
       for (const item of order.items || []) {
         if (item.markedTertinggal || item.markedRefund) {
           continue; // Skip items marked as Tertinggal / Refund
@@ -279,13 +289,16 @@ export async function packSalesOrderTransaction(orderId: string, currentUserId: 
         }
 
         const inv = invSnap.data() as InventoryRecord;
-        const endingStock = inv.endingStock || 0;
+        const physical = remainingPhysical?.[item.bookId];
+        const endingStock = typeof physical === 'number' ? physical : (inv.endingStock || 0);
         const totalDispatched = inv.totalDispatched || 0;
         const readyStock = inv.readyStock || 0;
 
         if (endingStock < item.qty) {
           throw new Error(`Stock level is insufficient for book: ${item.bookName}. Available: ${endingStock}, Required: ${item.qty}`);
         }
+        // Buku yang sama bisa muncul di lebih dari satu baris order: baris berikutnya memakai sisa stoknya
+        if (typeof physical === 'number') remainingPhysical![item.bookId] = physical - item.qty;
 
         const nextEndingStock = endingStock - item.qty;
         const nextReadyStock = Math.max(0, readyStock - item.qty);
