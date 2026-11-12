@@ -219,15 +219,17 @@ export const PackingChecklist: React.FC<{ onClose: () => void, salesOrders: Sale
         resiPattern: category.groupName,
         socialAccount: order.customerPlatformName || order.customerName || '-',
         platformOrder: platformOrderVal,
-        items: (order.items || []).map((it, idx) => {
+        // Barang tertinggal / refund tidak ikut dikemas; id tetap pakai indeks asli supaya centang packing tidak bergeser
+        items: (order.items || []).flatMap((it, idx) => {
+          if (it.markedTertinggal || it.markedRefund) return [];
           const liveCover = findCoverUrl(it);
 
-          return {
+          return [{
             id: `${order.id}-${idx}`,
             name: it.bookName,
             qty: it.qty,
             img: liveCover
-          };
+          }];
         })
       };
       

@@ -1256,7 +1256,8 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
 
                           {/* Nama Barang & QTY (Subgrid matched to 65px qty) */}
                           <div className="col-span-2 flex flex-col h-full border-r border-[#dde4f0]">
-                            {row.order.items?.map((item, idx) => {
+                            {/* Barang tertinggal / refund tidak ikut dikemas di SO ini */}
+                            {(row.order.items || []).filter(it => !it.markedTertinggal && !it.markedRefund).map((item, idx) => {
                               const coverUrl = item.bookCover || books?.find(b => b.id === item.bookId)?.cover;
                               return (
                                 <div key={idx} className={`grid grid-cols-[1fr_80px] flex-1 ${idx !== 0 ? 'border-t border-[#dde4f0]' : ''}`}>
