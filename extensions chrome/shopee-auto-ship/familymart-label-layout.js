@@ -7,7 +7,9 @@
   const PAGE_H = '6in';
   const PAGE_PAD = '2mm';
   const QR_MAX_SCALE = 1.3; // batas pembesaran QR; dikurangi otomatis kalau menabrak teks
-  const EDGE = 0.985; // garis potong ada di tepi canvas dan kadang tampak utuh; bingkai label selalu di dalam batas ini
+  // Garis potong di tepi paling luar gambar kadang tampak utuh: abaikan beberapa piksel terakhir. Jangan lebih dari itu:
+  // bingkai label baris bawah di lembar A4 berakhir sekitar 1% dari tepi bawah.
+  const EDGE_PX = 4;
 
   // Kelompok indeks yang lolos test, dipisah jarak kosong minimal `gap`
   function runs(from, to, test, gap) {
@@ -24,10 +26,11 @@
   function reader(canvas) {
     const { width: W, height: H } = canvas;
     const d = canvas.getContext('2d').getImageData(0, 0, W, H).data;
-    const dark = (x, y) => {
+    const lum = (x, y) => {
       const i = (y * W + x) * 4;
-      return d[i] + d[i + 1] + d[i + 2] < 384;
+      return (d[i] + d[i + 1] + d[i + 2]) / 765;
     };
+    const dark = (x, y) => lum(x, y) < 0.5;
     const rowCount = (y, x0 = 0, x1 = W) => {
       let n = 0;
       for (let x = x0; x < x1; x++) if (dark(x, y)) n++;
@@ -38,7 +41,7 @@
       for (let y = y0; y < y1; y++) if (dark(x, y)) n++;
       return n;
     };
-    return { W, H, dark, rowCount, colCount };
+    return { W, H, lum, dark, rowCount, colCount };
   }
 
   // Bingkai label: garis mendatar utuh yang ujung kirinya disambung garis tegak utuh sampai garis mendatar berikutnya.
@@ -48,8 +51,8 @@
     const minLen = Math.round(px.W * 0.3);
     const tol = Math.max(3, Math.round(px.W * 0.01));
     const lines = []; // { y0, y1, x0, x1 }: garis mendatar (tebal beberapa piksel digabung)
-    for (let y = 0; y < Math.floor(px.H * EDGE); y++) {
-      for (const [x0, x1] of runs(0, Math.floor(px.W * EDGE), (x) => px.dark(x, y), 1)) {
+    for (let y = 0; y < px.H - EDGE_PX; y++) {
+      for (const [x0, x1] of runs(0, px.W - EDGE_PX, (x) => px.dark(x, y), 1)) {
         if (x1 - x0 + 1 < minLen) continue;
         const prev = lines.find((l) => l.y1 === y - 1 && Math.abs(l.x0 - x0) <= tol && Math.abs(l.x1 - x1) <= tol);
         if (prev) prev.y1 = y;
@@ -90,31 +93,22 @@
     return { x: col[0], y: row[0], size };
   }
 
-  // Baca QR per modul. Hanya dipakai kalau polanya jelas; selain itu QR asli dibiarkan (kode salah lebih parah dari buram).
-  function readModules(px, qr) {
-    let run = 0;
-    while (run < qr.size && px.dark(qr.x + run, qr.y + 2)) run++;
-    const n = Math.round(qr.size / (run / 7));
-    if ((n - 17) % 4 !== 0 || n < 21) return null;
+  // Baca QR per modul dengan jumlah modul n. Sampel 1 piksel tepat di tengah modul (kecerahan, bukan hitam/putih):
+  // label di lembar A4 bisa bergeser setengah piksel sehingga tepi modul abu-abu, dan sampel yang lebih lebar
+  // menyentuh tepi itu. null kalau ketiga finder pattern tidak cocok.
+  function sampleGrid(px, qr, n) {
     const m = qr.size / n;
-    const half = Math.floor(m * 0.25); // sampel di tengah modul; modul kecil (±3 px) cukup 1 piksel tengahnya
     const modules = [];
     let unclear = 0;
     for (let r = 0; r < n; r++) {
       const line = [];
       for (let c = 0; c < n; c++) {
-        const cx = Math.floor(qr.x + (c + 0.5) * m);
-        const cy = Math.floor(qr.y + (r + 0.5) * m);
-        let on = 0;
-        let all = 0;
-        for (let y = cy - half; y <= cy + half; y++) for (let x = cx - half; x <= cx + half; x++) { all++; if (px.dark(x, y)) on++; }
-        const ratio = on / all;
-        if (ratio > 0.1 && ratio < 0.9) unclear++;
-        line.push(ratio >= 0.5);
+        const v = px.lum(Math.round(qr.x + (c + 0.5) * m - 0.5), Math.round(qr.y + (r + 0.5) * m - 0.5));
+        if (v > 0.25 && v < 0.75) unclear++;
+        line.push(v < 0.5);
       }
       modules.push(line);
     }
-    if (unclear > n * n * 0.02) return null;
     const finderOk = (r0, c0) => {
       for (let r = 0; r < 7; r++) for (let c = 0; c < 7; c++) {
         const ring = r === 0 || r === 6 || c === 0 || c === 6;
@@ -124,7 +118,29 @@
       return true;
     };
     if (!finderOk(0, 0) || !finderOk(0, n - 7) || !finderOk(n - 7, 0)) return null;
-    return { n, m, modules };
+    return { n, m, modules, unclear };
+  }
+
+  // Baca QR per modul. Hanya dipakai kalau polanya jelas; selain itu QR asli dibiarkan (kode salah lebih parah dari buram).
+  // Lebar finder pattern hanya perkiraan kasar jumlah modul (bisa meleset 1), jadi semua ukuran QR sah di sekitarnya dicoba.
+  // Tepi QR yang terukur bisa meleset setengah piksel (tepi abu-abu), jadi posisi & ukurannya juga digeser sedikit.
+  // Dengan BarcodeDetector hasilnya dicek ulang di checkQr, jadi batas modul tidak jelas boleh lebih longgar.
+  function readModules(px, qr) {
+    let run = 0;
+    while (run < qr.size && px.dark(qr.x + run, qr.y + 2)) run++;
+    if (run < 7) return null;
+    const estimate = qr.size / (run / 7);
+    let best = null;
+    for (let n = 21; n <= 177; n += 4) {
+      if (Math.abs(n - estimate) > 6) continue;
+      for (const ds of [0, 1, -1]) for (const dx of [0, -0.5, 0.5]) for (const dy of [0, -0.5, 0.5]) {
+        const grid = sampleGrid(px, { x: qr.x + dx, y: qr.y + dy, size: qr.size + ds }, n);
+        if (grid && (!best || grid.unclear < best.unclear)) best = grid;
+        if (best?.unclear === 0) return best;
+      }
+    }
+    if (!best || best.unclear > best.n * best.n * (detector ? 0.1 : 0.02)) return null;
+    return best;
   }
 
   // Ukuran terbesar yang area barunya (plus quiet zone) tidak menyentuh teks atau garis di sekitarnya

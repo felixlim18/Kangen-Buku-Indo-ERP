@@ -75,10 +75,11 @@ dialog cetak terbuka sendiri, tekan **Print**. Ukuran kertas & besar label diatu
 ### Label 全家 (FamilyMart): 1 label per halaman
 Halaman 全家店到店寄件單 berisi satu gambar per lembar A4 (sampai 4 label dengan garis potong).
 [familymart-label-layout.js](familymart-label-layout.js) langsung menata ulang begitu gambar dimuat (tampilan layar = hasil cetak):
-- bingkai tiap label dicari dan dipotong ke halaman sendiri, kertas 4x6 in. Saat cetak ukurannya mengikuti area kertas,
+- bingkai tiap label (termasuk baris bawah lembar A4) dicari dan dipotong ke halaman sendiri, kertas 4x6 in. Saat cetak ukurannya mengikuti area kertas,
   jadi setelan Scale / Margins apa pun tetap 1 label per halaman, dan elemen lain halaman disembunyikan (tanpa halaman kosong);
 - QR digambar ulang sebagai vektor, sampai 1,3x lebih besar selama tidak menabrak teks. QR baru dipakai hanya kalau
-  isinya terbaca sama persis dengan QR asli; kalau tidak, QR asli dibiarkan;
+  isinya terbaca sama persis dengan QR asli; kalau tidak, QR asli dibiarkan. Berlaku untuk semua label di lembar A4,
+  termasuk label yang posisinya bergeser setengah piksel (modul dibaca dari piksel tengahnya);
 - halaman diurutkan mengikuti modal ERP: nomor order Shopee dibaca dari isi QR. Label yang tidak ada di modal ke belakang.
 
 Dibuka manual dari 下載所選文件 di Shopee: dialog cetak terbuka sendiri setelah penataan selesai, tekan **Print**.
