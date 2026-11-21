@@ -126,8 +126,11 @@
   // Tepi QR yang terukur bisa meleset setengah piksel (tepi abu-abu), jadi posisi & ukurannya juga digeser sedikit.
   // Dengan BarcodeDetector hasilnya dicek ulang di checkQr, jadi batas modul tidak jelas boleh lebih longgar.
   function readModules(px, qr) {
+    // Kolom paling kiri bisa abu-abu muda (tepi setengah piksel): lewati dulu sebelum mengukur lebar finder pattern
+    let start = qr.x;
+    while (start < qr.x + 3 && !px.dark(start, qr.y + 2)) start++;
     let run = 0;
-    while (run < qr.size && px.dark(qr.x + run, qr.y + 2)) run++;
+    while (run < qr.size && px.dark(start + run, qr.y + 2)) run++;
     if (run < 7) return null;
     const estimate = qr.size / (run / 7);
     let best = null;
