@@ -1616,7 +1616,7 @@ export const PurchasesTab = () => {
   const dateFilteredPOs = statusFilteredPOs.filter(po => matchesDate(po, poStatusFilter));
 
   // Apply dynamic sort based on active status tab
-  // PO yang terlambat ditandai naik ke paling atas: biru (belum dikirim penjual) dulu,
+  // PO yang terlambat ditandai naik ke paling atas: kuning (>= 10 hari belum diterima), biru (belum dikirim penjual) dulu,
   // lalu merah (belum sampai di ekspedisi). Sort stabil, urutan tab tetap di dalamnya.
   const sortedFilteredPOs = sortPurchaseOrdersByTab(dateFilteredPOs, poStatusFilter)
     .sort((a, b) => getPoShippingAlertRank(a) - getPoShippingAlertRank(b));

@@ -7,9 +7,10 @@ import {
   MoreHorizontal,
   X,
   Ban,
+  AlertTriangle,
 } from 'lucide-react';
 import { formatNTD, formatIDR } from '../../lib/decimal-utils';
-import { type PoShippingMark } from './SellerShippedChecklist';
+import { type PoShippingMark, isPoStale, STALE_PO_DAYS } from './SellerShippedChecklist';
 
 export interface PurchaseOrderMobileCardProps {
   po: any;
@@ -80,6 +81,7 @@ export const PurchaseOrderMobileCard: React.FC<PurchaseOrderMobileCardProps> = R
 
   const pill = PO_STATUS_PILL[po.status] || PO_STATUS_PILL.pending;
   const isOpenPo = po.status === 'pending' || po.status === 'partial';
+  const stale = isPoStale(po);
   const canReceive = isStaffValue && !!onReceivePO && isOpenPo;
   const hasReceived = (po.qtyReceived || 0) > 0 || po.status === 'received' || po.status === 'partial';
 
@@ -120,7 +122,7 @@ export const PurchaseOrderMobileCard: React.FC<PurchaseOrderMobileCardProps> = R
     <>
       <article
         onClick={() => onOpenDetail(po)}
-        className="bg-white dark:bg-neutral-900 rounded-[26px] p-[18px] flex flex-col gap-3.5 shadow-[0_1px_2px_rgba(16,38,31,0.04),0_14px_30px_-20px_rgba(4,120,87,0.4)] active:scale-[0.99] transition cursor-pointer font-['Nunito'] [&_button]:[font-family:inherit] tabular-nums text-[#10261F] dark:text-white"
+        className={`${stale ? 'bg-yellow-100 dark:bg-yellow-900/30 border-2 border-yellow-400 dark:border-yellow-700' : 'bg-white dark:bg-neutral-900'} rounded-[26px] p-[18px] flex flex-col gap-3.5 shadow-[0_1px_2px_rgba(16,38,31,0.04),0_14px_30px_-20px_rgba(4,120,87,0.4)] active:scale-[0.99] transition cursor-pointer font-['Nunito'] [&_button]:[font-family:inherit] tabular-nums text-[#10261F] dark:text-white`}
       >
         {/* No. PO + status, platform, No. Order */}
         <div className="flex flex-col gap-[3px]">
@@ -150,6 +152,14 @@ export const PurchaseOrderMobileCard: React.FC<PurchaseOrderMobileCardProps> = R
             </button>
           )}
         </div>
+
+        {/* Peringatan PO >= 10 hari belum diterima: tidak bisa ditutup */}
+        {stale && (
+          <div role="alert" className="flex items-start gap-2 px-3 py-2.5 rounded-[16px] bg-yellow-400 dark:bg-yellow-500 text-yellow-950 text-[13.5px] font-extrabold">
+            <AlertTriangle className="w-[18px] h-[18px] shrink-0 mt-px" strokeWidth={2.5} />
+            <span>Sudah {STALE_PO_DAYS} hari belum sampai Di taiwan , Tolong check Pengiriman nya</span>
+          </div>
+        )}
 
         {/* Progres diterima + total */}
         <div className="flex flex-col gap-1.5">

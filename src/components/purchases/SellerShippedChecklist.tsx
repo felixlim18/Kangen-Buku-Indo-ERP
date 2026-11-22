@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check } from 'lucide-react';
+import { Check, AlertTriangle } from 'lucide-react';
 
 // Penanda admin di kartu PO:
 //   1. "Dikirim penjual"      -> isShipped / shippedAt
@@ -57,13 +57,24 @@ export const getPoShippingAlert = (po: any): PoShippingAlert | null => {
   return null;
 };
 
+// PO Menunggu/Sebagian yang sudah >= 10 hari sejak tanggal beli dan belum diterima:
+// peringatan kuning yang tidak bisa ditutup sampai PO diterima.
+export const STALE_PO_DAYS = 10;
+export const isPoStale = (po: any): boolean => {
+  if (po.status !== 'pending' && po.status !== 'partial') return false;
+  const days = daysSince(po.purchaseDate);
+  return days !== null && days >= STALE_PO_DAYS;
+};
+
 export const getPoShippingAlertRank = (po: any): number => {
+  if (isPoStale(po)) return 0;
   const alert = getPoShippingAlert(po);
-  return alert?.level === 'blue' ? 0 : alert?.level === 'red' ? 1 : 2;
+  return alert?.level === 'blue' ? 1 : alert?.level === 'red' ? 2 : 3;
 };
 
 // Kelas kartu untuk highlight (background + border) - dipakai kartu desktop & HP.
 export const poShippingAlertCardClass = (po: any): string | null => {
+  if (isPoStale(po)) return 'bg-yellow-100 dark:bg-yellow-900/30 border-yellow-400 dark:border-yellow-700 border-2';
   const alert = getPoShippingAlert(po);
   if (alert?.level === 'blue') return 'bg-blue-50 dark:bg-blue-950/30 border-blue-300 dark:border-blue-800';
   if (alert?.level === 'red') return 'bg-red-50 dark:bg-red-950/30 border-red-300 dark:border-red-800';
@@ -157,9 +168,21 @@ export const SellerShippedChecklist: React.FC<SellerShippedChecklistProps> = ({ 
   const isArrived = !!po.isArrivedAtForwarder;
   if (!editable && !isShipped && !isArrived) return null;
   const alert = getPoShippingAlert(po);
+  const stale = isPoStale(po);
 
   return (
-    <div className={`flex items-center gap-2 flex-wrap ${className}`}>
+    <div className={`flex flex-col items-start gap-2 ${className}`}>
+      {stale && (
+        <div
+          role="alert"
+          className="relative inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-yellow-400 dark:bg-yellow-500 text-yellow-950 text-[12.5px] font-bold font-text shadow-md"
+        >
+          <AlertTriangle className="w-4 h-4 shrink-0" strokeWidth={2.5} />
+          Sudah {STALE_PO_DAYS} hari belum sampai Di taiwan , Tolong check Pengiriman nya
+          <span className="absolute -bottom-1.5 left-5 w-3 h-3 rotate-45 bg-yellow-400 dark:bg-yellow-500" />
+        </div>
+      )}
+    <div className="flex items-center gap-2 flex-wrap">
       {alert && (
         <span className={`inline-flex items-center px-2 py-1 rounded-lg text-[11px] font-bold font-text ${
           alert.level === 'blue'
@@ -189,6 +212,7 @@ export const SellerShippedChecklist: React.FC<SellerShippedChecklistProps> = ({ 
         lockedTitle='Centang "Dikirim penjual" dulu'
         onSet={(checked) => onChange(po, 'arrived', checked)}
       />
+    </div>
     </div>
   );
 };
