@@ -58,6 +58,41 @@
         }
       },
       {
+        "source": "/api/import-po",
+        "function": {
+          "functionId": "erpApi",
+          "region": "asia-east1"
+        }
+      },
+      {
+        "source": "/api/category-ai",
+        "function": {
+          "functionId": "erpApi",
+          "region": "asia-east1"
+        }
+      },
+      {
+        "source": "/api/line/notify-order",
+        "function": {
+          "functionId": "erpApi",
+          "region": "asia-east1"
+        }
+      },
+      {
+        "source": "/api/line/send-test",
+        "function": {
+          "functionId": "erpApi",
+          "region": "asia-east1"
+        }
+      },
+      {
+        "source": "/api/line/recent-users",
+        "function": {
+          "functionId": "erpApi",
+          "region": "asia-east1"
+        }
+      },
+      {
         "source": "**",
         "destination": "/index.html"
       }

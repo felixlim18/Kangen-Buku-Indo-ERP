@@ -246,6 +246,14 @@ exports.csAdmin = onRequest(
   (req, res) => require("./lineWebhook").csAdminHandler(req, res),
 );
 
+// Endpoint ERP yang dulu hanya ada di server Cloud Run: import PO, kategori AI, notifikasi &
+// tes LINE (src/server/erpApi.ts). Hosting me-rewrite path-nya ke fungsi ini (firebase.json),
+// jadi fitur ini jalan di web.app. Login ERP diperiksa di handler (Firebase ID token).
+exports.erpApi = onRequest(
+  { region: "asia-east1", secrets: [GEMINI_API_KEY], timeoutSeconds: 300, memory: "1GiB", invoker: "public" },
+  (req, res) => require("./lineWebhook").erpApiApp(req, res),
+);
+
 // Card "SO siap dikirim" ke owner LINE (src/server/shipAgent.ts): SO Pending yang stoknya cukup,
 // sudah waktunya kirim dan (kalau Transfer) sudah lunas. Dikirim langsung saat SO baru jadi Pending,
 // lalu dicek ulang tiap 30 menit (24 jam) untuk SO yang baru siap belakangan. Tiap SO paling banyak
