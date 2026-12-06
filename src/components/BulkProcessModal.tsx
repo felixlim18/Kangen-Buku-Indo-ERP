@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { X, Eye, Undo2, Send, Copy, Save, Loader2, Check, ArrowUpDown, Zap, Printer, ChevronDown } from 'lucide-react';
+import { X, Eye, Undo2, Send, Copy, Save, Loader2, Check, ArrowUpDown, Zap, Printer, ChevronDown, Library } from 'lucide-react';
 import { SalesOrder } from '../types';
 import { confirmSalesOrderTransaction, isUnpaidTransferOrder } from '../lib/db-helpers';
 import { doc, updateDoc, Timestamp, getDoc, setDoc } from 'firebase/firestore';
@@ -231,6 +231,7 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
   onClose,
   menungguOrders,
   salesOrders,
+  purchaseOrders,
   books
 }) => {
   const { user } = useAuth();
@@ -260,6 +261,9 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
   const [printingScope, setPrintingScope] = useState<string | null>(null);
   const [isPrintMenuOpen, setIsPrintMenuOpen] = useState(false);
   const [printMessage, setPrintMessage] = useState<{ text: string; ok: boolean } | null>(null);
+  // Daftar buku yang perlu diambil dari rak (dikurangi buku yang diterima hari ini)
+  const [isPickListOpen, setIsPickListOpen] = useState(false);
+  const [pickedBookIds, setPickedBookIds] = useState<Set<string>>(new Set());
   const [hoverPreview, setHoverPreview] = useState<{ url: string, x: number, y: number, width: number, align?: 'center' | 'right' } | null>(null);
 
   // Master checkbox element ref for indeterminate state
@@ -271,6 +275,21 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
   const latestResiRef = useRef<{ [orderId: string]: string }>({});
 
   useModalEsc(isOpen, onClose, isProcessing || isSavingAll);
+
+  // Esc saat popup "Ambil dari Rak" terbuka hanya menutup popup itu. Ditangkap di
+  // fase capture supaya handler Esc global (SalesTab, modal-stack) tidak ikut
+  // menutup modal Proses Massal.
+  useEffect(() => {
+    if (!isPickListOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' && e.key !== 'Esc') return;
+      e.stopImmediatePropagation();
+      e.stopPropagation();
+      setIsPickListOpen(false);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [isPickListOpen]);
   
   const gridRef = useRef<HTMLDivElement>(null);
 
@@ -520,6 +539,64 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
     savePreferencesToLocalStorage(orderIds, checkedIds);
     savePreferencesToFirestore(orderIds, checkedIds);
   };
+
+  // "Ambil dari Rak": total buku dari pesanan dikemas yang belum diproses,
+  // dikurangi qty buku yang diterima (PO) hari ini, karena buku itu belum masuk rak.
+  const buildPickList = () => {
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+    const tomorrowStart = new Date(todayStart);
+    tomorrowStart.setDate(tomorrowStart.getDate() + 1);
+    const toDate = (v: any): Date | null => {
+      if (!v) return null;
+      if (typeof v.toDate === 'function') return v.toDate();
+      if (typeof v.seconds === 'number') return new Date(v.seconds * 1000);
+      const d = new Date(v);
+      return isNaN(d.getTime()) ? null : d;
+    };
+
+    const receivedToday = new Map<string, number>();
+    (purchaseOrders || []).forEach((po: any) => {
+      if (!po?.bookId || po.status === 'cancelled') return;
+      (po.receipts || []).forEach((r: any) => {
+        const d = toDate(r?.receivedDate);
+        if (d && d >= todayStart && d < tomorrowStart) {
+          receivedToday.set(po.bookId, (receivedToday.get(po.bookId) || 0) + (Number(r.receivedQty) || 0));
+        }
+      });
+    });
+
+    const needed = new Map<string, { bookId: string; name: string; cover?: string; qty: number; orders: Set<string> }>();
+    rows.filter(r => r.status !== 'success').forEach(r => {
+      (r.order.items || []).filter(it => !it.markedTertinggal && !it.markedRefund).forEach(it => {
+        const key = it.bookId || it.bookName;
+        const entry = needed.get(key) || {
+          bookId: key,
+          name: it.bookName || books?.find(b => b.id === it.bookId)?.bookName || '-',
+          cover: it.bookCover || books?.find(b => b.id === it.bookId)?.cover,
+          qty: 0,
+          orders: new Set<string>(),
+        };
+        entry.qty += Number(it.qty) || 0;
+        entry.orders.add(r.orderNo || r.orderId);
+        needed.set(key, entry);
+      });
+    });
+
+    const fromShelf: { bookId: string; name: string; cover?: string; qty: number; total: number; fromToday: number; orderCount: number }[] = [];
+    const fromToday: typeof fromShelf = [];
+    needed.forEach(e => {
+      const today = Math.min(receivedToday.get(e.bookId) || 0, e.qty);
+      const item = { bookId: e.bookId, name: e.name, cover: e.cover, qty: e.qty - today, total: e.qty, fromToday: today, orderCount: e.orders.size };
+      if (item.qty > 0) fromShelf.push(item);
+      if (today > 0) fromToday.push(item);
+    });
+    const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'id');
+    fromShelf.sort(byName);
+    fromToday.sort(byName);
+    return { fromShelf, fromToday };
+  };
+  const pickList = isPickListOpen ? buildPickList() : null;
 
   // Fire-and-forget instant autosave with per-order promise chaining (no delay)
   const instantSaveResi = (orderId: string, resiValue: string) => {
@@ -957,6 +1034,16 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
                   {selectedCount} dipilih
                 </span>
               )}
+              <button
+                type="button"
+                onClick={() => { setPickedBookIds(new Set()); setIsPickListOpen(true); }}
+                disabled={rows.length === 0}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#fff7e6] hover:bg-[#ffefcc] border border-[#e0a43a] text-[#8a5a0b] text-[12.5px] font-['Space_Grotesk'] font-semibold rounded-lg shadow-xs transition-all duration-200 cursor-pointer active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
+                title="Lihat buku apa saja yang perlu diambil dari rak. Buku yang diterima hari ini tidak dihitung karena belum masuk rak."
+              >
+                <Library className="w-3.5 h-3.5" />
+                Ambil dari Rak
+              </button>
             </div>
 
             <div className="flex items-center gap-2">
@@ -1431,6 +1518,89 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
           </div>
         </div>
       </div>
+
+      {pickList && (
+        <div className="fixed inset-0 z-[10020] flex items-center justify-center bg-black/40 p-4" onClick={() => setIsPickListOpen(false)}>
+          <div className="bg-white rounded-xl shadow-2xl w-full max-w-[560px] max-h-[85vh] flex flex-col font-['Space_Grotesk']" onClick={e => e.stopPropagation()}>
+            <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-[#dde4f0]">
+              <div>
+                <div className="flex items-center gap-2 text-[15px] font-bold text-[#101826]">
+                  <Library className="w-4 h-4 text-[#8a5a0b]" /> Ambil dari Rak
+                </div>
+                <p className="text-[11.5px] text-[#5f6b7d] mt-0.5">
+                  {pickList.fromShelf.reduce((s, x) => s + x.qty, 0)} buku ({pickList.fromShelf.length} judul) dari pesanan dikemas yang belum diproses. Buku yang diterima hari ini sudah dikurangi.
+                </p>
+              </div>
+              <button type="button" onClick={() => setIsPickListOpen(false)} className="p-1 rounded-md text-[#5f6b7d] hover:bg-[#f1f6fc] cursor-pointer" title="Tutup">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="overflow-auto px-5 py-3 flex-1">
+              {pickList.fromShelf.length === 0 ? (
+                <div className="text-center text-[12.5px] text-[#5f6b7d] py-8">Tidak ada buku yang perlu diambil dari rak.</div>
+              ) : (
+                <ul className="divide-y divide-[#eef2f8]">
+                  {pickList.fromShelf.map(item => {
+                    const picked = pickedBookIds.has(item.bookId);
+                    return (
+                      <li key={item.bookId}>
+                        <label className="flex items-center gap-3 py-2 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={picked}
+                            onChange={() => setPickedBookIds(prev => {
+                              const next = new Set(prev);
+                              next.has(item.bookId) ? next.delete(item.bookId) : next.add(item.bookId);
+                              return next;
+                            })}
+                            className="w-4 h-4 accent-[#2b5a9e] cursor-pointer"
+                          />
+                          {item.cover ? (
+                            <img src={item.cover} alt="cover" referrerPolicy="no-referrer" className="w-[30px] h-[42px] object-cover rounded-sm border border-[#eef2f8]" />
+                          ) : (
+                            <div className="w-[30px] h-[42px] rounded-sm bg-[#f1f6fc]" />
+                          )}
+                          <div className={`flex-1 min-w-0 ${picked ? 'opacity-40 line-through' : ''}`}>
+                            <div className="text-[13px] font-semibold text-[#101826] leading-tight">{item.name}</div>
+                            <div className="text-[11px] text-[#5f6b7d] mt-0.5">
+                              {item.orderCount} pesanan{item.fromToday > 0 ? ` · ${item.fromToday} dari kiriman hari ini` : ''}
+                            </div>
+                          </div>
+                          <span className={`font-['IBM_Plex_Mono'] text-[15px] font-bold ${picked ? 'text-[#9aa4b2]' : 'text-[#173a6b]'}`}>×{item.qty}</span>
+                        </label>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+
+              {pickList.fromToday.length > 0 && (
+                <div className="mt-3 pt-3 border-t border-dashed border-[#dde4f0]">
+                  <div className="text-[11px] font-bold uppercase tracking-wide text-[#12876b] mb-1.5">Tidak perlu ambil dari rak (diterima hari ini)</div>
+                  <ul className="space-y-1">
+                    {pickList.fromToday.map(item => (
+                      <li key={item.bookId} className="flex items-center justify-between gap-3 text-[12px] text-[#525c6d]">
+                        <span className="truncate">{item.name}</span>
+                        <span className="font-['IBM_Plex_Mono'] font-semibold text-[#12876b] shrink-0">×{item.fromToday}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-between px-5 py-3 border-t border-[#dde4f0] bg-[#f8fafd] rounded-b-xl">
+              <span className="text-[11.5px] text-[#5f6b7d]">
+                {pickList.fromShelf.filter(x => pickedBookIds.has(x.bookId)).length} / {pickList.fromShelf.length} judul sudah diambil
+              </span>
+              <button type="button" onClick={() => setIsPickListOpen(false)} className="bg-white hover:bg-[#f3f7fc] text-[#525c6d] border border-[#dde4f0] font-semibold text-[12.5px] px-4 py-1.5 rounded-lg cursor-pointer">
+                Tutup
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {previewImage && (
         <ImagePreviewModal
