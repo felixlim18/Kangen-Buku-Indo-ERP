@@ -556,12 +556,22 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
     };
 
     const receivedToday = new Map<string, number>();
+    const addReceived = (bookId: string | undefined, qty: any) => {
+      const n = Number(qty) || 0;
+      if (!bookId || n <= 0) return;
+      receivedToday.set(bookId, (receivedToday.get(bookId) || 0) + n);
+    };
     (purchaseOrders || []).forEach((po: any) => {
-      if (!po?.bookId || po.status === 'cancelled') return;
+      if (!po || po.status === 'cancelled') return;
       (po.receipts || []).forEach((r: any) => {
         const d = toDate(r?.receivedDate);
-        if (d && d >= todayStart && d < tomorrowStart) {
-          receivedToday.set(po.bookId, (receivedToday.get(po.bookId) || 0) + (Number(r.receivedQty) || 0));
+        if (!d || d < todayStart || d >= tomorrowStart) return;
+        // PO berisi beberapa buku mencatat rincian per buku di receipts[].items;
+        // po.bookId di PO seperti itu hanya buku pertama.
+        if (Array.isArray(r.items) && r.items.length > 0) {
+          r.items.forEach((it: any) => addReceived(it?.bookId, it?.qtyReceived ?? it?.qty));
+        } else {
+          addReceived(po.bookId, r.receivedQty);
         }
       });
     });
