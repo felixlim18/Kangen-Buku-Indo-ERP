@@ -6,7 +6,7 @@
   const PAGE_W = '4in';
   const PAGE_H = '6in';
   const PAGE_PAD = '2mm';
-  const QR_MAX_SCALE = 1.05; // batas pembesaran QR; dikurangi otomatis kalau menabrak teks
+  const QR_MAX_SCALE = 1; // batas pembesaran QR (1 = seukuran QR asli); dikurangi otomatis kalau menabrak teks
   // Garis potong di tepi paling luar gambar kadang tampak utuh: abaikan beberapa piksel terakhir. Jangan lebih dari itu:
   // bingkai label baris bawah di lembar A4 berakhir sekitar 1% dari tepi bawah.
   const EDGE_PX = 4;
