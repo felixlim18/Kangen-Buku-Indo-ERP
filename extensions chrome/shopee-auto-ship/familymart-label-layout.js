@@ -146,23 +146,59 @@
     return best;
   }
 
-  // Ukuran terbesar yang area barunya (plus quiet zone) tidak menyentuh teks atau garis di sekitarnya
-  function growQr(px, qr, grid) {
+  // Kotak terbesar untuk QR baru (plus quiet zone) yang tidak menutupi teks, garis atau barcode lain. QR boleh bergeser
+  // ke kanan sampai dekat bingkai dan boleh menutup garis pemisah titik-titik tepat di bawahnya (bukan yang lain).
+  // Pengecekan memakai summed-area table supaya banyak posisi bisa dicoba dengan cepat.
+  function growQr(px, qr, grid, frame) {
     const quiet = Math.ceil(grid.m * 2);
-    const right = qr.x + qr.size;
-    const midY = qr.y + qr.size / 2;
-    for (let s = QR_MAX_SCALE; s > 1; s -= 0.02) {
-      const side = Math.round(qr.size * s);
+    const midY = qr.y + Math.round(qr.size / 2);
+    let right = qr.x + qr.size;
+    while (right < frame.r && !px.dark(right, midY)) right++; // bingkai kanan label
+    right -= quiet;
+    const maxSide = Math.round(qr.size * QR_MAX_SCALE);
+    if (maxSide <= qr.size || right <= qr.x + qr.size) return { x: qr.x, y: qr.y, side: qr.size };
+    const x0 = Math.max(frame.l, right - maxSide - quiet);
+    const x1 = right + quiet;
+    const y0 = Math.max(frame.t, qr.y - maxSide);
+    const y1 = Math.min(frame.b, qr.y + qr.size + maxSide);
+
+    // Garis titik-titik di bawah QR: baris gelap pertama di bawahnya, hanya berisi titik pendek, paling tebal 6 baris
+    const ignore = new Set();
+    let y = qr.y + qr.size + 2;
+    while (y < y1 && runs(x0, x1, (x) => px.dark(x, y), 0).length === 0) y++;
+    for (let k = 0; k < 6 && y < y1; k++, y++) {
+      const r = runs(x0, x1, (x) => px.dark(x, y), 0);
+      if (r.length === 0) break;
+      if (r.length < 10 || r.some(([a, b]) => b - a >= 8)) { ignore.clear(); break; }
+      ignore.add(y);
+    }
+
+    const w = x1 - x0;
+    const h = y1 - y0;
+    const sat = new Int32Array((w + 1) * (h + 1));
+    for (let yy = 0; yy < h; yy++) {
+      let row = 0;
+      const Y = y0 + yy;
+      for (let xx = 0; xx < w; xx++) {
+        const X = x0 + xx;
+        const inOld = X >= qr.x - 2 && X < qr.x + qr.size + 2 && Y >= qr.y - 2 && Y < qr.y + qr.size + 2;
+        if (!inOld && !ignore.has(Y) && px.dark(X, Y)) row++;
+        sat[(yy + 1) * (w + 1) + xx + 1] = sat[yy * (w + 1) + xx + 1] + row;
+      }
+    }
+    const blocked = (ax, ay, bx, by) => {
+      ax -= x0; bx -= x0; ay -= y0; by -= y0;
+      if (ax < 0 || ay < 0 || bx > w || by > h) return true;
+      return sat[by * (w + 1) + bx] - sat[ay * (w + 1) + bx] - sat[by * (w + 1) + ax] + sat[ay * (w + 1) + ax] > 0;
+    };
+    for (let side = maxSide; side > qr.size; side -= 2) {
       const X = right - side;
-      const Y = Math.round(midY - side / 2);
-      let clear = true;
-      for (let y = Y - quiet; clear && y < Y + side + quiet; y++) {
-        for (let x = X - quiet; x < right; x++) {
-          const inOld = x >= qr.x - 2 && y >= qr.y - 2 && y < qr.y + qr.size + 2; // QR lama bisa 1 px lebih tinggi dari lebarnya
-          if (!inOld && px.dark(x, y)) { clear = false; break; }
+      const center = midY - side / 2;
+      for (let d = 0; d <= side; d += 2) {
+        for (const Y of [Math.round(center + d), Math.round(center - d)]) {
+          if (!blocked(X - quiet, Y - quiet, X + side + quiet, Y + side + quiet)) return { x: X, y: Y, side, quiet };
         }
       }
-      if (clear) return { x: X, y: Y, side };
     }
     return { x: qr.x, y: qr.y, side: qr.size };
   }
@@ -254,14 +290,17 @@
     const grid = readModules(px, qr);
     if (grid) {
       const ctx = out.getContext('2d');
+      const original = crop(out, 0, 0, w, h);
       ctx.fillStyle = '#fff';
       ctx.fillRect(qr.x - f.l, qr.y - f.t, qr.size, qr.size + 2);
-      const svg = qrSvg(grid, growQr(px, qr, grid), f, w, h);
+      const box = growQr(px, qr, grid, frame);
+      if (box.quiet) ctx.fillRect(box.x - box.quiet - f.l, box.y - box.quiet - f.t, box.side + 2 * box.quiet, box.side + 2 * box.quiet);
+      const svg = qrSvg(grid, box, f, w, h);
       label.append(svg);
       item.grid = grid;
       item.restore = () => {
         svg.remove();
-        ctx.drawImage(item.qrImage, qr.x - margin - f.l, qr.y - margin - f.t);
+        ctx.drawImage(original, 0, 0);
       };
     }
     return item;
