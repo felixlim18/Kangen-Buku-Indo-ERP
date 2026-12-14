@@ -237,7 +237,9 @@ async function runCart(job) {
   );
   if (!go) throw new Error('Tombol 前往結帳 di keranjang tidak ditemukan.');
   const r = await step('cart', { ok: true });
-  if (r?.proceed) pageClick(go);
+  if (!r?.proceed) return;
+  await sleep(2000); // jeda sebelum menekan 前往結帳
+  pageClick(go);
 }
 
 async function runStore(job) {
@@ -250,6 +252,18 @@ async function runStore(job) {
 
 // Nilai uang di teks halaman checkout, mis. semua "總金額 $ 570"
 const amountsOf = (re) => [...document.body.innerText.matchAll(re)].map((m) => money(m[1]));
+
+// OPENPOINT 折抵 tidak boleh dipakai: hilangkan centangnya dan kosongkan jumlah poin.
+async function uncheckOpenPoint() {
+  const op = document.querySelector('input[name="discount_option"]');
+  const opInput = document.getElementById('input_open_point');
+  if (op?.checked) {
+    op.click();
+    await sleep(1500);
+  }
+  if (op?.checked) throw new Error('OPENPOINT 折抵 tidak bisa dimatikan.');
+  if (opInput && opInput.value !== '') setValue(opInput, '');
+}
 
 async function runFill(job) {
   const g = (id) => document.getElementById(id);
@@ -266,14 +280,12 @@ async function runFill(job) {
   setValue(g('order_addressee'), job.name);
   setValue(g('order_telcellphone'), job.phone);
 
-  const op = document.querySelector('input[name="discount_option"]');
-  if (op?.checked) {
-    op.click();
-    await sleep(1500);
-  }
-  if (op?.checked) throw new Error('OPENPOINT 折抵 tidak bisa dimatikan.');
+  // iOPEN memuat poin OPENPOINT secara async (loadOpenPointAsync) lalu otomatis mencentang 折抵 kalau poin > 0.
+  // Tunggu sampai itu selesai (input poin diberi atribut max / checkbox tercentang), baru hilangkan centangnya.
   const opInput = g('input_open_point');
-  if (opInput && Number(opInput.value || 0) > 0) setValue(opInput, '');
+  const op = document.querySelector('input[name="discount_option"]');
+  if (op) await waitFor(() => op.checked || opInput?.hasAttribute('max'), 10000);
+  await uncheckOpenPoint();
 
   const terms = [...document.querySelectorAll('input#terms_ck, input[name="check"]')].find(visible);
   if (!terms) throw new Error('Checkbox persetujuan (我同意iOPEN Mall 網站服務條款) tidak ditemukan.');
@@ -340,6 +352,14 @@ async function runFill(job) {
 
   document.documentElement.dataset.kbiAlerts = '[]';
   document.documentElement.dataset.kbiAllowConfirm = '1';
+  await sleep(2000); // jeda sebelum menekan 前往結帳
+  // Jaga-jaga: halaman bisa mencentang ulang OPENPOINT 折抵 kapan saja. Gagal di sini = belum ada order.
+  try {
+    await uncheckOpenPoint();
+  } catch (err) {
+    await step('result', { ok: false, rejected: true, error: err.message });
+    return;
+  }
   pageClick(g('btn_submit'));
   // Kalau berhasil, halaman pindah ke 完成訂購 (skrip ini berhenti). Kalau masih di sini -> ditolak / macet.
   const alerts = await waitFor(() => (capturedAlerts().length ? capturedAlerts() : null), 30000, 500);
