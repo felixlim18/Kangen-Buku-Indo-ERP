@@ -3,8 +3,8 @@
 Extension Chrome untuk tombol **Action**, **Action Semua**, dan **Print Resi** di modal *Proses Massal Pesanan Dikemas*
 (baris platform **Shopee** dan **IopenMall**). Nomor resi yang didapat otomatis masuk kolom Nomor Resi dan tersimpan.
 
-## Action Semua: satu per satu, tanpa refresh
-Order diproses **satu per satu** di **satu tab kerja per platform** (latar belakang) yang dipakai bergantian:
+## Action Semua: 3 tab sekaligus, tanpa refresh
+Maks **3 order sekaligus per platform**, masing-masing di **tab kerja sendiri** (latar belakang) yang dipakai ulang:
 - **Shopee**: order berikutnya langsung dicari di halaman 我的銷售 yang sudah terbuka, **tanpa refresh**.
   Kalau pencarian di halaman itu gagal, halaman di-refresh sekali lalu dicoba lagi.
 - **iOPEN Mall**: halaman dimuat ulang per order (pencariannya lewat URL), tapi tab-nya tetap sama.
@@ -46,7 +46,7 @@ Order non-Shopee/iOPEN dengan resi FamilyMart (11 digit angka), dicari lewat nom
 4. **金額** di 明細 dibandingkan dengan sisa outstanding ERP.
 Order yang 訂單成立日-nya lebih dari 90 hari lalu tidak ketemu (ditandai), cek manual.
 
-Order diproses satu per satu di tab kerja yang sama dengan Action (安排出貨 / 取寄件編號).
+Cek pelunasan tetap satu per satu per platform, di tab kerja yang sama dengan Action (安排出貨 / 取寄件編號).
 
 ## iOPEN Mall (sales.iopenmall.tw, toko 050497)
 1. Buka 新訂單 (tab 待出貨) dengan pencarian 訂單編號 = nomor order.
@@ -61,16 +61,36 @@ tekan **Print / Enter** di setiap dialog (extension tidak bisa menekan tombol it
 2. Shopee 7-ELEVEN: sama, tanpa 熱感列印 → halaman 7-11 交貨便服務單 → cetak.
 3. Shopee 全家 (resi 11 angka): sama, tanpa 熱感列印 (物流方式 kode 8) → halaman 全家店到店寄件單 → cetak.
 4. iOPEN Mall: 訂單批次作業 → 出貨中 → centang order modal → 列印超商標籤 → 列印寄件標籤(單排) → cetak.
+5. FamiStore (全家 好賣+; hanya order dengan Platform Order "FamiStore", bukan FamilyMart):
+   famistore.famiport.com.tw 賣家訂單 → klik 全部 → pencarian 訂單編號 per order → ID internal order dibaca dari checkbox kartunya
+   → halaman label 列印寄件標籤 semua order itu sekaligus → ditata ulang seperti Shopee 全家 → cetak ([famistore.js](famistore.js)).
+   Tombol **Action** FamiStore di modal baru tampilan saja (belum berfungsi).
 
 Semuanya berjalan **bersamaan** di tab latar belakang di sebelah tab ERP (tidak saling menunggu).
 Tab yang dialog cetaknya siap ditampilkan; kalau ada dialog lain yang masih terbuka, tab berikutnya
 ditampilkan setelah dialog itu selesai. Halaman cetak dibuka di tab itu (bukan popup), jadi tidak perlu
 mengizinkan pop-up. Tab label 7-11, 全家 & iOPEN tertutup sendiri setelah dialog cetak selesai.
 
-### Label 7-ELEVEN: 1 label per halaman
-Halaman 7-11 交貨便服務單 otomatis disusun ulang dari grid 2 kolom menjadi 1 label per halaman, kertas 100x150 mm
-([711-label-layout.js](711-label-layout.js)). Ini berlaku juga saat 下載所選文件 ditekan manual di Shopee:
-dialog cetak terbuka sendiri, tekan **Print**. Ukuran kertas & besar label diatur di konstanta awal file itu.
+### Judul buku di bawah label (semua jenis label)
+Di bawah setiap label (蝦皮店到店, 7-ELEVEN, 全家, iOPEN) dicetak **judul buku dari ERP**, kecil dan bernomor (1., 2., 3., …),
+satu baris per buku: judul terlalu panjang dipotong "…", jumlahnya `1x` / `2x` / … tebal di kanan dan selalu terlihat,
+lebih dari 8 buku: 7 judul + "… +N buku lain". Label mengecil secukupnya supaya tetap 1 halaman.
+Judul diambil dari item Sales Order di modal *Proses Massal Pesanan Dikemas* (tanpa barang tertinggal / refund) saat modal
+dibuka; label dicocokkan lewat nomor order atau nomor resi yang tertulis di label. Label order yang tidak ada di modal tidak
+diberi judul. Kode bersama: [label-books.js](label-books.js).
+
+### Label 蝦皮店到店: penuh 4x6 in
+PDF 熱感列印 dari Shopee hanya mengisi pojok kiri atas kertas A6. [awb-layout.js](awb-layout.js) membaca PDF itu dengan
+pdf.js ([vendor/pdfjs](vendor/pdfjs)), memotong tiap label dan menampilkannya penuh di kertas 4x6 in + judul buku. Cetak
+lewat ERP mencetak halaman yang sudah ditata ini (tombol 列印出貨文件 juga diarahkan ke sini). Kalau penataan gagal
+(mis. 一般列印 / A4), PDF asli Shopee yang dicetak seperti biasa.
+
+### Label 7-ELEVEN & iOPEN: 1 label per halaman
+Halaman 7-11 交貨便服務單 dan halaman cetak iOPEN (st711_c2c_od_print.php, template 7-11 yang sama) otomatis disusun ulang
+menjadi 1 label per halaman, kertas 100x150 mm ([711-label-layout.js](711-label-layout.js)), diurutkan mengikuti modal ERP
+(iOPEN membuat label dengan urutannya sendiri; label di luar modal ke belakang). Ini berlaku juga saat
+下載所選文件 ditekan manual di Shopee: dialog cetak terbuka sendiri, tekan **Print**. Ukuran kertas & besar label diatur
+di konstanta awal file itu.
 
 ### Label 全家 (FamilyMart): 1 label per halaman
 Halaman 全家店到店寄件單 berisi satu gambar per lembar A4 (sampai 4 label dengan garis potong).
@@ -82,8 +102,18 @@ Halaman 全家店到店寄件單 berisi satu gambar per lembar A4 (sampai 4 labe
   isinya terbaca sama persis dengan QR asli; kalau tidak, QR asli dibiarkan. Berlaku untuk semua label di lembar A4,
   termasuk label yang posisinya bergeser setengah piksel (modul dibaca dari piksel tengahnya);
 - halaman diurutkan mengikuti modal ERP: nomor order Shopee dibaca dari isi QR. Label yang tidak ada di modal ke belakang.
+- judul buku dari ERP di bawah label (lihat di atas).
 
 Dibuka manual dari 下載所選文件 di Shopee: dialog cetak terbuka sendiri setelah penataan selesai, tekan **Print**.
+
+### Label 全家 好賣+ (famistore): sama dengan Shopee 全家
+好賣+ 賣家訂單 → 更多 → **列印寄件標籤** (atau centang beberapa order → 列印寄件標籤) membuka
+api-dot.fami.life/orders/selected-tostore-labels. Isinya gambar 寄件單 全家 yang sama formatnya, hanya dipasang sebagai
+background-image dari supersell-comm.fami.life (tanpa CORS), jadi gambarnya diambil lewat background.js lalu ditata ulang oleh
+[familymart-label-layout.js](familymart-label-layout.js) persis seperti label Shopee 全家: 1 label per halaman 4x6 in, QR
+digambar ulang, judul buku & urutan dari modal ERP (dicocokkan lewat nomor order / resi yang ada di isi QR).
+Dibuka manual: tekan tombol 列印 PRINT di atas halaman; lewat Print Resi ERP dialog cetak terbuka sendiri.
+列印標籤與出貨單 / 列印出貨單 tidak diubah. Hanya label 常溫 (tempLevel normal temperature) yang dicetak lewat ERP.
 
 ### Urutan label mengikuti modal ERP
 Setiap urutan modal *Proses Massal Pesanan Dikemas* berubah (termasuk lewat **Urutkan Pengiriman**), ERP mengirimnya ke

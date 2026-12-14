@@ -2,14 +2,17 @@
 // - ship : (action 'ship') ambil nomor resi satu order, atau (action 'payment') cek pelunasan satu order:
 //          Shopee (款項已完成轉帳 + 原始訂單進帳 di halaman detail order) / iOPEN Mall (對帳單 匯款成功 + 撥款金額) /
 //          FamilyMart 店到店取貨付款 (訂單／匯款查詢: 匯款成功(tanggal) + 金額, dicari lewat nomor resi).
-//          Ambil nomor resi (Shopee 安排出貨 / iOPEN Mall 取寄件編號), SATU PER SATU, di satu tab
-//          kerja per platform yang dipakai bergantian. Shopee: order berikutnya dicari langsung di halaman yang
-//          sudah terbuka TANPA refresh (refresh hanya kalau halaman belum siap / pencarian di tempat gagal).
+//          Ambil nomor resi (Shopee 安排出貨 / iOPEN Mall 取寄件編號), maks MAX_PARALLEL_SHIP order bersamaan
+//          per platform, masing-masing di tab kerja sendiri yang dipakai ulang (cek pelunasan tetap satu per satu
+//          per platform). Shopee: order berikutnya dicari langsung di halaman yang sudah terbuka TANPA refresh
+//          (refresh hanya kalau halaman belum siap / pencarian di tempat gagal).
 //          Tab kerja ditutup setelah 1 menit tidak dipakai.
 // - print: cetak label order dari modal ERP, satu job cetak dalam satu waktu. Di dalamnya Shopee 蝦皮店到店,
 //          Shopee 7-ELEVEN, dan iOPEN Mall berjalan bersamaan, masing-masing di tab sendiri di jendela ERP.
 //          Job cetak tidak menunggu job ship (dan sebaliknya).
 const IOPEN_ADMWEB = 'https://sales.iopenmall.tw/050497/admweb/admweb.main.php';
+// FamiStore (全家 好賣+): 賣家訂單 tab 全部; famistore.js mencari tiap order (訂單編號) lalu membuka halaman label 列印寄件標籤
+const FAMISTORE_ORDERS_URL = 'https://famistore.famiport.com.tw/middle/order-mgmt/common-order/?sortOrder=-1';
 const SHIP_TIMEOUT_MS = 60000; // per order, juga untuk cek pelunasan Shopee
 const PRINT_STEP_TIMEOUT_MS = 90000; // sampai dialog cetak muncul
 const PRINT_DIALOG_TIMEOUT_MS = 10 * 60000; // menunggu user menekan Print / Cancel
@@ -42,12 +45,13 @@ const shopeeMassUrl = (method) =>
   `https://seller.shopee.tw/portal/sale/mass/ship?mass_shipment_tab=301&filter.shipping_method=${method}&filter.order_process_status=2&filter.pre_order=0`;
 const IOPEN_BATCH_URL = `${IOPEN_ADMWEB}?action=order_control_batch_pic&order_status=21#tab21`;
 
-// Satu order dalam satu waktu (erp-bridge.js mengumumkan protokol 3, ERP juga mengirim satu per satu).
+// Paralel (erp-bridge.js mengumumkan protokol 4; ERP mengirim maks AUTO_SHIP_PARALLEL - samakan angkanya).
+const MAX_PARALLEL_SHIP = 3;
 const WORKER_IDLE_CLOSE_MS = 60000;
 const LOGIN_CHECK_MS = 6000; // halaman selesai dimuat tapi skrip tidak aktif -> kemungkinan halaman login
-const workerTabs = { shopee: null, iopen: null, familymart: null }; // platform -> tabId tab kerja
+const workerTabs = { shopee: [], iopen: [], familymart: [] }; // platform -> [{ tabId, job }] tab kerja
 const shipQueue = [];
-let shipCurrent = null; // job ship yang sedang berjalan
+const shipActive = new Set(); // job ship yang sedang berjalan
 let workerIdleTimer = null;
 
 const printQueue = [];
@@ -66,9 +70,9 @@ const importWaiters = new Map(); // tabId -> { page, resolve }
 // lama di dialog cetak). Selama ada job, panggil API extension berkala supaya service worker tetap hidup.
 let keepAlive = null;
 // Tetap hidup juga selama tab kerja menunggu ditutup (timer idle hilang kalau service worker dimatikan)
-const hasWorkerTab = () => Object.values(workerTabs).some((t) => t != null);
-const syncKeepAlive = () => setKeepAlive(Boolean(current) || Boolean(shipCurrent) || shipQueue.length > 0 || hasWorkerTab() || Boolean(importCurrent) || importQueue.length > 0);
-const shipJobOfTab = (tabId) => (shipCurrent && shipCurrent.tabId === tabId ? shipCurrent : null);
+const hasWorkerTab = () => Object.values(workerTabs).some((pool) => pool.length > 0);
+const syncKeepAlive = () => setKeepAlive(Boolean(current) || shipActive.size > 0 || shipQueue.length > 0 || hasWorkerTab() || Boolean(importCurrent) || importQueue.length > 0);
+const shipJobOfTab = (tabId) => [...shipActive].find((j) => j.tabId === tabId) || null;
 function setKeepAlive(on) {
   if (on && !keepAlive) keepAlive = setInterval(() => chrome.runtime.getPlatformInfo(), 20000);
   if (!on && keepAlive) {
@@ -117,6 +121,27 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       return true;
     }
     return;
+  }
+
+  // Gambar label 好賣+ (supersell-comm.fami.life, tanpa CORS): diambil di sini lalu dikirim sebagai data URL,
+  // supaya familymart-label-layout.js bisa membaca pikselnya
+  if (msg.type === 'FETCH_LABEL_IMAGE') {
+    let url;
+    try { url = new URL(msg.url); } catch { url = null; }
+    if (!url || url.protocol !== 'https:' || url.hostname !== 'supersell-comm.fami.life') {
+      sendResponse({ ok: false });
+      return;
+    }
+    fetch(url.href)
+      .then((r) => (r.ok ? r.arrayBuffer().then((buf) => ({ buf, type: r.headers.get('content-type') || 'image/gif' })) : Promise.reject(new Error(r.status))))
+      .then(({ buf, type }) => {
+        const bytes = new Uint8Array(buf);
+        let bin = '';
+        for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+        sendResponse({ ok: true, dataUrl: `data:${type};base64,${btoa(bin)}` });
+      })
+      .catch(() => sendResponse({ ok: false }));
+    return true;
   }
 
   if (msg.type === 'AUTO_SHIP' || PAYMENT_PLATFORM[msg.type]) {
@@ -199,7 +224,7 @@ chrome.tabs.onCreated.addListener((tab) => {
 
 // Tab ditutup user sebelum selesai
 chrome.tabs.onRemoved.addListener((tabId) => {
-  for (const p of Object.keys(workerTabs)) if (workerTabs[p] === tabId) workerTabs[p] = null;
+  for (const p of Object.keys(workerTabs)) workerTabs[p] = workerTabs[p].filter((slot) => slot.tabId !== tabId);
   syncKeepAlive();
   if (importCurrent && importCurrent.tabId === tabId) {
     // Tab Shopee ditutup user = batal (order yang sudah terbaca tetap disimpan)
@@ -221,36 +246,57 @@ async function showTab(tabId) {
   await chrome.windows.update(tab.windowId, { focused: true });
 }
 
-// ----- ship: satu per satu, tab kerja per platform dipakai ulang -----
+// ----- ship: maks MAX_PARALLEL_SHIP per platform, tab kerja dipakai ulang -----
 // Halaman selesai dimuat tapi skrip extension tidak mengirim READY -> bukan halaman order (mis. halaman login)
 chrome.tabs.onUpdated.addListener((tabId, info) => {
   const job = shipJobOfTab(tabId);
   if (!job || info.status !== 'complete' || !job.loading) return;
   setTimeout(() => {
-    if (shipCurrent === job && job.loading) {
+    if (shipActive.has(job) && job.loading) {
       finishShip(job, { ok: false, error: `Halaman ${SITES[job.platform].label} tidak terbuka. Pastikan sudah login di Chrome ini.` });
     }
   }, LOGIN_CHECK_MS);
 });
 
+// Cek pelunasan bisa perlu menampilkan tab (SHOW_TAB), jadi hanya dimulai kalau platform itu sedang kosong
 function pumpShip() {
-  if (!shipCurrent && shipQueue.length > 0) startShip(shipQueue.shift());
+  for (let i = 0; i < shipQueue.length; ) {
+    const job = shipQueue[i];
+    const running = [...shipActive].filter((j) => j.platform === job.platform).length;
+    if (running < (job.action === 'payment' ? 1 : MAX_PARALLEL_SHIP)) {
+      shipQueue.splice(i, 1);
+      startShip(job);
+    } else {
+      i++;
+    }
+  }
   syncKeepAlive();
 }
 
+// Ambil tab kerja yang menganggur untuk platform job (slot ditandai sebelum await, supaya tidak dipakai dua job)
 async function workerTab(job) {
-  const existing = workerTabs[job.platform];
-  if (existing != null) {
+  const pool = workerTabs[job.platform];
+  for (let slot = pool.find((s) => !s.job); slot; slot = pool.find((s) => !s.job)) {
+    slot.job = job;
     try {
-      await chrome.tabs.get(existing);
-      return existing;
+      await chrome.tabs.get(slot.tabId);
+      job.slot = slot;
+      return slot.tabId;
     } catch {
-      workerTabs[job.platform] = null;
+      pool.splice(pool.indexOf(slot), 1);
     }
   }
-  const tab = await chrome.tabs.create({ url: 'about:blank', active: false, windowId: job.erpWindowId });
-  workerTabs[job.platform] = tab.id;
-  return tab.id;
+  const slot = { tabId: null, job };
+  pool.push(slot);
+  try {
+    const tab = await chrome.tabs.create({ url: 'about:blank', active: false, windowId: job.erpWindowId });
+    slot.tabId = tab.id;
+  } catch (err) {
+    pool.splice(pool.indexOf(slot), 1);
+    throw err;
+  }
+  job.slot = slot;
+  return slot.tabId;
 }
 
 function navigateWorker(job) {
@@ -261,7 +307,7 @@ function navigateWorker(job) {
 }
 
 async function startShip(job) {
-  shipCurrent = job;
+  shipActive.add(job);
   clearTimeout(workerIdleTimer);
   syncKeepAlive();
   if (!SITES[job.platform] || (job.platform === 'familymart' && job.action !== 'payment')) {
@@ -278,7 +324,7 @@ async function startShip(job) {
     if (job.platform === 'shopee' || job.platform === 'familymart') {
       // Halaman order Shopee / daftar FamilyMart yang sudah terbuka dipakai langsung, tanpa refresh
       const ping = await chrome.tabs.sendMessage(job.tabId, { type: 'PING' }).catch(() => null);
-      if (shipCurrent === job && ping?.ready) {
+      if (shipActive.has(job) && ping?.ready) {
         job.inPlace = true;
         chrome.tabs.sendMessage(job.tabId, { type: 'RUN', action: job.action, platform: job.platform, orderNo: job.orderNo });
         return;
@@ -291,10 +337,11 @@ async function startShip(job) {
 }
 
 function finishShip(job, result) {
-  if (shipCurrent !== job) return; // sudah selesai (mis. timeout lalu DONE datang terlambat)
+  if (!shipActive.has(job)) return; // sudah selesai (mis. timeout lalu DONE datang terlambat)
   clearTimeout(job.timer);
-  shipCurrent = null;
-  if (job.shownTab) {
+  shipActive.delete(job);
+  if (job.slot) job.slot.job = null;
+  if (job.shownTab && ![...shipActive].some((j) => j.shownTab)) {
     // Kembali ke tab ERP setelah tab kerja ditampilkan
     chrome.tabs
       .update(job.erpTabId, { active: true })
@@ -310,10 +357,10 @@ function finishShip(job, result) {
   // Tab kerja dibiarkan terbuka untuk order berikutnya; ditutup kalau 1 menit tidak dipakai
   clearTimeout(workerIdleTimer);
   workerIdleTimer = setTimeout(() => {
-    if (shipCurrent || shipQueue.length) return;
+    if (shipActive.size || shipQueue.length) return;
     for (const p of Object.keys(workerTabs)) {
-      if (workerTabs[p] != null) chrome.tabs.remove(workerTabs[p]).catch(() => {});
-      workerTabs[p] = null;
+      for (const slot of workerTabs[p]) if (slot.tabId != null) chrome.tabs.remove(slot.tabId).catch(() => {});
+      workerTabs[p] = [];
     }
     syncKeepAlive();
   }, WORKER_IDLE_CLOSE_MS);
@@ -344,6 +391,7 @@ async function startPrint() {
     { site: 'shopee', method: '7', label: 'Shopee 7-ELEVEN', orders: sec['shopee-711'] || [], url: shopeeMassUrl('7') },
     { site: 'shopee', method: '8', label: 'Shopee 全家', orders: sec['shopee-fami'] || [], url: shopeeMassUrl('8') },
     { site: 'iopen', label: 'iOPEN Mall', orders: sec.iopen || [], url: IOPEN_BATCH_URL },
+    { site: 'famistore', label: 'FamiStore', orders: sec.famistore || [], url: FAMISTORE_ORDERS_URL },
   ].filter((s) => s.orders.length > 0);
   if (job.steps.length === 0) {
     finishPrint();

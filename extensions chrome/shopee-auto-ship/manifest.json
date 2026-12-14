@@ -1,11 +1,25 @@
 {
   "manifest_version": 3,
   "name": "KBI Auto 出貨 (Shopee & iOPEN Mall)",
-  "version": "1.14.10",
-  "description": "Tombol Action & Print Resi di ERP KangenBukuIndo: otomatis 安排出貨 / 取寄件編號, salin nomor resi ke ERP, cetak label, dan cek pelunasan Shopee (款項已完成轉帳) & iOPEN Mall (對帳單 匯款成功) & FamilyMart (匯款成功) untuk Piutang Usaha, serta Auto Order iOPEN Mall untuk SO 7-Eleven COD.",
+  "version": "1.19.2",
+  "description": "Tombol Action & Print Resi di ERP KangenBukuIndo: otomatis 安排出貨 / 取寄件編號, salin nomor resi ke ERP, cetak label (termasuk FamiStore 好賣+), dan cek pelunasan Shopee (款項已完成轉帳) & iOPEN Mall (對帳單 匯款成功) & FamilyMart (匯款成功) untuk Piutang Usaha, serta Auto Order iOPEN Mall untuk SO 7-Eleven COD.",
   "permissions": ["storage"],
-  "host_permissions": ["https://seller.shopee.tw/*", "https://sales.iopenmall.tw/*", "https://epayment.7-11.com.tw/*", "https://fmec.famiport.com.tw/*", "https://www.fami.life/*", "https://mall.iopenmall.tw/*", "https://emap.unipcsc.com.tw/*"],
+  "host_permissions": [
+    "https://seller.shopee.tw/*",
+    "https://sales.iopenmall.tw/*",
+    "https://epayment.7-11.com.tw/*",
+    "https://fmec.famiport.com.tw/*",
+    "https://www.fami.life/*",
+    "https://mall.iopenmall.tw/*",
+    "https://emap.unipcsc.com.tw/*",
+    "https://api-dot.fami.life/*",
+    "https://supersell-comm.fami.life/*",
+    "https://famistore.famiport.com.tw/*"
+  ],
   "background": { "service_worker": "background.js" },
+  "web_accessible_resources": [
+    { "resources": ["vendor/pdfjs/*.mjs"], "matches": ["https://seller.shopee.tw/*"] }
+  ],
   "content_scripts": [
     {
       "matches": [
@@ -38,6 +52,11 @@
       "run_at": "document_idle"
     },
     {
+      "matches": ["https://famistore.famiport.com.tw/middle/order-mgmt/*"],
+      "js": ["famistore.js"],
+      "run_at": "document_idle"
+    },
+    {
       "matches": ["https://www.fami.life/C2C/*"],
       "js": ["familymart.js"],
       "run_at": "document_idle",
@@ -48,7 +67,8 @@
         "https://seller.shopee.tw/awbprint*",
         "https://epayment.7-11.com.tw/C2C/C2CWeb/MultiplePrintC2CPinCode.aspx*",
         "https://sales.iopenmall.tw/*/admweb/st711_c2c_od_print.php*",
-        "https://api.sls.shopee.tw/api/logistic/familymart/shipping_label*"
+        "https://api.sls.shopee.tw/api/logistic/familymart/shipping_label*",
+        "https://api-dot.fami.life/orders/selected-tostore-labels*"
       ],
       "js": ["print-page.js"],
       "run_at": "document_start"
@@ -60,14 +80,27 @@
       "world": "MAIN"
     },
     {
-      "matches": ["https://epayment.7-11.com.tw/C2C/C2CWeb/MultiplePrintC2CPinCode.aspx*"],
-      "js": ["711-label-layout.js"],
+      "matches": [
+        "https://epayment.7-11.com.tw/C2C/C2CWeb/MultiplePrintC2CPinCode.aspx*",
+        "https://sales.iopenmall.tw/*/admweb/st711_c2c_od_print.php*"
+      ],
+      "js": ["label-books.js", "711-label-layout.js"],
       "run_at": "document_end"
     },
     {
+      "matches": ["https://seller.shopee.tw/awbprint*"],
+      "js": ["label-books.js", "awb-layout.js"],
+      "run_at": "document_idle"
+    },
+    {
       "matches": ["https://api.sls.shopee.tw/api/logistic/familymart/shipping_label*"],
-      "js": ["familymart-label-layout.js"],
+      "js": ["label-books.js", "familymart-label-layout.js"],
       "run_at": "document_start"
+    },
+    {
+      "matches": ["https://api-dot.fami.life/orders/selected-tostore-labels*"],
+      "js": ["label-books.js", "familymart-label-layout.js"],
+      "run_at": "document_idle"
     },
     {
       "matches": ["https://mall.iopenmall.tw/050497/*", "https://emap.unipcsc.com.tw/ecmap/*"],

@@ -17,11 +17,11 @@ export const isAutoShipExtensionInstalled = (): boolean =>
   Number(document.documentElement.dataset.kbiAutoShipExt) >= PROTOCOL_VERSION;
 
 /**
- * Jumlah order yang boleh diproses bersamaan oleh "Action Semua". Extension protokol 4 membuka satu tab
- * per order secara paralel (MAX_PARALLEL_SHIP di background.js - samakan angkanya); versi lama memproses
+ * Jumlah order yang boleh diproses bersamaan oleh "Action Semua". Extension protokol 4 menjalankan maks 3
+ * order bersamaan per platform, tiap order di tab kerja sendiri (MAX_PARALLEL_SHIP di background.js - samakan angkanya); versi lama memproses
  * satu per satu, jadi permintaan yang dikirim sekaligus akan kena timeout saat mengantre.
  */
-export const AUTO_SHIP_PARALLEL = 5;
+export const AUTO_SHIP_PARALLEL = 3;
 export const autoShipConcurrency = (): number =>
   Number(document.documentElement.dataset.kbiAutoShipExt) >= 4 ? AUTO_SHIP_PARALLEL : 1;
 
@@ -32,15 +32,26 @@ export interface PrintStepResult {
   error?: string;
 }
 
-/** Bagian cetak label: Shopee 蝦皮店到店, Shopee 7-ELEVEN, Shopee 全家, iOPEN Mall */
-export type PrintSection = 'shopee-store' | 'shopee-711' | 'shopee-fami' | 'iopen';
+/** Bagian cetak label: Shopee 蝦皮店到店, Shopee 7-ELEVEN, Shopee 全家, iOPEN Mall, FamiStore (全家 好賣+) */
+export type PrintSection = 'shopee-store' | 'shopee-711' | 'shopee-fami' | 'iopen' | 'famistore';
 
 export const PRINT_SECTION_LABELS: Record<PrintSection, string> = {
   'shopee-store': 'Shopee 蝦皮店到店',
   'shopee-711': 'Shopee 7-ELEVEN',
   'shopee-fami': 'Shopee 全家',
   iopen: 'iOPEN Mall',
+  famistore: 'FamiStore',
 };
+
+/** Extension protokol 5 ke atas bisa mencetak label FamiStore (好賣+) */
+const FAMISTORE_PROTOCOL_VERSION = 5;
+
+/**
+ * Order FamiStore (全家 好賣+, famistore.famiport.com.tw): hanya yang Platform Order-nya "FamiStore"
+ * (order FamilyMart biasa tidak, walau nomor ordernya mirip).
+ */
+export const isFamiStoreOrder = (_orderNo: string, platform?: string): boolean =>
+  (platform || '').toLowerCase().replace(/[\s\-_.]+/g, '') === 'famistore';
 
 export interface PrintLabelsResult {
   steps: PrintStepResult[];
@@ -121,12 +132,13 @@ export const requestTrackingNumber = async (platform: AutoShipPlatform, orderNo:
 
 /**
  * Bagian cetak untuk satu order, atau null kalau labelnya tidak dicetak lewat extension.
- * iOPEN dari nomor order; Shopee dari nomor resi: TW…/SPX… = 蝦皮店到店, 1 huruf + 11 angka = 7-ELEVEN,
- * 11 angka = 全家 (萊爾富, dll. tidak dicetak).
+ * iOPEN dari nomor order; FamiStore dari Platform Order; Shopee dari nomor resi:
+ * TW…/SPX… = 蝦皮店到店, 1 huruf + 11 angka = 7-ELEVEN, 11 angka = 全家 (萊爾富, dll. tidak dicetak).
  */
-export const getPrintSection = (orderNo: string, resi: string): PrintSection | null => {
+export const getPrintSection = (orderNo: string, resi: string, platformOrder?: string): PrintSection | null => {
   const cleanResi = resi.replace(/[\s\-_.]+/g, '').toUpperCase();
   if (!cleanResi) return null;
+  if (isFamiStoreOrder(orderNo, platformOrder)) return 'famistore';
   const platform = getAutoShipPlatform(orderNo);
   if (platform === 'iopen') return 'iopen';
   if (platform !== 'shopee') return null;
@@ -136,15 +148,29 @@ export const getPrintSection = (orderNo: string, resi: string): PrintSection | n
   return null;
 };
 
-/** Beri tahu extension urutan order di modal, supaya label dari 下載所選文件 Shopee tersusun sama. */
-export const publishShipOrder = (orderNos: string[]): void => {
-  window.postMessage({ source: 'kbi-erp', type: 'SHIP_ORDER', orders: orderNos.map(no => no.trim().toUpperCase()).filter(Boolean) }, '*');
+/**
+ * Beri tahu extension urutan order di modal, supaya label dari 下載所選文件 Shopee tersusun sama,
+ * beserta judul buku per order (ditulis bernomor di bawah label) dan nomor resinya (label yang tidak
+ * memuat nomor order dicocokkan lewat resi).
+ */
+export const publishShipOrder = (orders: { orderNo: string; resi: string; books: string[] }[]): void => {
+  const list = orders.map(o => ({ ...o, orderNo: o.orderNo.trim().toUpperCase() })).filter(o => o.orderNo);
+  window.postMessage({
+    source: 'kbi-erp',
+    type: 'SHIP_ORDER',
+    orders: list.map(o => o.orderNo),
+    books: Object.fromEntries(list.map(o => [o.orderNo, o.books])),
+    resi: Object.fromEntries(list.map(o => [o.resi.replace(/[^0-9A-Za-z]/g, '').toUpperCase(), o.orderNo]).filter(([r]) => r)),
+  }, '*');
 };
 
 /** Cetak label untuk order-order ini; tiap bagian berjalan bersamaan di tab sendiri. */
 export const requestPrintLabels = async (orders: { orderNo: string; section: PrintSection }[]): Promise<PrintLabelsResult> => {
-  const sections: Record<PrintSection, string[]> = { 'shopee-store': [], 'shopee-711': [], 'shopee-fami': [], iopen: [] };
+  const sections: Record<PrintSection, string[]> = { 'shopee-store': [], 'shopee-711': [], 'shopee-fami': [], iopen: [], famistore: [] };
   for (const o of orders) sections[o.section].push(o.orderNo.trim().toUpperCase());
+  if (sections.famistore.length > 0 && Number(document.documentElement.dataset.kbiAutoShipExt) < FAMISTORE_PROTOCOL_VERSION) {
+    throw new Error('Print FamiStore perlu extension KBI Auto 出貨 versi terbaru: reload extension di chrome://extensions, refresh ERP, lalu coba lagi.');
+  }
   const msg = await callExtension('PRINT_LABELS', { sections }, PRINT_TIMEOUT_MS, 'Timeout menunggu proses cetak');
   if (!msg.ok) throw new Error(msg.error || 'Gagal mencetak label');
   return { steps: msg.results || [], missing: msg.missing || [] };
