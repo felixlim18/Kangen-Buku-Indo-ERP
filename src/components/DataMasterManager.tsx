@@ -457,7 +457,10 @@ export const DataMasterManager: React.FC = () => {
   const handleSaveEdit = async () => {
     if (!editingId || !editName.trim()) return;
     const name = editName.trim();
-    if (activeList.some((it: any) => it.id !== editingId && (it.name || '').trim().toLowerCase() === name.toLowerCase())) {
+    const original = activeList.find((it: any) => it.id === editingId);
+    const renamed = (original?.name || '').trim().toLowerCase() !== name.toLowerCase();
+    // Cek nama dobel hanya saat nama diganti: entri yang sengaja dobel (mis. Shopee untuk Marketplace & Direct Order) tetap bisa diedit.
+    if (renamed && activeList.some((it: any) => it.id !== editingId && (it.name || '').trim().toLowerCase() === name.toLowerCase())) {
       alert(`${label} "${name}" sudah ada.`);
       return;
     }

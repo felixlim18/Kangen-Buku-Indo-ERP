@@ -1,10 +1,41 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { db } from '../lib/firebase';
-import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
+import { AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { formatNumber } from '../lib/decimal-utils';
 import { formatDate } from '../lib/date-utils';
 import { Calendar, TrendingUp, TrendingDown, RefreshCw, BarChart2 } from 'lucide-react';
+
+type ChannelCategory = 'Marketplace' | 'Direct Order' | 'Reseller';
+
+const guessCategory = (name: string): ChannelCategory => {
+  const n = name.toLowerCase();
+  if (n.includes('shopee') || n.includes('tokopedia') || n.includes('tiktok') || n.includes('lazada') || n.includes('iopen')) return 'Marketplace';
+  if (n.includes('reseller')) return 'Reseller';
+  return 'Direct Order';
+};
+
+const CATEGORY_COLORS: Record<string, string> = { 'Marketplace': '#EE4D2D', 'Direct Order': '#10B981', 'Reseller': '#8B5CF6' };
+const FALLBACK_COLORS = ['#3B82F6', '#F59E0B', '#14B8A6', '#EC4899', '#84CC16', '#0EA5E9', '#A855F7', '#F97316'];
+
+const toDate = (v: any): Date | null => {
+  if (!v) return null;
+  if (v.toDate) return v.toDate();
+  if (v.seconds) return new Date(v.seconds * 1000);
+  const d = new Date(v);
+  return isNaN(d.getTime()) ? null : d;
+};
+
+const isoOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+/** Sumber orderan sebuah SO: platformChannel; SO marketplace tanpa channel jatuh ke platformOrder / Shopee (sama seperti SalesTab). */
+const resolveChannel = (so: any): string => {
+  const clean = (v: any) => {
+    const t = String(v ?? '').trim();
+    return t && t !== '-' && t.toLowerCase() !== 'null' && t.toLowerCase() !== 'undefined' ? t : '';
+  };
+  return clean(so.platformChannel) || (so.buyerType === 'marketplace' ? (clean(so.platformOrder) || 'Shopee') : '') || 'Tidak diisi';
+};
 
 export default function DailyReportTab() {
   const [loading, setLoading] = useState(true);
@@ -24,6 +55,12 @@ export default function DailyReportTab() {
   const [showSalesQty, setShowSalesQty] = useState(true);
   const [showPurchaseQty, setShowPurchaseQty] = useState(true);
 
+  // Trend Sales Order per Sumber Orderan
+  const [channelConfigs, setChannelConfigs] = useState<{ name: string; color?: string; orderCategory?: ChannelCategory; position: number }[]>([]);
+  const [channelMetric, setChannelMetric] = useState<'amount' | 'count'>('amount');
+  const [channelGroup, setChannelGroup] = useState<'channel' | 'category'>('channel');
+  const [hiddenSeries, setHiddenSeries] = useState<Set<string>>(new Set());
+
   useEffect(() => {
     const unsubJ = onSnapshot(collection(db, 'journalEntries'), (snap) => {
       setJournals(snap.docs.map(d => ({ id: d.id, ...d.data() })));
@@ -41,10 +78,22 @@ export default function DailyReportTab() {
       setPurchaseOrders(snap.docs.map(d => ({ id: d.id, ...d.data() })));
     }, (error) => console.error('Error fetching purchases:', error));
 
+    const unsubC = onSnapshot(collection(db, 'categories'), (snap) => {
+      setChannelConfigs(snap.docs
+        .filter(d => d.id.startsWith('config_channel_'))
+        .map(d => {
+          const data = d.data();
+          return { name: String(data.name || '').trim(), color: data.color, orderCategory: data.orderCategory, position: typeof data.position === 'number' ? data.position : 999 };
+        })
+        .filter(c => c.name)
+        .sort((a, b) => a.position - b.position));
+    }, (error) => console.error('Error fetching channels:', error));
+
     return () => {
       unsubJ();
       unsubS();
       unsubP();
+      unsubC();
     };
   }, []);
 
@@ -194,6 +243,85 @@ export default function DailyReportTab() {
       metrics: { revCurrent, expCurrent, netCurrent, revGrowth, netGrowth }
     };
   }, [journals, salesOrders, purchaseOrders]);
+
+  const channelTrend = useMemo(() => {
+    const today = new Date();
+    today.setHours(23, 59, 59, 999);
+    const start = new Date(today);
+    start.setDate(today.getDate() - 29);
+    start.setHours(0, 0, 0, 0);
+    const prevStart = new Date(start);
+    prevStart.setDate(start.getDate() - 30);
+
+    const cfgByName = new Map<string, (typeof channelConfigs)[number]>(channelConfigs.map(c => [c.name.toLowerCase(), c]));
+    // Kategori diambil dari jenis pembeli di SO itu sendiri; SO lama tanpa buyerType pakai kategori di Data Master.
+    const BUYER_CATEGORY: Record<string, ChannelCategory> = { marketplace: 'Marketplace', reseller: 'Reseller', langsung: 'Direct Order' };
+    const categoryOf = (so: any, ch: string): ChannelCategory =>
+      BUYER_CATEGORY[so.buyerType] || cfgByName.get(ch.toLowerCase())?.orderCategory || guessCategory(ch);
+
+    const days: Record<string, any> = {};
+    chartData.forEach((d: any) => { days[d.fullIso] = { dateStr: d.dateStr }; });
+
+    type Stat = { orders: number; qty: number; amount: number; prevOrders: number; prevAmount: number; catCount: Record<string, number> };
+    const stats: Record<string, Stat> = {};
+
+    salesOrders.forEach(so => {
+      if (so.status === 'cancelled' || so.status === 'returned' || so.isDraft) return;
+      const d = toDate(so.orderDate || so.createdAt);
+      if (!d || d < prevStart || d > today) return;
+      const ch = resolveChannel(so);
+      const cat = categoryOf(so, ch);
+      const key = channelGroup === 'category' ? cat : (cfgByName.get(ch.toLowerCase())?.name || ch);
+      const st = stats[key] ||= { orders: 0, qty: 0, amount: 0, prevOrders: 0, prevAmount: 0, catCount: {} };
+      st.catCount[cat] = (st.catCount[cat] || 0) + 1;
+      const amount = (so.totalPrice || so.subtotal || 0) / 100;
+      if (d < start) {
+        st.prevOrders += 1;
+        st.prevAmount += amount;
+        return;
+      }
+      st.orders += 1;
+      st.amount += amount;
+      st.qty += (so.items || []).reduce((acc: number, it: any) => acc + (Number(it.qty) || 0), 0);
+      const day = days[isoOf(d)];
+      if (day) {
+        day[`${key}__amount`] = (day[`${key}__amount`] || 0) + amount;
+        day[`${key}__count`] = (day[`${key}__count`] || 0) + 1;
+      }
+    });
+
+    // Urutan: posisi di Data Master dulu, lalu nilai terbesar. Hanya yang punya order di 60 hari terakhir.
+    const posOf = (k: string) => channelGroup === 'category'
+      ? ['Marketplace', 'Direct Order', 'Reseller'].indexOf(k)
+      : (cfgByName.get(k.toLowerCase())?.position ?? 999);
+    const keys = Object.keys(stats).sort((a, b) => posOf(a) - posOf(b) || stats[b].amount - stats[a].amount);
+
+    let fallbackIdx = 0;
+    const colors: Record<string, string> = {};
+    keys.forEach(k => {
+      colors[k] = channelGroup === 'category'
+        ? (CATEGORY_COLORS[k] || '#6B7280')
+        : (k === 'Tidak diisi' ? '#9CA3AF' : (cfgByName.get(k.toLowerCase())?.color || FALLBACK_COLORS[fallbackIdx++ % FALLBACK_COLORS.length]));
+    });
+
+    const totalAmount = keys.reduce((a, k) => a + stats[k].amount, 0);
+    const totalOrders = keys.reduce((a, k) => a + stats[k].orders, 0);
+    const rows = keys.map(k => {
+      const s = stats[k];
+      const growth = s.prevAmount === 0 ? (s.amount > 0 ? null : 0) : ((s.amount - s.prevAmount) / s.prevAmount) * 100;
+      // Kategori sumber = yang paling sering dipakai SO-nya (mis. Shopee bisa Marketplace & Direct Order)
+      const cats = Object.entries(s.catCount).sort((a, b) => b[1] - a[1]).map(([c]) => c);
+      return { key: k, ...s, category: cats.join(' / '), color: colors[k], share: totalAmount > 0 ? (s.amount / totalAmount) * 100 : 0, growth };
+    }).sort((a, b) => b.amount - a.amount);
+
+    return { data: Object.values(days), keys, colors, rows, totalAmount, totalOrders };
+  }, [salesOrders, channelConfigs, channelGroup, chartData]);
+
+  const toggleSeries = (k: string) => setHiddenSeries(prev => {
+    const next = new Set(prev);
+    if (next.has(k)) next.delete(k); else next.add(k);
+    return next;
+  });
 
   if (loading) {
     return (
@@ -388,6 +516,122 @@ export default function DailyReportTab() {
             </AreaChart>
           </ResponsiveContainer>
         </div>
+      </div>
+
+      {/* CHART 3: SALES ORDER PER SUMBER ORDERAN */}
+      <div className="bg-white dark:bg-neutral-900 p-6 rounded-2xl border border-neutral-200 dark:border-neutral-800 shadow-sm mt-6">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between mb-4 gap-4">
+          <div>
+            <h3 className="text-lg font-bold text-neutral-800 dark:text-neutral-100">Trend Sales Order per Sumber Orderan</h3>
+            <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">Marketplace, WhatsApp, Instagram, Website, dll. (SO batal, retur & draft tidak dihitung)</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex rounded-lg bg-neutral-100 dark:bg-neutral-800 p-0.5">
+              {([['channel', 'Per Sumber'], ['category', 'Per Kategori']] as const).map(([v, label]) => (
+                <button key={v} onClick={() => { setChannelGroup(v); setHiddenSeries(new Set()); }} className={`px-3 py-1.5 rounded-md text-xs font-bold transition ${channelGroup === v ? 'bg-white dark:bg-neutral-700 text-indigo-600 dark:text-indigo-300 shadow-sm' : 'text-neutral-500'}`}>{label}</button>
+              ))}
+            </div>
+            <div className="flex rounded-lg bg-neutral-100 dark:bg-neutral-800 p-0.5">
+              {([['amount', 'Nilai (NT$)'], ['count', 'Jumlah Order']] as const).map(([v, label]) => (
+                <button key={v} onClick={() => setChannelMetric(v)} className={`px-3 py-1.5 rounded-md text-xs font-bold transition ${channelMetric === v ? 'bg-white dark:bg-neutral-700 text-indigo-600 dark:text-indigo-300 shadow-sm' : 'text-neutral-500'}`}>{label}</button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 mb-4">
+          {channelTrend.keys.map(k => {
+            const on = !hiddenSeries.has(k);
+            return (
+              <button key={k} onClick={() => toggleSeries(k)} className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-2 border ${on ? 'border-neutral-300 dark:border-neutral-600 text-neutral-700 dark:text-neutral-200' : 'border-neutral-200 dark:border-neutral-700 text-neutral-400 line-through'}`}>
+                <div className="w-3 h-3 rounded-full" style={{ backgroundColor: on ? channelTrend.colors[k] : '#a3a3a3' }} /> {k}
+              </button>
+            );
+          })}
+        </div>
+
+        {channelTrend.keys.length === 0 ? (
+          <p className="text-sm text-neutral-400 py-12 text-center">Belum ada Sales Order dalam 30 hari terakhir.</p>
+        ) : (
+          <>
+            <div className="h-[380px] w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={channelTrend.data} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(163, 163, 163, 0.15)" />
+                  <XAxis dataKey="dateStr" tick={{ fontSize: 12, fill: '#888' }} tickLine={false} axisLine={false} />
+                  <YAxis allowDecimals={false} tickFormatter={(val) => `${val >= 1000 ? (val / 1000).toFixed(0) + 'k' : val}`} tick={{ fontSize: 12, fill: '#888' }} tickLine={false} axisLine={false} />
+                  <Tooltip
+                    cursor={{ fill: 'rgba(99, 102, 241, 0.06)' }}
+                    contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 4px 20px rgba(0,0,0,0.1)' }}
+                    formatter={(val: number, name: string) => [channelMetric === 'amount' ? `NT$ ${formatNumber(val)}` : `${val} order`, name]}
+                    labelStyle={{ fontWeight: 'bold', color: '#6366f1' }}
+                  />
+                  {channelTrend.keys.filter(k => !hiddenSeries.has(k)).map(k => (
+                    <Bar key={k} dataKey={`${k}__${channelMetric}`} name={k} stackId="ch" fill={channelTrend.colors[k]} maxBarSize={28} />
+                  ))}
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+
+            <div className="overflow-x-auto mt-6">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="text-left text-[11px] uppercase tracking-wider text-neutral-500 dark:text-neutral-400 border-b border-neutral-200 dark:border-neutral-800">
+                    <th className="py-2 pr-4 font-semibold">{channelGroup === 'category' ? 'Kategori' : 'Sumber Orderan'}</th>
+                    {channelGroup === 'channel' && <th className="py-2 pr-4 font-semibold">Kategori</th>}
+                    <th className="py-2 pr-4 font-semibold text-right">Order</th>
+                    <th className="py-2 pr-4 font-semibold text-right">Buku</th>
+                    <th className="py-2 pr-4 font-semibold text-right">Nilai (NT$)</th>
+                    <th className="py-2 pr-4 font-semibold text-right">Rata-rata / Order</th>
+                    <th className="py-2 pr-4 font-semibold">Porsi</th>
+                    <th className="py-2 font-semibold text-right">vs 30 hari sebelumnya</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {channelTrend.rows.map(r => (
+                    <tr key={r.key} className="border-b border-neutral-100 dark:border-neutral-800/60">
+                      <td className="py-2.5 pr-4 font-semibold text-neutral-800 dark:text-neutral-100">
+                        <span className="inline-flex items-center gap-2"><span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: r.color }} />{r.key}</span>
+                      </td>
+                      {channelGroup === 'channel' && <td className="py-2.5 pr-4 text-neutral-500 dark:text-neutral-400">{r.category}</td>}
+                      <td className="py-2.5 pr-4 text-right font-numeric">{formatNumber(r.orders)}</td>
+                      <td className="py-2.5 pr-4 text-right font-numeric">{formatNumber(r.qty)}</td>
+                      <td className="py-2.5 pr-4 text-right font-numeric font-semibold">{formatNumber(r.amount)}</td>
+                      <td className="py-2.5 pr-4 text-right font-numeric text-neutral-500">{r.orders ? formatNumber(Math.round(r.amount / r.orders)) : '-'}</td>
+                      <td className="py-2.5 pr-4 min-w-[140px]">
+                        <div className="flex items-center gap-2">
+                          <div className="flex-1 h-1.5 rounded-full bg-neutral-100 dark:bg-neutral-800 overflow-hidden">
+                            <div className="h-full rounded-full" style={{ width: `${r.share}%`, backgroundColor: r.color }} />
+                          </div>
+                          <span className="text-xs font-numeric text-neutral-500 w-11 text-right">{r.share.toFixed(1)}%</span>
+                        </div>
+                      </td>
+                      <td className="py-2.5 text-right">
+                        {r.growth === null ? (
+                          <span className="text-xs font-bold text-sky-600 dark:text-sky-400">Baru</span>
+                        ) : (
+                          <span className={`inline-flex items-center text-xs font-bold ${r.growth >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
+                            {r.growth >= 0 ? <TrendingUp className="h-3 w-3 mr-1" /> : <TrendingDown className="h-3 w-3 mr-1" />}
+                            {r.growth >= 0 ? '+' : ''}{r.growth.toFixed(1)}%
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                  <tr className="font-bold text-neutral-800 dark:text-neutral-100">
+                    <td className="py-2.5 pr-4">Total</td>
+                    {channelGroup === 'channel' && <td />}
+                    <td className="py-2.5 pr-4 text-right font-numeric">{formatNumber(channelTrend.totalOrders)}</td>
+                    <td className="py-2.5 pr-4 text-right font-numeric">{formatNumber(channelTrend.rows.reduce((a, r) => a + r.qty, 0))}</td>
+                    <td className="py-2.5 pr-4 text-right font-numeric">{formatNumber(channelTrend.totalAmount)}</td>
+                    <td className="py-2.5 pr-4 text-right font-numeric text-neutral-500">{channelTrend.totalOrders ? formatNumber(Math.round(channelTrend.totalAmount / channelTrend.totalOrders)) : '-'}</td>
+                    <td colSpan={2} />
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );
