@@ -10,7 +10,7 @@ import { useSidebar } from '../lib/sidebar-context';
 import { ImagePreviewModal } from './ui/ImagePreviewModal';
 import { useModalEsc } from '../lib/use-modal-esc';
 import { getEffectiveOrderLogistics, sanitizeResiNumber } from '../lib/sales-logistics-utils';
-import { AUTO_SHIP_LABELS, PRINT_SECTION_LABELS, autoShipConcurrency, formatPrintResult, getAutoShipPlatform, getPrintSection, publishShipOrder, requestPrintLabels, requestTrackingNumber, type AutoShipPlatform, type PrintSection } from '../lib/auto-ship';
+import { AUTO_SHIP_LABELS, PRINT_SECTION_LABELS, autoShipConcurrency, formatPrintResult, getAutoShipPlatform, getPrintSection, isFamiStoreOrder, publishShipOrder, requestPrintLabels, requestTrackingNumber, type AutoShipPlatform, type PrintSection } from '../lib/auto-ship';
 
 interface BulkProcessModalProps {
   isOpen: boolean;
@@ -101,6 +101,7 @@ const getResolvedChannel = (order?: Partial<SalesOrder> | null): string => {
  * 1. '-'
  * 2. Shopee
  * 3. IopenMall
+ * 3.5 FamiStore
  * 4. 7-Eleven
  * 5. Family Mart
  * 6. Post Office
@@ -111,6 +112,7 @@ const getDefaultPlatformScore = (platform?: string): number => {
   if (!p || p === '-') return 1;
   if (p.includes('shopee')) return 2;
   if (p.includes('iopenmall')) return 3;
+  if (p.replace(/[\s\-_.]+/g, '') === 'famistore') return 3.5;
   if (p.includes('7-eleven') || p.includes('7-11') || p === 'seven') return 4;
   if (p.includes('family')) return 5;
   if (p.includes('post') || p.includes('pos')) return 6;
@@ -518,10 +520,16 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
     }
   };
 
-  // Urutan label di Shopee mengikuti urutan modal ini
-  const shipOrderKey = rows.map(r => r.orderNo).join('\n');
+  // Urutan label di Shopee mengikuti urutan modal ini; judul buku (yang ikut dikemas) ditulis di bawah label
+  const shipOrderKey = JSON.stringify(rows.map(r => ({
+    orderNo: r.orderNo,
+    resi: r.resi || '',
+    books: (r.order.items || [])
+      .filter(it => !it.markedTertinggal && !it.markedRefund)
+      .map(it => `${(it.bookName || '-').trim()}${it.qty > 1 ? ` ×${it.qty}` : ''}`),
+  })));
   useEffect(() => {
-    if (isOpen && shipOrderKey) publishShipOrder(shipOrderKey.split('\n'));
+    if (isOpen && shipOrderKey !== '[]') publishShipOrder(JSON.parse(shipOrderKey));
   }, [isOpen, shipOrderKey]);
 
   // Action: "Urutkan Pengiriman"
@@ -770,10 +778,10 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
   };
 
   // "Print Resi": cetak label lewat extension untuk order yang sudah punya resi, semua sekaligus,
-  // per bagian (Shopee 蝦皮店到店 / Shopee 7-ELEVEN / Shopee 全家 / iOPEN Mall), atau per baris
+  // per bagian (Shopee 蝦皮店到店 / Shopee 7-ELEVEN / Shopee 全家 / iOPEN Mall / FamiStore), atau per baris
   const printTargets = rows
     .filter(r => r.status !== 'success')
-    .map(r => ({ row: r, section: getPrintSection(r.orderNo, r.resi) }))
+    .map(r => ({ row: r, section: getPrintSection(r.orderNo, r.resi, getResolvedPlatform(r.order)) }))
     .filter((t): t is { row: RowData; section: PrintSection } => t.section !== null);
   const printCount = (section?: PrintSection) => printTargets.filter(t => !section || t.section === section).length;
   const isPrintingLabels = printingScope !== null;
@@ -1068,7 +1076,7 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
                   onClick={() => handlePrintLabels()}
                   disabled={isPrintingLabels || !!autoShipAllProgress || printCount() === 0}
                   className="inline-flex items-center gap-1.5 pl-3.5 pr-2.5 py-1.5 bg-white hover:bg-[#f1f6fc] border border-[#173a6b] text-[#173a6b] text-[12.5px] font-['Space_Grotesk'] font-semibold rounded-l-lg shadow-xs transition-all duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                  title="Cetak semua label Shopee (蝦皮店到店 & 7-ELEVEN) dan iOPEN Mall untuk order yang Nomor Resi-nya sudah terisi. Tekan Print/Enter di setiap dialog cetak."
+                  title="Cetak semua label Shopee (蝦皮店到店, 7-ELEVEN, 全家), iOPEN Mall dan FamiStore untuk order yang Nomor Resi-nya sudah terisi. Tekan Print/Enter di setiap dialog cetak."
                 >
                   {isPrintingLabels ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Printer className="w-3.5 h-3.5" />}
                   {isPrintingLabels ? 'Mencetak...' : `Print Resi (${printCount()})`}
@@ -1181,7 +1189,8 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
                     const resolvedPlat = getResolvedPlatform(row.order);
                     const resolvedChan = getResolvedChannel(row.order);
                     const autoShipPlatform = getAutoShipPlatform(row.orderNo);
-                    const printSection = row.status !== 'success' ? getPrintSection(row.orderNo, row.resi) : null;
+                    const printSection = row.status !== 'success' ? getPrintSection(row.orderNo, row.resi, resolvedPlat) : null;
+                    const isFamiStore = isFamiStoreOrder(row.orderNo, resolvedPlat);
 
                     return (
                       <React.Fragment key={row.orderId || i}>
@@ -1442,6 +1451,18 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
                                 title={`${AUTO_SHIP_LABELS[autoShipPlatform].action} otomatis di ${AUTO_SHIP_LABELS[autoShipPlatform].site} lalu isi Nomor Resi`}
                               >
                                 {autoShipIds.has(row.orderId) ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Zap className="w-3.5 h-3.5" />}
+                                Action
+                              </button>
+                            )}
+                            {isFamiStore && !autoShipPlatform && (
+                              // Action FamiStore (好賣+) belum dibuat: tombol saja, belum berfungsi
+                              <button
+                                type="button"
+                                aria-disabled="true"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11.5px] font-semibold text-white rounded-lg bg-[#3aa935] opacity-60 cursor-not-allowed"
+                                title="Action FamiStore belum tersedia"
+                              >
+                                <Zap className="w-3.5 h-3.5" />
                                 Action
                               </button>
                             )}

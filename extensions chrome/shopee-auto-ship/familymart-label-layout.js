@@ -1,7 +1,10 @@
 // Halaman Shopee 全家店到店寄件單: tiap lembar A4 berupa satu gambar (<img>; versi lama <canvas>) berisi sampai 4 label
 // dengan garis potong. Tiap label dipotong dari bingkainya ke halaman sendiri (kertas 4x6 in, tanpa atur scale), QR digambar
-// ulang sebagai vektor, dan halaman diurutkan mengikuti modal ERP (nomor order Shopee dibaca dari isi QR).
+// ulang sebagai vektor, dan halaman diurutkan mengikuti modal ERP (nomor order Shopee dibaca dari isi QR). Judul buku order itu
+// dari ERP ditulis bernomor di bawah label (label mengecil secukupnya).
 // Disusun begitu gambar selesai dimuat, jadi tampilan layar sama dengan hasil cetak; selesai -> data-kbi-label-layout.
+// Juga untuk 好賣+ (api-dot.fami.life 列印寄件標籤): gambar 寄件單 yang sama, tapi dipasang sebagai background-image
+// .div-img-print (seperempat gambar per div) dari domain tanpa CORS, jadi diambil lewat background.js dulu.
 (() => {
   const PAGE_W = '4in';
   const PAGE_H = '6in';
@@ -220,15 +223,6 @@
     return svg;
   }
 
-  function newPage() {
-    const page = document.createElement('div');
-    page.className = 'kbi-page';
-    const label = document.createElement('div');
-    label.className = 'kbi-label';
-    page.append(label);
-    return { page, label };
-  }
-
   function toCanvas(el) {
     if (el instanceof HTMLCanvasElement) return el;
     const c = document.createElement('canvas');
@@ -259,8 +253,7 @@
     } catch { /* gambar tidak bisa dibaca: pakai apa adanya */ }
     const frames = px ? findFrames(px) : [];
     if (frames.length === 0) {
-      const { page, label } = newPage();
-      label.style.aspectRatio = `${el.naturalWidth || el.width} / ${el.naturalHeight || el.height}`;
+      const { page, label } = kbiLabels.newPage((el.naturalWidth || el.width) / (el.naturalHeight || el.height));
       label.append(el);
       return [{ page }];
     }
@@ -268,7 +261,7 @@
   }
 
   function buildPage(source, px, frame) {
-    const { page, label } = newPage();
+    const { page, label } = kbiLabels.newPage(1);
     const pad = 2;
     const f = {
       l: Math.max(0, frame.l - pad),
@@ -279,7 +272,7 @@
     const w = f.r - f.l + 1;
     const h = f.b - f.t + 1;
     const out = crop(source, f.l, f.t, w, h);
-    label.style.aspectRatio = `${w} / ${h}`;
+    kbiLabels.setRatio(page, w / h);
     label.append(out);
 
     const item = { page };
@@ -328,41 +321,16 @@
     if (!detector || !item.qrImage) return;
     const value = await decode(item.qrImage);
     if (value === null) return;
+    item.qrValue = value;
     if (item.grid && (await decode(gridCanvas(item.grid))) !== value) item.restore();
     item.orderNo = value.split('||').map((x) => x.trim()).find((x) => /^\d{6}[A-Z0-9]{8}$/.test(x));
   }
 
-  async function shipOrder() {
-    try { return (await chrome.storage.local.get('kbiShipOrder')).kbiShipOrder || []; } catch { return []; }
-  }
-
+  // Layar: latar abu-abu di sekitar halaman (cetak: lihat kbiLabels.addPageStyle)
   function addStyle() {
+    kbiLabels.addPageStyle({ width: PAGE_W, height: PAGE_H, pad: PAGE_PAD });
     const style = document.createElement('style');
-    style.textContent = `
-      @page { size: ${PAGE_W} ${PAGE_H}; margin: 0; }
-      .kbi-page {
-        overflow: hidden;
-        display: flex; align-items: center; justify-content: center;
-        break-after: page;
-      }
-      .kbi-page:last-child { break-after: auto; }
-      .kbi-label { position: relative; flex: none; }
-      .kbi-label canvas, .kbi-label img { display: block; width: 100% !important; height: 100% !important; }
-      @media screen {
-        body { margin: 0; background: #eee; padding: 1px 0; }
-        .kbi-page { width: ${PAGE_W}; height: ${PAGE_H}; background: #fff; margin: 12px auto; }
-        .kbi-label { height: calc(${PAGE_H} - 2 * ${PAGE_PAD}); }
-      }
-      /* Saat cetak, ukuran mengikuti area kertas (vw/vh), jadi Scale & Margins di dialog cetak tidak membuat label
-         tumpah ke halaman berikutnya. Elemen lain halaman (form, dll.) disembunyikan supaya tidak ada halaman kosong.
-         Tinggi dikurangi sedikit: tepat setinggi kertas bisa menghasilkan halaman kosong karena pembulatan. */
-      @media print {
-        html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; }
-        body > :not(.kbi-page) { display: none !important; }
-        .kbi-page { width: 100vw; height: calc(100vh - 0.5mm); margin: 0; }
-        .kbi-label { height: calc(100vh - 2 * ${PAGE_PAD}); max-width: calc(100vw - 2 * ${PAGE_PAD}); }
-      }
-    `;
+    style.textContent = '@media screen { body { margin: 0; background: #eee; padding: 1px 0; } }';
     document.head.append(style);
   }
 
@@ -374,19 +342,56 @@
     const sources = [...document.querySelectorAll(selector)].filter((e) => (e.naturalWidth || e.width) >= 500);
     if (sources.length === 0) return;
     started = true;
+    await layout(sources);
+  }
+
+  async function layout(sources) {
     const items = sources.flatMap(buildPages);
     sources.filter((e) => !e.closest('.kbi-page')).forEach((e) => e.remove());
     addStyle();
     document.body.append(...items.map((i) => i.page));
 
     await Promise.all(items.map(checkQr));
-    const rank = new Map((await shipOrder()).map((no, i) => [no, i]));
+    const ship = await kbiLabels.shipData();
+    // Shopee: nomor order dari QR; 好賣+ (dan cadangan): nomor order / resi modal ERP yang ada di isi QR
+    items.forEach((item) => { item.orderNo = kbiLabels.orderOf(ship, { orderNo: item.orderNo, text: item.qrValue }) ?? item.orderNo; });
+    items.forEach((item) => kbiLabels.addBooks(item.page, ship.books[item.orderNo]));
+    const rank = new Map(ship.order.map((no, i) => [no, i]));
     const rankOf = (item) => rank.get(item.orderNo) ?? Number.MAX_SAFE_INTEGER;
     const sorted = items.map((item, i) => ({ item, i })).sort((a, b) => rankOf(a.item) - rankOf(b.item) || a.i - b.i);
     document.body.append(...sorted.map((x) => x.item.page));
     document.documentElement.dataset.kbiLabelLayout = String(items.length);
   }
 
-  window.addEventListener('load', () => apply('img'), { once: true });
-  window.addEventListener('beforeprint', () => apply('img, canvas'));
+  // 好賣+: satu gambar bisa dipakai beberapa div (part-0..3 = seperempat gambar); tiap gambar diambil sekali, labelnya
+  // dicari dari bingkai seperti Shopee. Gaya cetak asli halaman (@page 10x15 cm, margin) dibuang supaya tidak bentrok.
+  async function applyFamiLife() {
+    const divs = [...document.querySelectorAll('.div-img-print')];
+    // 列印標籤與出貨單 / 列印出貨單 (ada lembar 出貨單) tidak ditata ulang
+    if (divs.some((d) => !d.classList.contains('div-img-print--label'))) return;
+    const urls = [...new Set(divs.map((d) => getComputedStyle(d).backgroundImage.match(/url\("?(.*?)"?\)/)?.[1]).filter(Boolean))];
+    if (urls.length === 0) return;
+    const images = [];
+    for (const url of urls) {
+      const res = await chrome.runtime.sendMessage({ type: 'FETCH_LABEL_IMAGE', url }).catch(() => null);
+      if (!res?.ok) return; // gambar tidak bisa diambil: halaman asli dibiarkan
+      const img = new Image();
+      img.src = res.dataUrl;
+      await img.decode();
+      images.push(img);
+    }
+    started = true;
+    divs.forEach((d) => d.remove());
+    document.querySelectorAll('head style').forEach((s) => s.remove());
+    await layout(images);
+  }
+
+  if (location.hostname === 'api-dot.fami.life') {
+    const run = () => applyFamiLife().catch(() => {});
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run, { once: true });
+    else run();
+  } else {
+    window.addEventListener('load', () => apply('img'), { once: true });
+    window.addEventListener('beforeprint', () => apply('img, canvas'));
+  }
 })();

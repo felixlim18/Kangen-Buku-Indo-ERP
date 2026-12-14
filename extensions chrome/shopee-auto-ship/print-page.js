@@ -1,5 +1,5 @@
 // Halaman cetak label: Shopee /awbprint (蝦皮店到店), 7-11 交貨便服務單 (Shopee 7-ELEVEN),
-// 全家店到店寄件單 (Shopee 全家), iOPEN st711_c2c_od_print.php. Dijalankan di document_start supaya cetak otomatis dari halaman ikut terdeteksi.
+// 全家店到店寄件單 (Shopee 全家), iOPEN st711_c2c_od_print.php, FamiStore (好賣+) 列印寄件標籤. Dijalankan di document_start supaya cetak otomatis dari halaman ikut terdeteksi.
 // Tombol "Print" di dialog cetak Chrome tetap ditekan user (extension tidak bisa menekannya).
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const text = (el) => (el?.textContent || '').replace(/\s+/g, ' ').trim();
@@ -10,8 +10,11 @@ window.addEventListener('beforeprint', () => { printStarted = true; });
 window.addEventListener('afterprint', () => { printEnded = true; });
 
 const isFamilyMart = location.hostname === 'api.sls.shopee.tw';
-// Label 全家 dipotong per halaman oleh familymart-label-layout.js; tunggu selesai sebelum mencetak
-const layoutReady = () => !isFamilyMart || !!document.documentElement.dataset.kbiLabelLayout;
+const is711 = location.hostname === 'epayment.7-11.com.tw';
+const isIopen = location.hostname === 'sales.iopenmall.tw';
+const isFamiStore = location.hostname === 'api-dot.fami.life'; // label FamiStore (好賣+) 列印寄件標籤
+// Label 全家 / 7-11 / iOPEN ditata ulang (1 per halaman + judul buku) oleh *-label-layout.js; tunggu selesai sebelum mencetak
+const layoutReady = () => !(isFamilyMart || is711 || isIopen || isFamiStore) || !!document.documentElement.dataset.kbiLabelLayout;
 
 async function waitFor(fn, timeoutMs, intervalMs = 300) {
   const end = Date.now() + timeoutMs;
@@ -31,7 +34,9 @@ async function focusTab() {
   await sleep(300);
 }
 
-// Shopee /awbprint: PDF label di iframe, dicetak lewat tombol 列印出貨文件
+// Shopee /awbprint: PDF label di iframe. awb-layout.js menatanya ulang (label penuh 4x6 + judul buku) lalu halaman ini
+// dicetak seperti Ctrl+P; kalau penataan gagal, PDF asli dicetak lewat tombol 列印出貨文件.
+// true = halaman HTML yang dicetak (tab boleh ditutup setelah dialog selesai).
 async function printShopeeAwb() {
   const button = await waitFor(() => {
     const done = [...document.querySelectorAll('li, p, div')].some((e) => text(e).startsWith('出貨文件已下載完成'));
@@ -39,12 +44,19 @@ async function printShopeeAwb() {
     return done && document.querySelector('iframe') ? b : null;
   }, 60000);
   if (!button) throw new Error('Dokumen label Shopee tidak selesai dimuat.');
+  const layout = await waitFor(() => document.documentElement.dataset.kbiAwbLayout, 180000); // ±0,3 dtk per label
   await focusTab();
+  if (layout && layout !== 'fail') {
+    await document.fonts?.ready;
+    window.print(); // menunggu sampai dialog ditutup (Print / Cancel)
+    return true;
+  }
   await sleep(500);
   button.click();
   // Dialog cetak (dari iframe PDF) membuat halaman kehilangan fokus; selesai saat fokus kembali
   const opened = await waitFor(() => !document.hasFocus(), 8000, 200);
   if (opened) await waitFor(() => document.hasFocus(), 10 * 60000, 500);
+  return false;
 }
 
 // Halaman label HTML (7-11 / 全家 / iOPEN): cetak seperti Ctrl+P setelah label selesai dirender
@@ -67,10 +79,10 @@ let stepReceived = false;
 chrome.runtime.onMessage.addListener((msg) => {
   if (msg?.type !== 'PRINT_STEP') return;
   stepReceived = true;
-  const run = location.pathname.startsWith('/awbprint') ? printShopeeAwb : printHtmlPage;
+  const run = location.pathname.startsWith('/awbprint') ? printShopeeAwb : () => printHtmlPage().then(() => true);
   run()
     // Tab label HTML ditutup setelah dialog selesai; tab PDF Shopee dibiarkan (selesainya dialog tidak pasti)
-    .then(() => chrome.runtime.sendMessage({ type: 'STEP_DONE', ok: true, closeTab: run === printHtmlPage }))
+    .then((closeTab) => chrome.runtime.sendMessage({ type: 'STEP_DONE', ok: true, closeTab }))
     .catch((err) => chrome.runtime.sendMessage({ type: 'STEP_DONE', ok: false, error: err.message }));
 });
 
@@ -81,7 +93,7 @@ if (document.readyState === 'loading') {
 }
 
 // 7-11 / 全家 dibuka manual dari tombol 下載所選文件 (bukan Print Resi ERP): tidak ada PRINT_STEP, buka dialog cetak sendiri
-if (location.hostname === 'epayment.7-11.com.tw' || isFamilyMart) {
+if (is711 || isFamilyMart) {
   window.addEventListener('load', () => {
     setTimeout(async () => {
       await waitFor(layoutReady, 15000);

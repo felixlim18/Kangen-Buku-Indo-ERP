@@ -3066,7 +3066,7 @@ export const SalesTab: React.FC = () => {
   // Tombol QR resi: order iOPEN Mall / Shopee 蝦皮店到店 / Shopee 7-ELEVEN / Shopee 全家 langsung cetak resi lewat
   // extension KBI Auto 出貨; order lain tetap membuka QR Code nomor resi
   const getOrderResi = (ord: SalesOrder) => (ord.shipment?.shippingNumber || (ord as any).shippingNumber || '').trim();
-  const getOrderPrintSection = (ord: SalesOrder) => getPrintSection(ord.orderNumber || '', getOrderResi(ord));
+  const getOrderPrintSection = (ord: SalesOrder) => getPrintSection(ord.orderNumber || '', getOrderResi(ord), ord.platformOrder || ord.platformChannel || '');
   const handleQrOrPrintResi = async (ord: SalesOrder) => {
     if (!getOrderResi(ord)) {
       safeAlert('Nomor resi belum tersedia untuk orderan ini.');

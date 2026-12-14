@@ -1,0 +1,114 @@
+// Print Resi FamiStore (全家 好賣+, famistore.famiport.com.tw): background membuka 賣家訂單 (全部), skrip ini mencari
+// tiap order modal ERP lewat kolom pencarian 訂單編號 dan membaca ID internalnya dari checkbox kartu order
+// (value = ID 24 heksa), lalu membuka halaman label 列印寄件標籤 untuk semua order itu sekaligus di tab yang sama.
+// Halaman label ditata ulang oleh familymart-label-layout.js dan dicetak oleh print-page.js.
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const text = (el) => (el?.textContent || '').replace(/\s+/g, ' ').trim();
+const LABEL_URL = 'https://api-dot.fami.life/orders/selected-tostore-labels';
+
+async function waitFor(fn, timeoutMs, intervalMs = 300) {
+  const end = Date.now() + timeoutMs;
+  while (Date.now() < end) {
+    const v = fn();
+    if (v) return v;
+    await sleep(intervalMs);
+  }
+  return null;
+}
+
+// Kartu order di halaman ini: [{ orderNo, id }]. Nomor order dibaca dari baris kepala kartu (elemen terdekat
+// di atas checkbox yang memuat "訂單編號").
+function cards() {
+  return [...document.querySelectorAll('input[type=checkbox]')]
+    .filter((cb) => /^[0-9a-f]{24}$/.test(cb.value))
+    .map((cb) => {
+      let el = cb.parentElement;
+      while (el && !/訂單編號/.test(el.textContent || '')) el = el.parentElement;
+      const orderNo = (text(el).match(/訂單編號\s*([A-Z0-9]+)/) || [])[1];
+      return orderNo ? { orderNo, id: cb.value } : null;
+    })
+    .filter(Boolean);
+}
+
+// Kolom pencarian di atas daftar: jenis pencarian (訂單編號 / 寄件編號 / ...) dan isian 請輸入 (maks 10 karakter)
+const searchInput = () => [...document.querySelectorAll('input')].find((i) => i.placeholder === '請輸入');
+const searchType = () => document.querySelector('.family-searchbar.leftmost-item');
+
+// Tab status 全部 (bukan 待出貨 dll.) supaya order dengan status apa pun ketemu
+async function chooseAllTab() {
+  const tab = await waitFor(() => [...document.querySelectorAll('.fami-chip')].find((c) => text(c) === '全部'), 10000);
+  if (!tab) throw new Error('Tab 全部 di 好賣+ tidak ditemukan.');
+  if (tab.classList.contains('fami-chip-active')) return;
+  tab.click();
+  await waitFor(() => tab.isConnected && tab.classList.contains('fami-chip-active'), 5000);
+  await sleep(1000);
+}
+
+async function chooseOrderNoSearch() {
+  const select = searchType();
+  if (!select || text(select).includes('訂單編號')) return;
+  (select.querySelector('.v-select__slot') || select).click();
+  const option = await waitFor(
+    () => [...document.querySelectorAll('.v-menu__content .v-list-item')].find((o) => text(o) === '訂單編號' && o.offsetParent),
+    5000
+  );
+  if (!option) throw new Error('Pilihan pencarian 訂單編號 di 好賣+ tidak ditemukan.');
+  option.click();
+  await waitFor(() => text(searchType()).includes('訂單編號'), 3000);
+}
+
+// Cari satu order lewat 訂單編號 (isi kolom + Enter), tunggu kartunya muncul. Daftar awal sempat tampil kosong
+// ("沒有符合條件的訂單") sebelum data dimuat, jadi yang ditunggu kartu order itu sendiri; dicoba 2x.
+async function findOrderId(orderNo) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const input = searchInput();
+    input.focus();
+    input.value = orderNo;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    for (const type of ['keydown', 'keyup']) {
+      input.dispatchEvent(new KeyboardEvent(type, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
+    }
+    const card = await waitFor(() => cards().find((c) => c.orderNo === orderNo), 12000);
+    if (card) return card.id;
+  }
+  return null;
+}
+
+async function printLabels(step) {
+  if (!(await waitFor(searchInput, 20000))) {
+    throw new Error('Halaman 賣家訂單 好賣+ tidak termuat. Pastikan sudah login famistore.famiport.com.tw.');
+  }
+  await sleep(1000); // biarkan daftar awal selesai dimuat dulu
+  await chooseAllTab();
+  await chooseOrderNoSearch();
+  const ids = new Map(); // nomor order -> ID internal
+  for (const orderNo of step.orders) {
+    const id = await findOrderId(orderNo);
+    if (id) ids.set(orderNo, id);
+    // Kabari background tiap order (timer langkah diperpanjang, banyak order bisa makan waktu)
+    chrome.runtime.sendMessage({ type: 'STEP_PROGRESS', selectedOrders: [...ids.keys()] });
+  }
+
+  const found = step.orders.filter((o) => ids.has(o));
+  if (found.length === 0) return 0;
+  chrome.runtime.sendMessage({ type: 'STEP_PROGRESS', selectedOrders: found });
+  // URL yang sama dengan 更多 → 列印寄件標籤, tapi semua order sekaligus (orderIds berulang)
+  const params = new URLSearchParams();
+  for (const o of found) params.append('orderIds', ids.get(o));
+  params.set('printMode', 'label');
+  params.set('tempLevel', 'normal temperature');
+  params.set('shippingWay', 'to store');
+  location.assign(`${LABEL_URL}?${params.toString().replace(/\+/g, '%20')}`);
+  return null; // pindah ke halaman label
+}
+
+chrome.runtime.onMessage.addListener((msg) => {
+  if (msg?.type !== 'PRINT_STEP' || msg.step?.site !== 'famistore') return;
+  printLabels(msg.step)
+    .then((count) => {
+      if (count === 0) chrome.runtime.sendMessage({ type: 'STEP_DONE', ok: true, printed: 0 });
+    })
+    .catch((err) => chrome.runtime.sendMessage({ type: 'STEP_DONE', ok: false, error: err.message }));
+});
+
+chrome.runtime.sendMessage({ type: 'READY' });
