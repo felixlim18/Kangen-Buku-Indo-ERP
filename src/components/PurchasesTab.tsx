@@ -73,6 +73,8 @@ import { PurchaseOrderMobileCard } from './purchases/PurchaseOrderMobileCard';
 import { PurchaseDetailDrawer } from './purchases/PurchaseDetailDrawer';
 import { PurchaseReceiveSheet } from './purchases/PurchaseReceiveSheet';
 import { PurchaseBulkReceiveMobile } from './purchases/PurchaseBulkReceiveMobile';
+import { PurchaseBulkReceiveDesktop } from './purchases/PurchaseBulkReceiveDesktop';
+import { receiveBatchQueue, useReceiveBatches } from './purchases/receiveBatchQueue';
 
 const PriceMismatchBadge = ({ item, idx, pricingTiers, currentFXRate, selectedPlatform, catalogBook, onReviewAction }: any) => {
   const [isOpen, setIsOpen] = useState(false);
@@ -334,6 +336,7 @@ export const PurchasesTab = () => {
   const [showNoRemainingToast, setShowNoRemainingToast] = useState(false);
   const [revertConfirmState, setRevertConfirmState] = useState<any>(null);
   const [scanErrorToast, setScanErrorToast] = useState<string|null>(null);
+  const [scanWarnToast, setScanWarnToast] = useState<string|null>(null);
   const [tempKodeEkspedisi, setTempKodeEkspedisi] = useState('');
   const [kodeEkspedisi, setKodeEkspedisi] = useState('');
   const [expandedScannedPoId, setExpandedScannedPoId] = useState<string|null>(null);
@@ -422,7 +425,25 @@ export const PurchasesTab = () => {
   };
 
   // Masukkan satu PO utuh ke antrean scan (dipakai scan kode PO & pencarian manual).
-  const addPoToScanQueue = (matchedPo: any, sourceCode: string) => {
+  // freightOverride: dipakai saat Freight-In baru saja diganti di tick yang sama (state belum ter-update).
+  const showScanWarning = (msg: string) => {
+    if (isMobileScreen) {
+      setScanErrorToast(msg);
+      setTimeout(() => setScanErrorToast(null), 4000);
+      return;
+    }
+    setScanWarnToast(msg);
+    setTimeout(() => setScanWarnToast(cur => (cur === msg ? null : cur)), 4500);
+  };
+
+  const addPoToScanQueue = (matchedPo: any, sourceCode: string, freightOverride?: string) => {
+    const poLabel = `PO #${matchedPo.purchaseCode || matchedPo.id}`;
+    // PO yang sedang/selesai diproses di antrean Terima (latar belakang) jangan masuk dua kali.
+    const locked = receiveBatchQueue.findPo(matchedPo.id);
+    if (locked) {
+      showScanWarning(`${poLabel} sudah ${locked.status === 'saved' ? 'diterima' : 'sedang diproses'} di Batch #${locked.no}, tidak ditambahkan lagi.`);
+      return;
+    }
     const currentScannedPos = scannedPosRef.current || [];
     const existingIndex = currentScannedPos.findIndex(s => s.id === matchedPo.id);
     if (existingIndex >= 0) {
@@ -443,6 +464,13 @@ export const PurchasesTab = () => {
       pricePerItem: matchedPo.pricePerUnitNTD
     }];
 
+    // PO yang semua bukunya sudah diterima jangan dimasukkan lagi (dulu terisi 1 pcs dan bisa
+    // tercatat sebagai penerimaan ganda).
+    if (poItems.every((it: any) => Math.max(0, (it.qty || 0) - (it.qtyReceived || 0)) === 0)) {
+      showScanWarning(`${poLabel} sudah diterima lengkap sebelumnya, tidak ditambahkan.`);
+      return;
+    }
+
     const initialMap: Record<string, { qtyReceivedThisTime: string, isCancelled: boolean }> = {};
     poItems.forEach((it: any) => {
       const remaining = Math.max(0, it.qty - (it.qtyReceived || 0));
@@ -461,7 +489,7 @@ export const PurchasesTab = () => {
       receiveItemsState: initialMap,
       isSaved: false,
       scannedBarcodes: [sourceCode],
-      kodeEkspedisi: kodeEkspedisi || tempKodeEkspedisi
+      kodeEkspedisi: freightOverride ?? (kodeEkspedisi || tempKodeEkspedisi)
     };
 
     setScannedPos(prev => [newEntry, ...prev]);
@@ -507,6 +535,24 @@ export const PurchasesTab = () => {
     setBulkScanSearchQuery('');
   };
 
+  // PO yang cocok dengan kode hasil scan: kode PO, id, nomor pembelian supplier, atau nomor resi.
+  const findScanPo = (lowerCode: string) => purchaseOrders.find(po => {
+    if (po.status === 'cancelled' || po.status === 'completed') return false;
+    const pCode = (po.purchaseCode || '').toLowerCase();
+    const pId = (po.id || '').toLowerCase();
+    const cleanPCode = pCode.replace(/^#?p(?!o)/, 'po').replace(/^#/, '');
+    const supOrder = (po.supplierOrderNumber || '').toLowerCase();
+    const supTrack = (po.supplierTrackingNumber || '').toLowerCase();
+
+    return pCode === lowerCode ||
+      pId === lowerCode ||
+      cleanPCode === lowerCode ||
+      (cleanPCode && lowerCode.includes(cleanPCode)) ||
+      (pCode && lowerCode.includes(pCode)) ||
+      (supOrder && supOrder === lowerCode) ||
+      (supTrack && supTrack === lowerCode);
+  });
+
   const handleProcessScannedCode = (rawCode: string) => {
     if (!rawCode || !rawCode.trim()) return;
     const cleanCode = rawCode.trim();
@@ -522,22 +568,7 @@ export const PurchasesTab = () => {
     const currentScannedPos = scannedPosRef.current || [];
 
     // 1. Check if cleanCode matches a Purchase Order (by purchaseCode, id, supplierOrderNumber, or supplierTrackingNumber)
-    const matchedPo = purchaseOrders.find(po => {
-      if (po.status === 'cancelled' || po.status === 'completed') return false;
-      const pCode = (po.purchaseCode || '').toLowerCase();
-      const pId = (po.id || '').toLowerCase();
-      const cleanPCode = pCode.replace(/^#?p(?!o)/, 'po').replace(/^#/, '');
-      const supOrder = (po.supplierOrderNumber || '').toLowerCase();
-      const supTrack = (po.supplierTrackingNumber || '').toLowerCase();
-
-      return pCode === lowerCode ||
-        pId === lowerCode ||
-        cleanPCode === lowerCode ||
-        (cleanPCode && lowerCode.includes(cleanPCode)) ||
-        (pCode && lowerCode.includes(pCode)) ||
-        (supOrder && supOrder === lowerCode) ||
-        (supTrack && supTrack === lowerCode);
-    });
+    const matchedPo = findScanPo(lowerCode);
 
     if (matchedPo) {
       addPoToScanQueue(matchedPo, cleanCode);
@@ -565,7 +596,7 @@ export const PurchasesTab = () => {
     const targetBookId = matchedBook ? matchedBook.id : null;
     const targetBookName = matchedBook ? matchedBook.bookName : cleanCode;
 
-    const activePOs = purchaseOrders.filter(po => po.status !== 'cancelled' && po.status !== 'completed');
+    const activePOs = purchaseOrders.filter(po => po.status !== 'cancelled' && po.status !== 'completed' && !receiveBatchQueue.findPo(po.id));
 
     const matchingPOs = activePOs.filter(po => {
       const items = po.items && po.items.length > 0 ? po.items : [{
@@ -713,13 +744,12 @@ export const PurchasesTab = () => {
   // strictNullChecks, jadi narrowing `if (!result.ok)` pada union tidak reliable
   // dan `result.reason` tetap ditolak compiler di cabang yang sudah dipersempit.
   const savingPoIdsRef = useRef<Set<string>>(new Set());
-  const saveBulkScannedPoCore = async (scannedId: string): Promise<{ ok: boolean; reason?: string }> => {
-    const entry = scannedPos.find(s => s.id === scannedId);
-    if (!entry || entry.isSaved) return { ok: false, reason: 'PO tidak ditemukan di antrean atau sudah tersimpan.' };
-
+  // Simpan penerimaan satu PO dari daftar scan. Tidak menyentuh state daftar scan, jadi
+  // juga dipakai antrean "Terima" di latar belakang (receiveBatchQueue).
+  const saveReceiveEntryCore = async (entry: any, freightCode: string): Promise<{ ok: boolean; reason?: string; overallStatus?: string; updatedItems?: any[] }> => {
     const po = entry.po;
     const receiveState = entry.receiveItemsState || {};
-    const currentKodeEkspedisi = (kodeEkspedisi || tempKodeEkspedisi || entry.kodeEkspedisi || '').trim().toUpperCase();
+    const currentKodeEkspedisi = (freightCode || '').trim().toUpperCase();
 
     // `isSaved` baru ter-set SETELAH commit, jadi klik ganda "Terima" (atau "Terima"
     // bersamaan dengan "Terima Semua") dulu lolos dua kali dan menulis ledger
@@ -929,32 +959,40 @@ export const PurchasesTab = () => {
       }
 
       await batch.commit();
-
-      setScannedPos(prev => prev.map(old => {
-        if (old.id === scannedId) {
-          return {
-            ...old,
-            isSaved: true,
-            po: {
-              ...po,
-              status: overallStatus,
-              items: updatedItemsList,
-              kodeEkspedisi: currentKodeEkspedisi || po.kodeEkspedisi
-            }
-          };
-        }
-        return old;
-      }));
-
-      setScanSuccessToast(`Penerimaan PO #${po.purchaseCode || po.id} berhasil disimpan!`);
-      setTimeout(() => setScanSuccessToast(null), 3500);
-      return { ok: true };
+      return { ok: true, overallStatus, updatedItems: updatedItemsList };
     } catch (err: any) {
       console.error("Gagal menyimpan penerimaan bulk scan:", err);
       return { ok: false, reason: err.message || String(err) };
     } finally {
       savingPoIdsRef.current.delete(po.id);
     }
+  };
+
+  const saveBulkScannedPoCore = async (scannedId: string): Promise<{ ok: boolean; reason?: string }> => {
+    const entry = scannedPos.find(s => s.id === scannedId);
+    if (!entry || entry.isSaved) return { ok: false, reason: 'PO tidak ditemukan di antrean atau sudah tersimpan.' };
+    const currentKodeEkspedisi = (kodeEkspedisi || tempKodeEkspedisi || entry.kodeEkspedisi || '').trim().toUpperCase();
+    const result = await saveReceiveEntryCore(entry, currentKodeEkspedisi);
+    if (!result.ok) return { ok: false, reason: result.reason };
+    const po = entry.po;
+    setScannedPos(prev => prev.map(old => {
+      if (old.id === scannedId) {
+        return {
+          ...old,
+          isSaved: true,
+          po: {
+            ...po,
+            status: result.overallStatus,
+            items: result.updatedItems,
+            kodeEkspedisi: currentKodeEkspedisi || po.kodeEkspedisi
+          }
+        };
+      }
+      return old;
+    }));
+    setScanSuccessToast(`Penerimaan PO #${po.purchaseCode || po.id} berhasil disimpan!`);
+    setTimeout(() => setScanSuccessToast(null), 3500);
+    return { ok: true };
   };
 
   // Wrapper untuk tombol "Terima" per-kartu - perilakunya dipertahankan persis
@@ -964,6 +1002,78 @@ export const PurchasesTab = () => {
     if (!result.ok) {
       alert("Gagal menyimpan penerimaan: " + result.reason);
     }
+  };
+
+  // ---- Antrean "Terima" di latar belakang (desktop) ----
+  const receiveBatches = useReceiveBatches();
+  const hasActiveReceiveBatch = receiveBatches.some(b => b.status === 'waiting' || b.status === 'running');
+  // Pasang ulang setiap render supaya antrean selalu memakai data user dsb. paling baru.
+  useEffect(() => {
+    receiveBatchQueue.setSaveFn((entry) => saveReceiveEntryCore(entry, entry.kodeEkspedisi || ''));
+    receiveBatchQueue.setOnFinished((b) => {
+      const saved = b.items.filter(it => it.status === 'saved').length;
+      const failed = b.items.filter(it => it.status === 'failed').length;
+      const total = b.items.filter(it => it.status !== 'returned').length;
+      const msg = b.status === 'stopped'
+        ? `Batch #${b.no} dihentikan: ${saved} dari ${total} PO tersimpan.`
+        : failed > 0
+          ? `Batch #${b.no} selesai: ${saved} dari ${total} PO tersimpan, ${failed} gagal.`
+          : `Batch #${b.no} selesai: ${saved} PO tersimpan.`;
+      triggerToast(msg, failed > 0 ? 'error' : 'success');
+      if (failed === 0) playScanSound();
+    });
+  });
+  // Refresh / tutup tab saat batch masih berjalan akan menghentikannya: minta konfirmasi browser.
+  useEffect(() => {
+    if (!hasActiveReceiveBatch) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [hasActiveReceiveBatch]);
+
+  const handleQueueReceiveBatch = () => {
+    const pending = scannedPos.filter(e => !e.isSaved);
+    const pcsOf = (entry: any) => {
+      const items = entry.po?.items && entry.po.items.length > 0 ? entry.po.items : [{ bookId: entry.po?.bookId }];
+      return items.reduce((s: number, it: any) => {
+        const st = entry.receiveItemsState?.[it.bookId];
+        return s + (st?.isCancelled ? 0 : Number(st?.qtyReceivedThisTime || '0') || 0);
+      }, 0);
+    };
+    const freight = (kodeEkspedisi || tempKodeEkspedisi || '').trim().toUpperCase();
+    const toQueue = pending.filter(e => !computeHasAnyQtyExceeded(e) && pcsOf(e) > 0);
+    const left = pending.length - toQueue.length;
+    if (toQueue.length === 0) {
+      setScanErrorToast('Tidak ada paket yang bisa diterima. Periksa jumlah yang kosong atau melebihi pesanan.');
+      return;
+    }
+    const batch = receiveBatchQueue.enqueue(toQueue.map(e => ({ ...e, kodeEkspedisi: freight || (e.kodeEkspedisi || '').trim().toUpperCase() })));
+    const queuedIds = new Set(toQueue.map(e => e.id));
+    setScannedPos(prev => prev.filter(e => !queuedIds.has(e.id)));
+    setExpandedScannedPoId(null);
+    setScanErrorToast(null);
+    setScanSuccessToast(`Batch #${batch.no} (${toQueue.length} paket) sedang diproses di latar belakang. Silakan lanjut scan.`
+      + (left > 0 ? ` ${left} paket tetap di daftar karena jumlahnya kosong atau melebihi pesanan.` : ''));
+    setTimeout(() => setScanSuccessToast(null), 5000);
+  };
+
+  // PO yang dihentikan / gagal dikembalikan ke daftar scan.
+  const handleTakeBackBatch = (batchId: string) => {
+    const items = receiveBatchQueue.takeBack(batchId);
+    const restore: any[] = [];
+    for (const it of items) {
+      if ((scannedPosRef.current || []).some(e => e.id === it.entry.id)) continue;
+      if (it.status === 'failed') {
+        // Data PO di batch mungkin sudah basi: muat ulang dari daftar PO terbaru.
+        const fresh = purchaseOrders.find(po => po.id === it.entry.id);
+        if (fresh) addPoToScanQueue(fresh, it.entry.scannedBarcodes?.[0] || fresh.purchaseCode || fresh.id);
+      } else {
+        restore.push({ ...it.entry, isSaved: false });
+      }
+    }
+    if (restore.length > 0) setScannedPos(prev => [...restore, ...prev]);
+    setScanSuccessToast(`${items.length} paket dikembalikan ke daftar scan.`);
+    setTimeout(() => setScanSuccessToast(null), 3500);
   };
 
   // Satu sumber kebenaran untuk "qty yang diketik melebihi qty dipesan" - dipakai
@@ -1156,6 +1266,9 @@ export const PurchasesTab = () => {
   const [isBulkReceiveScanOpen, setIsBulkReceiveScanOpen] = useState(false);
   const [scanStep, setScanStep] = useState(1);
   const [scanSuccessToast, setScanSuccessToast] = useState<string | null>(null);
+  // Desktop: kamera laptop hanya menyala bila operator memilih "Scan pakai kamera laptop"
+  // (cadangan saat scanner rusak). Mobile tetap memakai kamera sejak Langkah 2.
+  const [bulkDesktopCameraOn, setBulkDesktopCameraOn] = useState(false);
 
   const handleStopBulkReceiveScan = async () => {
     if (html5QrCodeRef.current) {
@@ -1173,7 +1286,7 @@ export const PurchasesTab = () => {
 
   // Scanner dynamic viewport effect initialization
   useEffect(() => {
-    if (isBulkReceiveScanOpen && scanStep === 2) {
+    if (isBulkReceiveScanOpen && scanStep === 2 && (isMobileScreen || bulkDesktopCameraOn)) {
       const timer = setTimeout(() => {
         const element = document.getElementById('bulk-qr-reader');
         if (element) {
@@ -1256,10 +1369,11 @@ export const PurchasesTab = () => {
     } else {
       handleStopBulkReceiveScan();
     }
-  }, [isBulkReceiveScanOpen, scanStep, bulkCameraFacingMode]);
+  }, [isBulkReceiveScanOpen, scanStep, bulkCameraFacingMode, isMobileScreen, bulkDesktopCameraOn]);
 
   // Clean scan history on closing the "Terima Barang" modal
   useEffect(() => {
+    setBulkDesktopCameraOn(false);
     if (!isBulkReceiveScanOpen) {
       setScannedPos([]);
       setExpandedScannedPoId(null);
@@ -1276,6 +1390,54 @@ export const PurchasesTab = () => {
       setAcceptAllDone(false);
     }
   }, [isBulkReceiveScanOpen]);
+
+  // Langkah 1 Terima Barang (desktop): kode dari scanner, input manual, atau daftar Freight-In pending.
+  const goToBulkScanStep2 = () => {
+    setScanStep(2);
+    scanStepRef.current = 2;
+  };
+  const handleBulkSkipFreight = () => {
+    setKodeEkspedisi('');
+    setTempKodeEkspedisi('');
+    setScanErrorToast(null);
+    goToBulkScanStep2();
+    setScanSuccessToast('Tanpa Freight-In. Silakan scan paket.');
+    setTimeout(() => setScanSuccessToast(null), 3000);
+  };
+  const handleBulkStep1Submit = (raw: string) => {
+    const clean = (raw || '').trim().toUpperCase();
+    if (!clean) return;
+    setScanErrorToast(null);
+    const freightRec = freightInList.find(f => (f.freightCode || f.id || '').toString().trim().toUpperCase() === clean);
+    if (!freightRec) {
+      // Yang terscan ternyata resi / kode PO, bukan Freight-In: lewati Freight-In
+      // otomatis dan langsung masukkan paketnya supaya scan tidak terbuang.
+      const po = findScanPo(clean.toLowerCase());
+      if (po) {
+        setKodeEkspedisi('');
+        setTempKodeEkspedisi('');
+        goToBulkScanStep2();
+        addPoToScanQueue(po, raw.trim(), '');
+        setScanSuccessToast('Freight-In dilewati otomatis karena yang discan adalah resi paket.');
+        setTimeout(() => setScanSuccessToast(null), 4000);
+        return;
+      }
+    }
+    const status = getFreightStatus(clean);
+    if (status === 'Completed' || status === 'Selesai' || status === 'Capitalized' || freightRec?.isCapitalized) {
+      setTempKodeEkspedisi(clean);
+      setScanErrorToast(`Nomor Freight-In "${clean}" sudah dijurnalkan (dikapitalisasi) dan tidak boleh digunakan lagi.`);
+      return;
+    }
+    setKodeEkspedisi(clean);
+    setTempKodeEkspedisi(clean);
+    goToBulkScanStep2();
+    playScanSound();
+    setScanSuccessToast(freightRec
+      ? `Freight-In "${clean}" dipakai. Silakan scan paket.`
+      : `Freight-In "${clean}" dipakai (belum terdaftar di daftar Freight-In). Silakan scan paket.`);
+    setTimeout(() => setScanSuccessToast(null), 3500);
+  };
 
   // Fetch live exchange rates on opening Tambah Buku / Edit PO modal or platform select change
   useEffect(() => {
@@ -4653,8 +4815,13 @@ export const PurchasesTab = () => {
                 }}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[8px] bg-[#A6791E] hover:bg-[#8A6217] text-white text-[13px] font-semibold shadow-xs transition cursor-pointer"
               >
-                <Scan className="w-3.5 h-3.5" />
+                {hasActiveReceiveBatch ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Scan className="w-3.5 h-3.5" />}
                 Terima Barang
+                {hasActiveReceiveBatch && (() => {
+                  const items = receiveBatches.filter(b => b.status === 'waiting' || b.status === 'running').flatMap(b => b.items.filter(it => it.status !== 'returned'));
+                  const done = items.filter(it => it.status === 'saved' || it.status === 'failed').length;
+                  return <span className="ml-1 px-1.5 py-0.5 rounded-[6px] bg-white/20 text-[11.5px] font-bold">Memproses {done}/{items.length}</span>;
+                })()}
               </button>
             )}
 
@@ -8404,863 +8571,63 @@ export const PurchasesTab = () => {
       )}
 
       {isBulkReceiveScanOpen && !isMobileScreen && (
-        <div 
-          onClick={async (e) => {
-            if (e.target === e.currentTarget) {
-              await handleStopBulkReceiveScan();
-              setIsBulkReceiveScanOpen(false);
-            }
+        <PurchaseBulkReceiveDesktop
+          overlayClassName={getModalOverlayClass(sidebarHidden, `z-50 !bg-[#14121a]/50 backdrop-blur-[2px] p-3 sm:p-5 flex items-center justify-center ${sidebarHidden ? 'md:left-16' : 'md:left-56'}`)}
+          step={scanStep}
+          freightRecords={getPendingFreightInRecords()}
+          tempKode={tempKodeEkspedisi}
+          setTempKode={setTempKodeEkspedisi}
+          activeKode={kodeEkspedisi}
+          freightInfo={(code) => freightInList.find(f => (f.freightCode || f.id || '').toString().trim().toUpperCase() === code.trim().toUpperCase()) || null}
+          formatMoney={(n) => formatIDR(n)}
+          onStep1Submit={handleBulkStep1Submit}
+          onSkipFreight={handleBulkSkipFreight}
+          onChangeFreight={() => {
+            setBulkDesktopCameraOn(false);
+            setScanErrorToast(null);
+            setScanStep(1);
+            scanStepRef.current = 1;
           }}
-          className={getModalOverlayClass(sidebarHidden, 'z-50 !bg-[#14121a]/50 backdrop-blur-[2px] p-3 sm:p-6 flex items-center justify-center')}
-        >
-          <div className="bg-white dark:bg-[#1B1922] border border-[#E8E2D3] dark:border-[#37343F] rounded-[22px] shadow-[0_40px_80px_-30px_rgba(33,31,41,0.4)] w-full max-w-[1180px] max-h-[92vh] flex flex-col overflow-hidden relative my-auto font-['Lexend'] text-[#211F29] dark:text-[#F4F2ED]">
-            
-            {/* Modal Redesigned Header */}
-            <div className="px-6 py-5 border-b border-[#E8E2D3] dark:border-[#37343F] flex items-center justify-between shrink-0 gap-4 bg-white dark:bg-[#1B1922]">
-              <div className="flex items-center gap-3.5">
-                <div className="w-11 h-11 rounded-[12px] bg-[#B8763A]/13 text-[#B8763A] dark:text-[#D89963] flex items-center justify-center shrink-0">
-                  <Scan className="w-5 h-5 stroke-[2]" />
-                </div>
-                <div>
-                  <h3 className="text-[17px] font-semibold tracking-[0.1px] text-[#211F29] dark:text-[#F4F2ED] font-['Lexend'] m-0">
-                    Penerimaan Barang Massal
-                  </h3>
-                  <p className="text-[13px] text-[#6E6B78] dark:text-[#AEA9B7] font-['Lexend'] m-0 mt-0.5 leading-snug">
-                    {scanStep === 1 
-                      ? "Pilih Nomor Freight-In untuk mengalokasikan biaya pengiriman, lalu mulai pindai barang."
-                      : "Arahkan kamera ke barcode pengadaan supplier — pesanan terdaftar otomatis terdeteksi."
-                    }
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-4 shrink-0">
-                <div className="flex flex-col items-end gap-1.5 font-['Lexend']">
-                  <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6E6B78] dark:text-[#AEA9B7]">
-                    Langkah <span className="font-['Inter'] font-bold text-[#211F29] dark:text-[#F4F2ED]">{scanStep}</span>/2
-                  </span>
-                  <div className="flex gap-1 w-[120px]">
-                    <div className={`flex-1 h-[6px] rounded-[3px] transition-all duration-300 ${scanStep >= 1 ? 'bg-[#B8763A]' : 'bg-[#E8E2D3] dark:bg-[#37343F]'}`} />
-                    <div className={`flex-1 h-[6px] rounded-[3px] transition-all duration-300 ${scanStep >= 2 ? 'bg-[#B8763A]' : 'bg-[#E8E2D3] dark:bg-[#37343F]'}`} />
-                  </div>
-                </div>
-
-                <button 
-                  type="button"
-                  onClick={async () => {
-                    await handleStopBulkReceiveScan();
-                    setIsBulkReceiveScanOpen(false);
-                  }} 
-                  className="w-9 h-9 rounded-[10px] border border-[#E8E2D3] dark:border-[#37343F] bg-white dark:bg-[#1B1922] text-[#6E6B78] dark:text-[#AEA9B7] hover:bg-[#6E2A3A]/10 hover:text-[#6E2A3A] hover:border-[#6E2A3A]/30 flex items-center justify-center transition cursor-pointer"
-                  title="Tutup"
-                >
-                  <X className="w-4 h-4 stroke-[2.2]" />
-                </button>
-              </div>
-            </div>
-
-            {/* Modal Body */}
-            <div className="flex-1 min-h-0 overflow-y-auto p-6 space-y-4">
-              
-              {/* Toast Notifications */}
-              {scanSuccessToast && (
-                <div className="p-3.5 bg-[#2F7D5A]/10 border border-[#2F7D5A]/30 rounded-[12px] text-[#2F7D5A] dark:text-[#75C49D] text-xs font-semibold flex items-center gap-2 animate-in fade-in">
-                  <Check className="h-4 w-4 shrink-0 text-[#2F7D5A]" />
-                  <span>{scanSuccessToast}</span>
-                </div>
-              )}
-
-              {scanErrorToast && (
-                <div className="p-3.5 bg-[#6E2A3A]/10 border border-[#6E2A3A]/30 rounded-[12px] text-[#6E2A3A] dark:text-[#B86574] text-xs font-semibold flex items-center gap-2 animate-in fade-in">
-                  <AlertCircle className="h-4 w-4 shrink-0 text-[#6E2A3A]" />
-                  <span>{scanErrorToast}</span>
-                </div>
-              )}
-
-              {scanStep === 1 ? (
-                /* STEP 1: Freight-In Selection */
-                <div className="space-y-6">
-                  {/* Hint Banner */}
-                  <div className="flex gap-3.5 items-start bg-[#B8763A]/8 border border-[#B8763A]/22 rounded-[14px] p-4">
-                    <div className="w-[34px] h-[34px] rounded-[9px] bg-[#B8763A] text-white flex items-center justify-center shrink-0">
-                      <Truck className="w-4 h-4" />
-                    </div>
-                    <div>
-                      <h3 className="text-[14px] font-semibold text-[#211F29] dark:text-[#F4F2ED] font-['Lexend'] m-0">
-                        Pilih Nomor Freight-In
-                      </h3>
-                      <p className="text-[13px] text-[#6E6B78] dark:text-[#AEA9B7] font-['Lexend'] m-0 mt-0.5 leading-relaxed">
-                        Pilih dari daftar transaksi pending, atau masukkan kode secara manual. Biaya akan dialokasikan proporsional ke tiap PO saat dijurnalkan.
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-                    {/* Left Column (Inputs & Freight Cards) */}
-                    <div className="lg:col-span-7 space-y-4">
-                      <div>
-                        <label className="block text-[11.5px] font-semibold tracking-[0.05em] uppercase text-[#6E6B78] dark:text-[#AEA9B7] mb-2">
-                          Dari daftar pending
-                        </label>
-                        <div className="relative">
-                          <select
-                            value={tempKodeEkspedisi}
-                            onChange={(e) => setTempKodeEkspedisi(e.target.value.toUpperCase())}
-                            className="w-full h-[48px] pl-4 pr-10 border border-[#D9D0BC] dark:border-[#48454F] rounded-[8px] bg-white dark:bg-[#1B1922] text-[#211F29] dark:text-[#F4F2ED] font-['Inter'] text-[14px] focus:outline-none focus:border-[#B8763A] appearance-none cursor-pointer"
-                          >
-                            <option value="">— Pilih Nomor Freight-In (Pending) —</option>
-                            {getPendingFreightInRecords().map((f) => (
-                              <option key={f.id} value={f.freightCode}>
-                                {f.freightCode} — Total: {f.totalKg} Kg | Rate: {formatIDR(f.ratePerKg)}/Kg ({f.date || '-'})
-                              </option>
-                            ))}
-                          </select>
-                          <ChevronDown className="absolute right-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#A19DAA] pointer-events-none" />
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-2.5 my-4 text-[#A19DAA] text-[11.5px] font-semibold uppercase tracking-[0.08em] before:flex-1 before:h-px before:bg-[#E8E2D3] dark:before:bg-[#37343F] after:flex-1 after:h-px after:bg-[#E8E2D3] dark:after:bg-[#37343F]">
-                        atau
-                      </div>
-
-                      <div>
-                        <label className="block text-[11.5px] font-semibold tracking-[0.05em] uppercase text-[#6E6B78] dark:text-[#AEA9B7] mb-2">
-                          Masukkan kode manual
-                        </label>
-                        <input
-                          type="text"
-                          placeholder="EX: FREIGHT-202607-01"
-                          value={tempKodeEkspedisi}
-                          onChange={(e) => setTempKodeEkspedisi(e.target.value.toUpperCase())}
-                          className="w-full h-[48px] px-4 border border-[#D9D0BC] dark:border-[#48454F] rounded-[8px] bg-white dark:bg-[#1B1922] text-[#211F29] dark:text-[#F4F2ED] font-['Inter'] font-semibold text-[14px] focus:outline-none focus:border-[#B8763A] placeholder-[#A19DAA] uppercase"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-[11.5px] font-semibold tracking-[0.05em] uppercase text-[#6E6B78] dark:text-[#AEA9B7] mb-2">
-                          Rekomendasi freight-in pending
-                        </label>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-56 overflow-y-auto pr-1">
-                          {getPendingFreightInRecords().map((f) => {
-                            const isSelected = tempKodeEkspedisi.trim().toUpperCase() === (f.freightCode || '').toUpperCase();
-                            return (
-                              <button
-                                key={f.id}
-                                type="button"
-                                onClick={() => setTempKodeEkspedisi((f.freightCode || '').toUpperCase())}
-                                className={`text-left border rounded-[14px] p-3.5 relative transition cursor-pointer ${
-                                  isSelected
-                                    ? 'border-[#34568B] bg-[#34568B]/6 shadow-[0_0_0_3px_rgba(52,86,139,0.1)]'
-                                    : 'border-[#E8E2D3] dark:border-[#37343F] bg-white dark:bg-[#1B1922] hover:border-[#D9D0BC]'
-                                }`}
-                              >
-                                <div className="flex items-center justify-between mb-2">
-                                  <span className="font-['Inter'] font-bold text-[14px] text-[#C1622A] uppercase">
-                                    {f.freightCode}
-                                  </span>
-                                  <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center ${isSelected ? 'border-[#34568B]' : 'border-[#D9D0BC]'}`}>
-                                    {isSelected && <div className="w-2 h-2 rounded-full bg-[#34568B]" />}
-                                  </div>
-                                </div>
-                                <div className="flex gap-4 text-[12px] text-[#6E6B78] dark:text-[#AEA9B7]">
-                                  <div>
-                                    Total Kg: <b className="block font-['Inter'] font-bold text-[14px] text-[#211F29] dark:text-[#F4F2ED]">{f.totalKg} Kg</b>
-                                  </div>
-                                  <div>
-                                    Rate: <b className="block font-['Inter'] font-bold text-[14px] text-[#211F29] dark:text-[#F4F2ED]">{formatIDR(f.ratePerKg)}</b>
-                                  </div>
-                                </div>
-                              </button>
-                            );
-                          })}
-                        </div>
-
-                        {/* Alloc preview */}
-                        {(() => {
-                          const matched = freightInList.find(f => f.freightCode?.toUpperCase() === tempKodeEkspedisi.trim().toUpperCase());
-                          if (matched) {
-                            const total = (matched.totalKg || 0) * (matched.ratePerKg || 0);
-                            return (
-                              <div className="mt-3.5 p-3.5 rounded-[8px] bg-[#F5F1E7] dark:bg-[#242230] border border-dashed border-[#D9D0BC] dark:border-[#48454F] text-[12.5px] text-[#6E6B78] dark:text-[#AEA9B7] leading-relaxed">
-                                Estimasi biaya freight <b className="font-['Inter'] font-bold text-[#211F29] dark:text-[#F4F2ED]">{formatIDR(total)}</b> ({matched.totalKg} kg &times; {formatIDR(matched.ratePerKg)}/kg) akan dialokasikan proporsional ke setiap PO yang dipindai pada antrean ini saat dijurnalkan.
-                              </div>
-                            );
-                          }
-                          return null;
-                        })()}
-                      </div>
-                    </div>
-
-                    {/* Right Column (Side Panel Preview List) */}
-                    <div className="lg:col-span-5 h-full">
-                      <div className="border border-[#E8E2D3] dark:border-[#37343F] rounded-[14px] bg-[#F5F1E7] dark:bg-[#242230] p-5 h-full flex flex-col justify-between min-h-[360px]">
-                        <div>
-                          <div className="flex items-center justify-between mb-4">
-                            <h4 className="text-[13px] font-semibold text-[#211F29] dark:text-[#F4F2ED] m-0 flex items-center gap-2">
-                              Preview List
-                            </h4>
-                            {scannedPos.length > 0 && (
-                              <button 
-                                type="button"
-                                onClick={() => {
-                                  setScannedPos([]);
-                                  setExpandedScannedPoId(null);
-                                }}
-                                className="text-[12px] font-medium text-[#6E6B78] hover:text-[#6E2A3A] cursor-pointer"
-                              >
-                                Clear All
-                              </button>
-                            )}
-                          </div>
-
-                          {scannedPos.length === 0 ? (
-                            <div className="flex flex-col items-center justify-center text-center py-10 text-[#A19DAA]">
-                              <div className="w-[52px] h-[52px] rounded-full border border-dashed border-[#D9D0BC] dark:border-[#48454F] flex items-center justify-center mb-3.5 text-[#A19DAA]">
-                                <Search className="w-5 h-5" />
-                              </div>
-                              <h5 className="text-[13.5px] font-semibold text-[#6E6B78] dark:text-[#AEA9B7] m-0 mb-1.5">
-                                Antrean masih kosong
-                              </h5>
-                              <p className="text-[12.5px] text-[#A19DAA] dark:text-[#7B7787] m-0 leading-relaxed max-w-[220px]">
-                                Gunakan scanner atau isikan kode pembelian manual di langkah berikutnya untuk menampilkan rincian buku pengadaan supplier.
-                              </p>
-                            </div>
-                          ) : (
-                            <div className="space-y-2.5 max-h-80 overflow-y-auto pr-1">
-                              {scannedPos.map((entry, idx) => (
-                                <div key={entry.id} className="p-3 bg-white dark:bg-[#1B1922] border border-[#E8E2D3] dark:border-[#37343F] rounded-[10px] flex items-center justify-between">
-                                  <div className="flex items-center gap-2">
-                                    <span className="w-5 h-5 rounded-full bg-[#EFEADC] dark:bg-[#2C2A38] text-[#6E6B78] font-['Inter'] font-bold text-[11px] flex items-center justify-center">
-                                      {idx + 1}
-                                    </span>
-                                    <span className="font-['Inter'] font-bold text-[13px] text-[#211F29] dark:text-[#F4F2ED]">
-                                      #{entry.purchaseCode?.replace(/^#?P(?!O)/, 'PO').replace(/^#/, '')}
-                                    </span>
-                                  </div>
-                                  <div className="flex items-center gap-2">
-                                    <span className="text-[11px] font-semibold text-[#C1622A]">
-                                      {entry.po?.supplierName || entry.supplierName || 'PO'}
-                                    </span>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setScannedPos(prev => prev.filter(item => item.id !== entry.id));
-                                        if (expandedScannedPoId === entry.id) {
-                                          setExpandedScannedPoId(null);
-                                        }
-                                      }}
-                                      className="p-1 text-[#A19DAA] hover:text-[#6E2A3A] rounded-[5px] transition cursor-pointer"
-                                      title="Hapus"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" />
-                                    </button>
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Step 1 Actions */}
-                  <div className="flex items-center justify-between pt-4 border-t border-[#E8E2D3] dark:border-[#37343F]">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setKodeEkspedisi("");
-                        setScanStep(2);
-                        scanStepRef.current = 2;
-                        setScanSuccessToast("Langkah 1 dilewati (Tanpa Kode Freight-In).");
-                        setTimeout(() => setScanSuccessToast(null), 3000);
-                      }}
-                      className="h-[46px] px-5 rounded-[11px] text-[13.5px] font-semibold text-[#6E6B78] dark:text-[#AEA9B7] border border-[#D9D0BC] dark:border-[#48454F] hover:bg-[#F5F1E7] dark:hover:bg-[#242230] transition cursor-pointer"
-                    >
-                      Tanpa Freight-In (Skip)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const cleanCode = tempKodeEkspedisi.trim().toUpperCase();
-                        if (cleanCode) {
-                          if (getFreightStatus(cleanCode) === 'Completed') {
-                            alert(`Nomor Freight-In "${cleanCode}" sudah dijurnalkan (dikapitalisasi) dan tidak boleh digunakan lagi.`);
-                            return;
-                          }
-                          setKodeEkspedisi(cleanCode);
-                          setScanSuccessToast(`Nomor Freight-In "${cleanCode}" dipilih.`);
-                        } else {
-                          setKodeEkspedisi("");
-                          setScanSuccessToast("Langkah 1 dilewati (Tanpa Kode Freight-In).");
-                        }
-                        setScanStep(2);
-                        scanStepRef.current = 2;
-                        setTimeout(() => setScanSuccessToast(null), 3500);
-                      }}
-                      className="h-[46px] px-6 rounded-[11px] text-[13.5px] font-semibold bg-[#B8763A] hover:bg-[#B8763A]/90 text-white transition cursor-pointer shadow-sm flex items-center gap-2"
-                    >
-                      {tempKodeEkspedisi ? `Gunakan "${tempKodeEkspedisi}" & Lanjut` : 'Lanjut ke Scan Barang'}
-                      <ChevronRight className="w-4 h-4 stroke-[2.5]" />
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                /* STEP 2: Barcode Camera Scan & Scanned Queue Ledger */
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-                  {/* Left Column: Camera Feed & Manual Inputs */}
-                  <div className="lg:col-span-6 space-y-4">
-                    {/* Active Freight Chip Header */}
-                    <div className="flex items-center justify-between gap-2.5 bg-[#F5F1E7] dark:bg-[#242230] border border-[#E8E2D3] dark:border-[#37343F] rounded-[8px] p-3">
-                      <div className="flex items-center gap-2 text-[13px] text-[#6E6B78] dark:text-[#AEA9B7]">
-                        <Truck className="w-4 h-4 text-[#B8763A]" />
-                        <span>Freight-In:</span>
-                        <span className="font-['Inter'] font-bold text-[12.5px] text-white bg-[#C1622A] px-2.5 py-0.5 rounded-[6px]">
-                          {kodeEkspedisi || "Tanpa Freight-In"}
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setScanStep(1);
-                          scanStepRef.current = 1;
-                        }}
-                        className="text-[#34568B] dark:text-[#7E9EDB] font-semibold text-[12.5px] hover:underline cursor-pointer"
-                      >
-                        Ubah Freight-In
-                      </button>
-                    </div>
-
-                    {/* Camera Viewport Frame - rasio tetap 4:3 supaya ukurannya TIDAK
-                        berubah saat kamera dibalik depan/belakang, apa pun resolusi
-                        asli tiap lensa atau lamanya jeda bongkar-pasang stream. */}
-                    <div className="relative rounded-[18px] overflow-hidden bg-gradient-to-br from-[#2b2a35] to-[#1a1922] aspect-[4/3] w-full flex items-center justify-center shadow-inner">
-                      {isSwitchingCamera && (
-                        <div className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-2 bg-black/55 backdrop-blur-sm text-white text-[12.5px] font-medium">
-                          <Loader2 className="w-5 h-5 animate-spin" />
-                          Mengganti kamera…
-                        </div>
-                      )}
-
-                      <div className="absolute top-3.5 left-3.5 z-20 flex items-center gap-2 bg-white/10 backdrop-blur-md px-3 py-1.5 rounded-full text-[11.5px] text-white font-medium">
-                        <span className="w-2 h-2 rounded-full bg-[#5FD08A] animate-pulse" />
-                        Live Ready
-                      </div>
-
-                      {/* Camera Flip Toggle Button */}
-                      <div className="absolute top-3.5 right-3.5 z-20">
-                        <button
-                          type="button"
-                          onClick={toggleBulkCameraFacingMode}
-                          className="flex items-center gap-1.5 px-3 py-1.5 bg-black/65 hover:bg-black/85 backdrop-blur-md text-white rounded-full text-[11.5px] font-medium border border-white/20 transition cursor-pointer shadow-md"
-                          title="Balik Kamera Depan / Belakang"
-                        >
-                          <RefreshCw className="w-3.5 h-3.5 text-amber-300" />
-                          <span>Kamera {bulkCameraFacingMode === 'environment' ? 'Belakang' : 'Depan'}</span>
-                        </button>
-                      </div>
-
-                      {/* Guide Corner Brackets */}
-                      <div className="absolute top-5 left-5 w-[34px] h-[34px] border-t-2 border-l-2 border-white/50 rounded-tl-[6px] pointer-events-none z-20" />
-                      <div className="absolute top-5 right-5 w-[34px] h-[34px] border-t-2 border-r-2 border-white/50 rounded-tr-[6px] pointer-events-none z-20" />
-                      <div className="absolute bottom-5 left-5 w-[34px] h-[34px] border-b-2 border-l-2 border-white/50 rounded-bl-[6px] pointer-events-none z-20" />
-                      <div className="absolute bottom-5 right-5 w-[34px] h-[34px] border-b-2 border-r-2 border-white/50 rounded-br-[6px] pointer-events-none z-20" />
-                      
-                      {/* Animated Scanning Line */}
-                      <div className="absolute inset-x-6 h-0.5 bg-gradient-to-r from-transparent via-[#B8763A] to-transparent shadow-[0_0_12px_rgba(184,118,58,0.7)] z-20 animate-bounce top-1/3 pointer-events-none" />
-
-                      <div id="bulk-qr-reader" className={`w-full h-full min-h-[240px] ${bulkCameraFacingMode === 'user' ? 'video-mirror-user' : 'video-mirror-environment'}`} />
-                    </div>
-
-                    {/* Manual Input Fallback */}
-                    <div className="bg-[#F5F1E7] dark:bg-[#242230] border border-[#E8E2D3] dark:border-[#37343F] rounded-[8px] p-3.5 space-y-2">
-                      <label className="block text-[11px] font-semibold uppercase tracking-[0.05em] text-[#6E6B78] dark:text-[#AEA9B7]">
-                        Nomor pembelian / barcode tidak terdeteksi?
-                      </label>
-                      <div className="flex gap-2">
-                        <input
-                          type="text"
-                          placeholder="Ketik kode PO, nomor pembelian, atau nomor resi…"
-                          value={bulkScanSearchQuery}
-                          onChange={(e) => setBulkScanSearchQuery(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                              e.preventDefault();
-                              handleBulkManualSearchSubmit();
-                            } else if (e.key === 'Escape' && bulkScanSearchQuery) {
-                              e.stopPropagation();
-                              setBulkScanSearchQuery('');
-                            }
-                          }}
-                          aria-label="Cari PO berdasarkan kode PO, nomor pembelian, atau nomor resi"
-                          className="flex-1 min-w-0 h-[42px] px-3.5 border border-[#D9D0BC] dark:border-[#48454F] rounded-[8px] bg-white dark:bg-[#1B1922] text-[#211F29] dark:text-[#F4F2ED] font-['Inter'] font-semibold text-[13px] focus:outline-none focus:border-[#B8763A]"
-                        />
-                        <button
-                          type="button"
-                          onClick={handleBulkManualSearchSubmit}
-                          className="h-[42px] px-4 bg-[#B8763A] hover:bg-[#B8763A]/90 text-white rounded-[8px] text-[13px] font-semibold cursor-pointer transition shrink-0"
-                        >
-                          Cari
-                        </button>
-                      </div>
-
-                      {bulkScanSearchQuery.trim() && (
-                        <div className="rounded-[8px] border border-[#E8E2D3] dark:border-[#37343F] bg-white dark:bg-[#1B1922] overflow-hidden">
-                          {bulkScanSuggestions.length === 0 ? (
-                            <div className="px-3.5 py-3 text-[12px] text-[#6E6B78] dark:text-[#AEA9B7]">
-                              Tidak ada PO yang cocok. Tekan Enter untuk mencari sebagai barcode / ISBN buku.
-                            </div>
-                          ) : (
-                            <ul className="max-h-[260px] overflow-y-auto divide-y divide-[#F0EBDF] dark:divide-[#2E2B36]">
-                              {bulkScanSuggestions.map(({ po, field, value, receivable }) => {
-                                const displayCode = (po.purchaseCode || '').replace(/^#?P(?!O)/, 'PO').replace(/^#/, '') || po.id;
-                                const items = po.items && po.items.length > 0 ? po.items : [{ bookName: po.bookName, qty: po.qty, qtyReceived: po.qtyReceived }];
-                                const inQueue = scannedPos.some(s => s.id === po.id);
-                                return (
-                                  <li key={po.id}>
-                                    <button
-                                      type="button"
-                                      disabled={!receivable}
-                                      onClick={() => {
-                                        addPoToScanQueue(po, value);
-                                        setBulkScanSearchQuery('');
-                                      }}
-                                      className="w-full text-left px-3.5 py-2.5 hover:bg-[#F5F1E7] dark:hover:bg-[#242230] transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:bg-transparent"
-                                    >
-                                      <div className="flex items-center justify-between gap-2">
-                                        <span className="font-['Inter'] font-bold text-[13px] text-[#211F29] dark:text-[#F4F2ED]">{displayCode}</span>
-                                        <span className={`text-[10.5px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${
-                                          inQueue ? 'bg-[#E8E2D3] text-[#6E6B78] dark:bg-[#37343F] dark:text-[#AEA9B7]'
-                                          : receivable ? 'bg-[#FBEEDD] text-[#B8763A] dark:bg-[#3A2A1A] dark:text-[#E0A868]'
-                                          : 'bg-[#E3F1E6] text-[#3D7A4F] dark:bg-[#1E3326] dark:text-[#7BC08E]'
-                                        }`}>
-                                          {inQueue ? 'Di antrean' : receivable ? (po.status === 'partial' ? 'Sebagian' : 'Menunggu') : 'Sudah diterima'}
-                                        </span>
-                                      </div>
-                                      <div className="text-[11.5px] text-[#6E6B78] dark:text-[#AEA9B7] mt-0.5 truncate">
-                                        {field}: <span className="font-semibold text-[#211F29] dark:text-[#F4F2ED]">{value}</span> · {po.supplierName || '-'}
-                                      </div>
-                                      <div className="text-[11.5px] text-[#6E6B78] dark:text-[#AEA9B7] truncate">
-                                        {items.map((it: any) => `${it.bookName} (${it.qtyReceived || 0}/${it.qty})`).join(', ')}
-                                      </div>
-                                    </button>
-                                  </li>
-                                );
-                              })}
-                            </ul>
-                          )}
-                        </div>
-                      )}
-                    </div>
-
-                  </div>
-
-                  {/* Right Column: Scanned Queue Ledger */}
-                  <div className="lg:col-span-6 h-full">
-                    <div className="border border-[#E8E2D3] dark:border-[#37343F] rounded-[14px] bg-[#F5F1E7] dark:bg-[#242230] p-4 flex flex-col h-full min-h-[460px]">
-                      <div className="flex items-center justify-between mb-3.5">
-                        <h4 className="text-[13px] font-semibold text-[#211F29] dark:text-[#F4F2ED] m-0 flex items-center gap-2">
-                          Preview List
-                          <span className="bg-[#C1622A] text-white font-['Inter'] font-bold text-[11px] min-w-[20px] h-[20px] rounded-full px-1.5 inline-flex items-center justify-center">
-                            {scannedPos.length}
-                          </span>
-                        </h4>
-                        {scannedPos.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setScannedPos([]);
-                              setExpandedScannedPoId(null);
-                            }}
-                            className="text-[12px] font-medium text-[#6E6B78] hover:text-[#6E2A3A] cursor-pointer"
-                          >
-                            Clear All
-                          </button>
-                        )}
-                      </div>
-
-                      {/* List or Empty State */}
-                      {scannedPos.length === 0 ? (
-                        <div className="flex-1 flex flex-col items-center justify-center text-center p-6 text-[#A19DAA]">
-                          <div className="w-[52px] h-[52px] rounded-full border border-dashed border-[#D9D0BC] dark:border-[#48454F] flex items-center justify-center mb-3.5 text-[#A19DAA]">
-                            <Search className="w-5 h-5" />
-                          </div>
-                          <h5 className="text-[13.5px] font-semibold text-[#6E6B78] dark:text-[#AEA9B7] m-0 mb-1">
-                            Antrean masih kosong
-                          </h5>
-                          <p className="text-[12.5px] text-[#A19DAA] dark:text-[#7B7787] m-0 leading-relaxed max-w-[220px]">
-                            Pindai barcode atau gunakan input manual untuk mulai menerima barang.
-                          </p>
-                        </div>
-                      ) : (
-                        <div className="flex-1 overflow-y-auto space-y-3 pr-1 max-h-[480px]">
-                          {scannedPos.map((entry, qIdx) => {
-                            const isExpanded = expandedScannedPoId === entry.id;
-                            const hasItems = entry.po.items && entry.po.items.length > 0;
-                            const localItemsList = hasItems ? entry.po.items : [{
-                              bookId: entry.po.bookId,
-                              bookName: entry.po.bookName,
-                              qty: entry.po.qty,
-                              qtyReceived: entry.po.qtyReceived || 0,
-                              pricePlatformTotal: entry.po.purchasePriceIDR || entry.po.purchasePriceNTD / 100,
-                              priceNTDTotal: entry.po.purchasePriceNTD,
-                              pricePerItem: entry.po.pricePerUnitNTD
-                            }];
-
-                            const hasAnyQtyExceeded = localItemsList.some((item: any) => {
-                              const progressState = entry.receiveItemsState[item.bookId] || { qtyReceivedThisTime: '0', isCancelled: false };
-                              if (progressState.isCancelled) return false;
-                              const qtyThisTime = Number(progressState.qtyReceivedThisTime || '0') || 0;
-                              return qtyThisTime > item.qty;
-                            });
-
-                            return (
-                              <div
-                                key={entry.id}
-                                className={`border rounded-[14px] overflow-hidden transition-all duration-200 ${
-                                  entry.isSaved
-                                    ? 'border-[#2F7D5A]/40 bg-[#2F7D5A]/5'
-                                    : 'border-[#E8E2D3] dark:border-[#37343F] bg-white dark:bg-[#1B1922]'
-                                }`}
-                              >
-                                {/* Card Head */}
-                                <div
-                                  onClick={() => setExpandedScannedPoId(isExpanded ? null : entry.id)}
-                                  className="p-3.5 flex items-center justify-between gap-2.5 cursor-pointer select-none hover:bg-[#F5F1E7]/50 dark:hover:bg-[#242230]/50 transition"
-                                >
-                                  <div className="flex items-center gap-2.5 min-w-0">
-                                    <span className="w-[22px] h-[22px] rounded-full bg-[#EFEADC] dark:bg-[#2C2A38] text-[#6E6B78] dark:text-[#AEA9B7] font-['Inter'] font-bold text-[11.5px] flex items-center justify-center shrink-0">
-                                      {qIdx + 1}
-                                    </span>
-                                    <div className="min-w-0">
-                                      <span className="font-['Inter'] font-bold text-[13px] text-[#211F29] dark:text-[#F4F2ED] block truncate">
-                                        #{entry.purchaseCode?.replace(/^#?P(?!O)/, 'PO').replace(/^#/, '')}
-                                        {/* Nomor pembelian dari supplier/marketplace - beda dari nomor
-                                            dokumen internal di sebelah kiri. Disembunyikan kalau kosong
-                                            supaya tidak muncul pemisah "|" yang menggantung. */}
-                                        {entry.po?.supplierOrderNumber && (
-                                          <>
-                                            <span className="text-[#A19DAA] font-normal mx-1.5">|</span>
-                                            <span className="text-[#6E6B78] dark:text-[#AEA9B7] font-semibold">
-                                              {entry.po.supplierOrderNumber}
-                                            </span>
-                                          </>
-                                        )}
-                                      </span>
-                                      <span className="text-[11.5px] font-medium text-[#C1622A] block truncate">
-                                        {platforms.find(p => p.id === (entry.po?.supplierId || entry.supplierId))?.name || entry.supplierName || 'Supplier'}
-                                      </span>
-                                    </div>
-                                  </div>
-
-                                  <div className="flex items-center gap-2 shrink-0">
-                                    {entry.isSaved ? (
-                                      <span className="bg-[#2F7D5A]/15 text-[#2F7D5A] dark:text-[#75C49D] text-[10.5px] font-bold uppercase tracking-[0.04em] px-2.5 py-1 rounded-full flex items-center gap-1">
-                                        <Check className="w-3 h-3 stroke-[2.5]" /> Tersimpan
-                                      </span>
-                                    ) : (
-                                      <span className="bg-[#B8763A]/14 text-[#B8763A] dark:text-[#D89963] text-[10.5px] font-bold uppercase tracking-[0.04em] px-2.5 py-1 rounded-full">
-                                        Draft Scan
-                                      </span>
-                                    )}
-
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        setScannedPos(prev => prev.filter(item => item.id !== entry.id));
-                                        if (expandedScannedPoId === entry.id) {
-                                          setExpandedScannedPoId(null);
-                                        }
-                                      }}
-                                      className="p-1.5 text-[#A19DAA] hover:text-[#6E2A3A] rounded-[7px] hover:bg-[#F5F1E7] dark:hover:bg-[#242230] transition cursor-pointer"
-                                      title="Hapus"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" />
-                                    </button>
-
-                                    <button
-                                      type="button"
-                                      className="p-1.5 text-[#6E6B78] dark:text-[#AEA9B7] rounded-[7px] hover:bg-[#F5F1E7] dark:hover:bg-[#242230] transition cursor-pointer"
-                                      title={isExpanded ? "Perkecil" : "Perbesar"}
-                                    >
-                                      <ChevronDown className={`w-4 h-4 transition-transform duration-200 ${isExpanded ? 'rotate-180' : ''}`} />
-                                    </button>
-                                  </div>
-                                </div>
-
-                                {/* Card Body (Expanded) */}
-                                {isExpanded && (
-                                  <div className="px-3.5 pb-3.5 pt-2 border-t border-[#E8E2D3] dark:border-[#37343F] space-y-3">
-                                    {localItemsList.map((item: any) => {
-                                      const progressState = entry.receiveItemsState[item.bookId] || { qtyReceivedThisTime: '0', isCancelled: false };
-                                      const isCancelled = progressState.isCancelled;
-                                      const bookDetails = books.find(b => b.id === item.bookId || b.title === item.bookName || b.bookName === item.bookName);
-                                      const bookCover = bookDetails?.cover;
-                                      const qtyVal = Number(progressState.qtyReceivedThisTime || '0') || 0;
-
-                                      return (
-                                        <div
-                                          key={item.bookId}
-                                          className={`p-3 rounded-[10px] border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 relative overflow-hidden ${
-                                            isCancelled
-                                              ? 'bg-[#EFEADC]/50 dark:bg-[#2C2A38]/50 border-neutral-300 dark:border-neutral-700 opacity-75'
-                                              : 'bg-[#F5F1E7]/40 dark:bg-[#242230]/40 border-[#E8E2D3] dark:border-[#37343F]'
-                                          }`}
-                                        >
-                                          {isCancelled && (
-                                            <div className="absolute inset-0 bg-[#F5F1E7]/80 dark:bg-[#1B1922]/80 flex items-center justify-center z-20">
-                                              <span className="text-[#6E2A3A] font-bold text-[11px] bg-white dark:bg-[#242230] px-3 py-1 rounded-full border border-[#6E2A3A]/30 shadow-sm uppercase tracking-wider">
-                                                Buku Dibatalkan
-                                              </span>
-                                            </div>
-                                          )}
-
-                                          <div className="flex items-center gap-3 min-w-0 flex-1">
-                                            {bookCover ? (
-                                              <img
-                                                src={bookCover}
-                                                alt={item.bookName}
-                                                referrerPolicy="no-referrer"
-                                                className="w-[42px] h-[56px] object-cover rounded-[6px] shrink-0 border border-[#E8E2D3] dark:border-[#37343F]"
-                                              />
-                                            ) : (
-                                              <div
-                                                className="w-[42px] h-[56px] rounded-[6px] shrink-0 flex items-center justify-center text-white font-semibold text-[16px] shadow-inner"
-                                                style={{ backgroundColor: '#B8763A' }}
-                                              >
-                                                {item.bookName?.charAt(0) || 'B'}
-                                              </div>
-                                            )}
-
-                                            <div className="min-w-0 flex-1">
-                                              <p className="font-['Lexend'] font-medium text-[13px] text-[#211F29] dark:text-[#F4F2ED] m-0 mb-1 leading-snug line-clamp-2" title={item.bookName}>
-                                                {item.bookName}
-                                              </p>
-                                              {/* Qty + status digabung jadi satu baris kontinu untuk
-                                                  menghemat ruang; chip barcode buku sengaja dihapus. */}
-                                              <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#6E6B78] dark:text-[#AEA9B7]">
-                                                <span>Pesan <b className="font-['Inter'] font-bold text-[#211F29] dark:text-[#F4F2ED]">{item.qty} Buku</b></span>
-
-                                                {qtyVal <= 0 ? (
-                                                  <span className="bg-[#EFEADC] dark:bg-[#2C2A38] text-[#A19DAA] font-bold text-[10.5px] px-2 py-0.5 rounded-[6px]">
-                                                    Belum Diterima
-                                                  </span>
-                                                ) : qtyVal >= item.qty ? (
-                                                  <span className="bg-[#2F7D5A]/13 text-[#2F7D5A] dark:text-[#75C49D] font-bold text-[10.5px] px-2 py-0.5 rounded-[6px]">
-                                                    Lengkap
-                                                  </span>
-                                                ) : (
-                                                  <span className="inline-flex items-center gap-1 bg-[#B8763A]/14 text-[#B8763A] dark:text-[#D89963] font-bold text-[10.5px] px-2 py-0.5 rounded-[6px]">
-                                                    ◐ Kurang {item.qty - qtyVal} buku
-                                                  </span>
-                                                )}
-                                              </div>
-                                            </div>
-                                          </div>
-
-                                          {/* Qty Stepper Controls */}
-                                          <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto z-10">
-                                            <div className="flex items-center border border-[#D9D0BC] dark:border-[#48454F] rounded-[9px] overflow-hidden bg-white dark:bg-[#1B1922]">
-                                              <button
-                                                type="button"
-                                                disabled={isCancelled || entry.isSaved}
-                                                onClick={() => {
-                                                  const cur = Number(progressState.qtyReceivedThisTime || '0') || 0;
-                                                  const nxt = Math.max(0, cur - 1);
-                                                  setScannedPos(prev => prev.map(old => {
-                                                    if (old.id === entry.id) {
-                                                      const dState = {
-                                                        ...old.receiveItemsState,
-                                                        [item.bookId]: { ...progressState, qtyReceivedThisTime: String(nxt) }
-                                                      };
-                                                      return { ...old, receiveItemsState: dState };
-                                                    }
-                                                    return old;
-                                                  }));
-                                                }}
-                                                className="w-7 h-8 bg-[#F5F1E7] dark:bg-[#242230] text-[#6E6B78] dark:text-[#AEA9B7] font-bold hover:bg-[#EFEADC] transition cursor-pointer disabled:opacity-40"
-                                              >
-                                                –
-                                              </button>
-                                              <input
-                                                type="text"
-                                                disabled={isCancelled || entry.isSaved}
-                                                value={progressState.qtyReceivedThisTime}
-                                                onChange={(e) => {
-                                                  const typedVal = e.target.value.replace(/\D/g, '');
-                                                  setScannedPos(prev => prev.map(old => {
-                                                    if (old.id === entry.id) {
-                                                      const dState = {
-                                                        ...old.receiveItemsState,
-                                                        [item.bookId]: { ...progressState, qtyReceivedThisTime: typedVal }
-                                                      };
-                                                      return { ...old, receiveItemsState: dState };
-                                                    }
-                                                    return old;
-                                                  }));
-                                                }}
-                                                className="w-10 h-8 text-center font-['Inter'] font-bold text-[13px] text-[#211F29] dark:text-[#F4F2ED] bg-white dark:bg-[#1B1922] focus:outline-none disabled:opacity-40"
-                                              />
-                                              <button
-                                                type="button"
-                                                disabled={isCancelled || entry.isSaved}
-                                                onClick={() => {
-                                                  const cur = Number(progressState.qtyReceivedThisTime || '0') || 0;
-                                                  const nxt = Math.min(item.qty, cur + 1);
-                                                  setScannedPos(prev => prev.map(old => {
-                                                    if (old.id === entry.id) {
-                                                      const dState = {
-                                                        ...old.receiveItemsState,
-                                                        [item.bookId]: { ...progressState, qtyReceivedThisTime: String(nxt) }
-                                                      };
-                                                      return { ...old, receiveItemsState: dState };
-                                                    }
-                                                    return old;
-                                                  }));
-                                                }}
-                                                className="w-7 h-8 bg-[#F5F1E7] dark:bg-[#242230] text-[#6E6B78] dark:text-[#AEA9B7] font-bold hover:bg-[#EFEADC] transition cursor-pointer disabled:opacity-40"
-                                              >
-                                                +
-                                              </button>
-                                            </div>
-
-                                          </div>
-                                        </div>
-                                      );
-                                    })}
-
-                                    {/* Card Footer Save Action */}
-                                    <div className="pt-2.5 flex items-center justify-between border-t border-[#E8E2D3] dark:border-[#37343F]">
-                                      <span className="text-[11.5px] text-[#6E6B78] dark:text-[#AEA9B7]">
-                                        Status: <b className="text-[#211F29] dark:text-[#F4F2ED] uppercase">{entry.isSaved ? 'TERSIMPAN' : 'PENDING'}</b>
-                                      </span>
-                                      <button
-                                        type="button"
-                                        disabled={entry.isSaved || hasAnyQtyExceeded}
-                                        onClick={() => handleSaveBulkScannedPO(entry.id)}
-                                        className={`h-[32px] px-3.5 rounded-[8px] text-[12px] font-semibold transition cursor-pointer ${
-                                          entry.isSaved
-                                            ? 'bg-[#EFEADC] dark:bg-[#2C2A38] text-[#A19DAA] border border-[#D9D0BC] cursor-not-allowed'
-                                            : 'bg-[#B8763A] hover:bg-[#B8763A]/90 text-white shadow-sm'
-                                        }`}
-                                      >
-                                        {entry.isSaved ? 'Tersimpan' : 'Terima'}
-                                      </button>
-                                    </div>
-                                  </div>
-                                )}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Modal Footer */}
-            <div className="px-6 py-4 border-t border-[#E8E2D3] dark:border-[#37343F] bg-[#F5F1E7] dark:bg-[#242230] flex flex-wrap items-center justify-between gap-4 shrink-0">
-              {/* Operator Info */}
-              <div className="flex items-center gap-2.5">
-                <div className="w-[36px] h-[36px] rounded-[10px] bg-[#34568B] text-white flex items-center justify-center font-['Inter'] font-bold text-[13px] shrink-0">
-                  FE
-                </div>
-                <div>
-                  <div className="text-[12.5px] font-semibold text-[#211F29] dark:text-[#F4F2ED] leading-snug">
-                    {profile?.name || 'Felix Salim'} · Operator Gudang
-                  </div>
-                  <div className="text-[11.5px] text-[#6E6B78] dark:text-[#AEA9B7]">
-                    {user?.email || 'felixsalimzz@gmail.com'}
-                  </div>
-                </div>
-              </div>
-
-              {/* Mini Stats */}
-              <div className="hidden sm:flex items-center gap-5">
-                <div className="text-center">
-                  <div className="font-['Inter'] font-bold text-[16px] text-[#211F29] dark:text-[#F4F2ED]">
-                    {scannedPos.length}
-                  </div>
-                  <div className="text-[10px] text-[#6E6B78] dark:text-[#AEA9B7] uppercase tracking-[0.05em]">
-                    PO
-                  </div>
-                </div>
-                <div className="w-px h-6 bg-[#D9D0BC] dark:bg-[#48454F]" />
-                <div className="text-center">
-                  <div className="font-['Inter'] font-bold text-[16px] text-[#211F29] dark:text-[#F4F2ED]">
-                    {scannedPos.reduce((sum, entry) => {
-                      const hasItems = entry.po?.items && entry.po.items.length > 0;
-                      const items = hasItems ? entry.po.items : [{ bookId: entry.po?.bookId }];
-                      return sum + items.reduce((s: number, item: any) => {
-                        const st = entry.receiveItemsState?.[item.bookId];
-                        return s + (Number(st?.qtyReceivedThisTime || '0') || 0);
-                      }, 0);
-                    }, 0)}
-                  </div>
-                  <div className="text-[10px] text-[#6E6B78] dark:text-[#AEA9B7] uppercase tracking-[0.05em]">
-                    Pcs
-                  </div>
-                </div>
-                <div className="w-px h-6 bg-[#D9D0BC] dark:bg-[#48454F]" />
-                <div className="text-center">
-                  <div className="font-['Inter'] font-bold text-[16px] text-[#211F29] dark:text-[#F4F2ED]">
-                    {scannedPos.filter(e => e.isSaved).length}
-                  </div>
-                  <div className="text-[10px] text-[#6E6B78] dark:text-[#AEA9B7] uppercase tracking-[0.05em]">
-                    Tersimpan
-                  </div>
-                </div>
-              </div>
-
-              {/* Accept All + Finish Buttons */}
-              <div className="flex items-center gap-2.5">
-                <button
-                  type="button"
-                  disabled={acceptAllDone || isAcceptingAll || scannedPos.filter(e => !e.isSaved).length === 0}
-                  onClick={handleAcceptAllScanned}
-                  className={`h-[44px] px-5 rounded-[11px] font-semibold text-[13.5px] flex items-center gap-2 transition shadow-sm ${
-                    acceptAllDone || isAcceptingAll || scannedPos.filter(e => !e.isSaved).length === 0
-                      ? 'bg-[#EFEADC] dark:bg-[#2C2A38] text-[#A19DAA] border border-[#D9D0BC] dark:border-[#48454F] cursor-not-allowed'
-                      : 'bg-[#2F7D5A] hover:bg-[#2F7D5A]/90 text-white cursor-pointer'
-                  }`}
-                >
-                  {isAcceptingAll ? (
-                    <>
-                      <Loader2 className="w-4 h-4 stroke-[2.5] animate-spin" />
-                      Memproses…
-                    </>
-                  ) : acceptAllDone ? (
-                    <>
-                      <Check className="w-4 h-4 stroke-[2.5]" />
-                      Sudah Diterima Semua
-                    </>
-                  ) : (
-                    <>
-                      <PackageCheck className="w-4 h-4 stroke-[2.5]" />
-                      Terima Semua
-                    </>
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await handleStopBulkReceiveScan();
-                    setIsBulkReceiveScanOpen(false);
-                  }}
-                  className="h-[44px] px-5 bg-[#6E2A3A] hover:bg-[#6E2A3A]/90 text-white rounded-[11px] font-semibold text-[13.5px] flex items-center gap-2 cursor-pointer shadow-sm transition"
-                >
-                  <Check className="w-4 h-4 stroke-[2.5]" />
-                  Tutup
-                </button>
-              </div>
-            </div>
-
-          </div>
-        </div>
+          onScanCode={handleProcessScannedCode}
+          cameraOn={bulkDesktopCameraOn}
+          setCameraOn={setBulkDesktopCameraOn}
+          cameraFacing={bulkCameraFacingMode}
+          isSwitchingCamera={isSwitchingCamera}
+          onToggleCamera={toggleBulkCameraFacingMode}
+          query={bulkScanSearchQuery}
+          setQuery={setBulkScanSearchQuery}
+          suggestions={bulkScanSuggestions}
+          onPickSuggestion={(po, value) => addPoToScanQueue(po, value)}
+          onSubmitSearch={handleBulkManualSearchSubmit}
+          scannedPos={scannedPos}
+          highlightId={expandedScannedPoId}
+          platformName={(supplierId, fallback) => platforms.find(p => p.id === supplierId)?.name || fallback || 'Supplier'}
+          onRemove={(id) => {
+            setScannedPos(prev => prev.filter(item => item.id !== id));
+            if (expandedScannedPoId === id) setExpandedScannedPoId(null);
+          }}
+          onSetQty={(entryId, bookId, value) => {
+            setScannedPos(prev => prev.map(old => old.id === entryId
+              ? { ...old, receiveItemsState: { ...old.receiveItemsState, [bookId]: { ...(old.receiveItemsState?.[bookId] || { isCancelled: false }), qtyReceivedThisTime: value } } }
+              : old));
+          }}
+          onSaveOne={(id) => handleSaveBulkScannedPO(id)}
+          hasExceeded={computeHasAnyQtyExceeded}
+          batches={receiveBatches}
+          onQueueBatch={handleQueueReceiveBatch}
+          onStopBatch={(id) => receiveBatchQueue.requestStop(id)}
+          onResumeBatch={(id) => receiveBatchQueue.resume(id)}
+          onTakeBackBatch={handleTakeBackBatch}
+          onDismissBatch={(id) => receiveBatchQueue.dismiss(id)}
+          successToast={scanSuccessToast}
+          warnToast={scanWarnToast}
+          errorToast={scanErrorToast}
+          onDismissToast={() => { setScanErrorToast(null); setScanSuccessToast(null); setScanWarnToast(null); }}
+          onClose={async () => {
+            await handleStopBulkReceiveScan();
+            setIsBulkReceiveScanOpen(false);
+          }}
+        />
       )}
 
       {/* Mobile FAB for adding new Purchase Order */}
