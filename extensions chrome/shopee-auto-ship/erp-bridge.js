@@ -1,5 +1,5 @@
 // Jembatan antara halaman ERP (window.postMessage) dan service worker extension.
-document.documentElement.dataset.kbiAutoShipExt = '5'; // versi protokol: 3 = PRINT_LABELS per bagian, 4 = AUTO_SHIP paralel (maks 3 tab per platform), 5 = PRINT_LABELS bagian famistore
+document.documentElement.dataset.kbiAutoShipExt = '6'; // versi protokol: 3 = PRINT_LABELS per bagian, 4 = AUTO_SHIP paralel (maks 3 tab per platform), 5 = PRINT_LABELS bagian famistore, 6 = bagian shopee-hilife
 
 document.documentElement.dataset.kbiShopeePayment = '1'; // cek pelunasan Shopee (款項已完成轉帳 + 原始訂單進帳) tersedia
 document.documentElement.dataset.kbiIopenPayment = '1'; // cek pelunasan iOPEN Mall (對帳單 匯款成功 + 撥款金額) tersedia
@@ -19,6 +19,11 @@ window.addEventListener('message', (event) => {
     // Urutan modal ERP (dipakai saat 下載所選文件 di Shopee), judul buku per order (ditulis di bawah label),
     // dan nomor resi -> nomor order (label 7-11 / iOPEN dicocokkan lewat teksnya)
     chrome.storage.local.set({ kbiShipOrder: msg.orders || [], kbiShipBooks: msg.books || {}, kbiShipResi: msg.resi || {} });
+    return;
+  }
+  if (msg.type === 'SHIP_BOOKS') {
+    // Judul buku semua order yang belum selesai (dari Sales Orders), untuk label yang dicetak di luar modal ERP
+    chrome.storage.local.set({ kbiAllBooks: msg.books || {}, kbiAllResi: msg.resi || {} });
     return;
   }
   if (!FORWARDED.includes(msg.type)) return;

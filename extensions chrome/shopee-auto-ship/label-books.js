@@ -1,7 +1,8 @@
 // Bersama untuk halaman label (全家, 蝦皮店到店, 7-ELEVEN, iOPEN Mall): data modal ERP dan daftar judul buku bernomor
 // di bawah label. ERP mengirimnya lewat erp-bridge.js (SHIP_ORDER) ke chrome.storage:
 // kbiShipOrder = urutan nomor order modal, kbiShipBooks = { nomorOrder: ['Judul', 'Judul ×2', ...] },
-// kbiShipResi = { NOMORRESI: nomorOrder }.
+// kbiShipResi = { NOMORRESI: nomorOrder }. kbiAllBooks / kbiAllResi = sama, untuk semua order yang belum selesai
+// (SHIP_BOOKS dari Sales Orders); dipakai untuk label di luar modal.
 // Versi extension yang menata halaman ini (untuk cek apakah extension sudah di-reload): <html data-kbi-ext-version>
 document.documentElement.dataset.kbiExtVersion = chrome.runtime.getManifest().version;
 
@@ -14,8 +15,12 @@ globalThis.kbiLabels = (() => {
 
   async function shipData() {
     try {
-      const r = await chrome.storage.local.get(['kbiShipOrder', 'kbiShipBooks', 'kbiShipResi']);
-      return { order: r.kbiShipOrder || [], books: r.kbiShipBooks || {}, resi: r.kbiShipResi || {} };
+      const r = await chrome.storage.local.get(['kbiShipOrder', 'kbiShipBooks', 'kbiShipResi', 'kbiAllBooks', 'kbiAllResi']);
+      return {
+        order: r.kbiShipOrder || [],
+        books: { ...r.kbiAllBooks, ...r.kbiShipBooks },
+        resi: { ...r.kbiAllResi, ...r.kbiShipResi },
+      };
     } catch {
       return { order: [], books: {}, resi: {} };
     }
