@@ -10,7 +10,7 @@ import { useSidebar } from '../lib/sidebar-context';
 import { ImagePreviewModal } from './ui/ImagePreviewModal';
 import { useModalEsc } from '../lib/use-modal-esc';
 import { getEffectiveOrderLogistics, sanitizeResiNumber } from '../lib/sales-logistics-utils';
-import { AUTO_SHIP_LABELS, PRINT_SECTION_LABELS, autoShipConcurrency, formatPrintResult, getAutoShipPlatform, getPrintSection, isFamiStoreOrder, publishShipOrder, requestPrintLabels, requestTrackingNumber, type AutoShipPlatform, type PrintSection } from '../lib/auto-ship';
+import { AUTO_SHIP_LABELS, PRINT_SECTION_LABELS, autoShipConcurrency, formatPrintResult, getAutoShipPlatform, getLabelBooks, getPrintSection, isFamiStoreOrder, publishShipOrder, requestPrintLabels, requestTrackingNumber, type AutoShipPlatform, type PrintSection } from '../lib/auto-ship';
 
 interface BulkProcessModalProps {
   isOpen: boolean;
@@ -524,9 +524,7 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
   const shipOrderKey = JSON.stringify(rows.map(r => ({
     orderNo: r.orderNo,
     resi: r.resi || '',
-    books: (r.order.items || [])
-      .filter(it => !it.markedTertinggal && !it.markedRefund)
-      .map(it => `${(it.bookName || '-').trim()}${it.qty > 1 ? ` ×${it.qty}` : ''}`),
+    books: getLabelBooks(r.order.items),
   })));
   useEffect(() => {
     if (isOpen && shipOrderKey !== '[]') publishShipOrder(JSON.parse(shipOrderKey));
@@ -778,7 +776,7 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
   };
 
   // "Print Resi": cetak label lewat extension untuk order yang sudah punya resi, semua sekaligus,
-  // per bagian (Shopee 蝦皮店到店 / Shopee 7-ELEVEN / Shopee 全家 / iOPEN Mall / FamiStore), atau per baris
+  // per bagian (Shopee 蝦皮店到店 / Shopee 7-ELEVEN / Shopee 全家 / Shopee 萊爾富 / iOPEN Mall / FamiStore), atau per baris
   const printTargets = rows
     .filter(r => r.status !== 'success')
     .map(r => ({ row: r, section: getPrintSection(r.orderNo, r.resi, getResolvedPlatform(r.order)) }))

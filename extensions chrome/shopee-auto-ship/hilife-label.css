@@ -1,0 +1,17 @@
+/* Satu label per kertas 4x6 in. viewBox SVG = titik printer 203 dpi, jadi pada skala 100% garis barcode jatuh tepat di titik. */
+@page { size: 4in 6in; margin: 0; }
+html, body { margin: 0; padding: 0; }
+#status { font: 14px sans-serif; padding: 16px; margin: 0; color: #fff; }
+.page { overflow: hidden; }
+.page + .page { break-before: page; }
+.page svg { display: block; margin: 0 auto; }
+@media screen {
+  body { background: #525659; }
+  .page { width: 4in; height: 6in; background: #fff; margin: 12px auto; }
+  .page svg { width: 4in; }
+}
+@media print {
+  #status { display: none; }
+  .page { width: 100vw; height: calc(100vh - 0.5mm); }
+  .page svg { width: min(100vw, calc((100vh - 0.5mm) * 812 / 1213)); }
+}

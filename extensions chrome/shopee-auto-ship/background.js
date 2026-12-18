@@ -246,6 +246,15 @@ async function showTab(tabId) {
   await chrome.windows.update(tab.windowId, { focused: true });
 }
 
+// Label Shopee 萊爾富 berupa PDF, yang tidak bisa dibaca content script: alihkan tabnya ke halaman label extension
+// (hilife-label-layout.js). Berlaku juga saat dibuka manual dari 下載所選文件.
+const HILIFE_LABEL_URL = 'https://api.sls.shopee.tw/api/logistic/hilife/shipping_label?';
+chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
+  const url = info.url || (info.status === 'loading' ? tab.url : '');
+  if (!url?.startsWith(HILIFE_LABEL_URL)) return;
+  chrome.tabs.update(tabId, { url: `${chrome.runtime.getURL('hilife-label.html')}#${encodeURIComponent(url)}` }).catch(() => {});
+});
+
 // ----- ship: maks MAX_PARALLEL_SHIP per platform, tab kerja dipakai ulang -----
 // Halaman selesai dimuat tapi skrip extension tidak mengirim READY -> bukan halaman order (mis. halaman login)
 chrome.tabs.onUpdated.addListener((tabId, info) => {
@@ -390,6 +399,7 @@ async function startPrint() {
     { site: 'shopee', method: '30015', label: 'Shopee 蝦皮店到店', orders: sec['shopee-store'] || [], url: shopeeMassUrl('30015') },
     { site: 'shopee', method: '7', label: 'Shopee 7-ELEVEN', orders: sec['shopee-711'] || [], url: shopeeMassUrl('7') },
     { site: 'shopee', method: '8', label: 'Shopee 全家', orders: sec['shopee-fami'] || [], url: shopeeMassUrl('8') },
+    { site: 'shopee', method: '25', label: 'Shopee 萊爾富', orders: sec['shopee-hilife'] || [], url: shopeeMassUrl('25') },
     { site: 'iopen', label: 'iOPEN Mall', orders: sec.iopen || [], url: IOPEN_BATCH_URL },
     { site: 'famistore', label: 'FamiStore', orders: sec.famistore || [], url: FAMISTORE_ORDERS_URL },
   ].filter((s) => s.orders.length > 0);

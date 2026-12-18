@@ -60,8 +60,9 @@ tekan **Print / Enter** di setiap dialog (extension tidak bisa menekan tombol it
    寄件單 + 熱感列印 → 下載所選文件 → 列印出貨文件.
 2. Shopee 7-ELEVEN: sama, tanpa 熱感列印 → halaman 7-11 交貨便服務單 → cetak.
 3. Shopee 全家 (resi 11 angka): sama, tanpa 熱感列印 (物流方式 kode 8) → halaman 全家店到店寄件單 → cetak.
-4. iOPEN Mall: 訂單批次作業 → 出貨中 → centang order modal → 列印超商標籤 → 列印寄件標籤(單排) → cetak.
-5. FamiStore (全家 好賣+; hanya order dengan Platform Order "FamiStore", bukan FamilyMart):
+4. Shopee 萊爾富 (resi mis. 6SWK24101238): sama, tanpa 熱感列印 (物流方式 kode 25) → PDF label → halaman label extension → cetak.
+5. iOPEN Mall: 訂單批次作業 → 出貨中 → centang order modal → 列印超商標籤 → 列印寄件標籤(單排) → cetak.
+6. FamiStore (全家 好賣+; hanya order dengan Platform Order "FamiStore", bukan FamilyMart):
    famistore.famiport.com.tw 賣家訂單 → klik 全部 → pencarian 訂單編號 per order → ID internal order dibaca dari checkbox kartunya
    → halaman label 列印寄件標籤 semua order itu sekaligus → ditata ulang seperti Shopee 全家 → cetak ([famistore.js](famistore.js)).
    Tombol **Action** FamiStore di modal baru tampilan saja (belum berfungsi).
@@ -76,8 +77,9 @@ Di bawah setiap label (蝦皮店到店, 7-ELEVEN, 全家, iOPEN) dicetak **judul
 satu baris per buku: judul terlalu panjang dipotong "…", jumlahnya `1x` / `2x` / … tebal di kanan dan selalu terlihat,
 lebih dari 8 buku: 7 judul + "… +N buku lain". Label mengecil secukupnya supaya tetap 1 halaman.
 Judul diambil dari item Sales Order di modal *Proses Massal Pesanan Dikemas* (tanpa barang tertinggal / refund) saat modal
-dibuka; label dicocokkan lewat nomor order atau nomor resi yang tertulis di label. Label order yang tidak ada di modal tidak
-diberi judul. Kode bersama: [label-books.js](label-books.js).
+dibuka; label dicocokkan lewat nomor order atau nomor resi yang tertulis di label. Order di luar modal (dicetak dari
+tombol resi Sales Orders atau langsung di Shopee) memakai judul yang dikirim ERP setiap kali halaman Sales Orders terbuka,
+untuk semua order yang belum selesai. Order yang tidak ada di ERP tidak diberi judul. Kode bersama: [label-books.js](label-books.js).
 
 ### Label 蝦皮店到店: penuh 4x6 in
 PDF 熱感列印 dari Shopee hanya mengisi pojok kiri atas kertas A6. [awb-layout.js](awb-layout.js) membaca PDF itu dengan
@@ -106,6 +108,15 @@ Halaman 全家店到店寄件單 berisi satu gambar per lembar A4 (sampai 4 labe
 - judul buku dari ERP di bawah label (lihat di atas).
 
 Dibuka manual dari 下載所選文件 di Shopee: dialog cetak terbuka sendiri setelah penataan selesai, tekan **Print**.
+
+### Label 萊爾富 (Hi-Life): susunan seperti kertas mesin toko
+Shopee memberi PDF A4 yang susunannya beda dengan 寄取貨單 dari mesin Hi-Life. Tab PDF dialihkan background.js ke
+[hilife-label.html](hilife-label.html) ([hilife-label-layout.js](hilife-label-layout.js)), yang membaca PDF dengan pdf.js lalu menyusunnya
+seperti kertas mesin, 1 label per halaman 4x6 in + judul buku, urut mengikuti modal ERP:
+- tetap 6 barcode + 1 QR dengan isi yang sama; barcode 16 / 18 karakter memakai Code 128 mode C seperti kertas mesin (lebih pendek; huruf di akhir, mis. `...850D`, mode B).
+  Lebar garis kelipatan titik printer 203 dpi, tidak ikut mengecil saat ada judul buku;
+- isi barcode dibaca dari garisnya dan harus sama dengan angka di bawahnya. Kalau tidak cocok, label asli Shopee yang dicetak;
+- yang ada di PDF tapi tidak ada di kertas mesin tidak dicetak: 龍 (huruf wilayah), A, 1配, D11 022 901, 繳費期限.
 
 ### Label 全家 好賣+ (famistore): sama dengan Shopee 全家
 好賣+ 賣家訂單 → 更多 → **列印寄件標籤** (atau centang beberapa order → 列印寄件標籤) membuka
