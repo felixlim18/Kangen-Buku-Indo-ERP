@@ -97,8 +97,9 @@ Halaman 全家店到店寄件單 berisi satu gambar per lembar A4 (sampai 4 labe
 [familymart-label-layout.js](familymart-label-layout.js) langsung menata ulang begitu gambar dimuat (tampilan layar = hasil cetak):
 - bingkai tiap label (termasuk baris bawah lembar A4) dicari dan dipotong ke halaman sendiri, kertas 4x6 in. Saat cetak ukurannya mengikuti area kertas,
   jadi setelan Scale / Margins apa pun tetap 1 label per halaman, dan elemen lain halaman disembunyikan (tanpa halaman kosong);
-- QR digambar ulang sebagai vektor, sebesar mungkin sampai 1,6x (±1,5x di label sekarang): boleh bergeser ke kanan
-  sampai dekat bingkai dan menutup garis titik-titik di bawahnya, tapi tidak menabrak teks, garis lain atau barcode. QR baru dipakai hanya kalau
+- QR digambar ulang sebagai vektor: lebar modul tepat 4 titik printer 203 dpi, jadi ukurannya sama di semua label (±24,5 mm;
+  asli ±21 mm), ruang putih 4 modul (minimal 2,5 kalau sempit), tidak menabrak teks, garis atau barcode. Bagian hitamnya
+  ditipiskan 1 titik per sisi karena D520 melebarkannya saat cetak, jadi di layar QR memang tampak lebih tipis. QR baru dipakai hanya kalau
   isinya terbaca sama persis dengan QR asli; kalau tidak, QR asli dibiarkan. Berlaku untuk semua label di lembar A4,
   termasuk label yang posisinya bergeser setengah piksel (modul dibaca dari piksel tengahnya);
 - halaman diurutkan mengikuti modal ERP: nomor order Shopee dibaca dari isi QR. Label yang tidak ada di modal ke belakang.

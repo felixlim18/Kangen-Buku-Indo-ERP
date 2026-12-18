@@ -10,6 +10,14 @@
   const PAGE_H = '6in';
   const PAGE_PAD = '2mm';
   const QR_MAX_SCALE = 1.6; // batas pembesaran QR (1 = seukuran QR asli); dikurangi otomatis kalau menabrak teks
+  // Lebar satu modul QR dalam titik printer, sama di semua label supaya ukurannya seragam (QR 49 modul: ±24,5 mm).
+  // 4 titik sudah terbukti terbaca scanner di label cetak; hanya lebih kecil kalau benar-benar tidak muat.
+  const QR_DOTS = 4;
+  const QR_QUIETS = [4, 3, 2.5]; // ruang putih di sekeliling QR (modul): 4 = standar QR, kurang dari itu hanya kalau tidak muat
+  const PRINTER_DPI = 203; // printer label (D520): satu modul QR harus kelipatan bulat titik printer supaya lebarnya rata
+  // Di kertas bagian hitam melebar ±1 titik per sisi (driver D520 mengisi semua titik yang tersentuh, lalu panas printer
+  // melebar lagi; diukur: 51% hitam jadi 75%) sampai celah putih hampir tertutup. Jadi hitamnya digambar lebih tipis.
+  const INK_SPREAD_DOTS = 1;
   // Garis potong di tepi paling luar gambar kadang tampak utuh: abaikan beberapa piksel terakhir. Jangan lebih dari itu:
   // bingkai label baris bawah di lembar A4 berakhir sekitar 1% dari tepi bawah.
   const EDGE_PX = 4;
@@ -149,71 +157,103 @@
     return best;
   }
 
-  // Kotak terbesar untuk QR baru (plus quiet zone) yang tidak menutupi teks, garis atau barcode lain. QR boleh bergeser
-  // ke kanan sampai dekat bingkai dan boleh menutup garis pemisah titik-titik tepat di bawahnya (bukan yang lain).
+  // Tempat QR baru: modul QR_DOTS titik printer, dengan ruang putih QR_QUIETS modul yang tidak
+  // menutupi teks, garis atau barcode lain, sedekat mungkin dengan posisi QR asli. dotPx = satu titik printer dalam piksel
+  // gambar. Garis pemisah titik-titik tepat di bawah QR hanya ditutup kalau tanpa itu tidak muat.
   // Pengecekan memakai summed-area table supaya banyak posisi bisa dicoba dengan cepat.
-  function growQr(px, qr, grid, frame) {
-    const quiet = Math.ceil(grid.m * 2);
-    const midY = qr.y + Math.round(qr.size / 2);
-    let right = qr.x + qr.size;
-    while (right < frame.r && !px.dark(right, midY)) right++; // bingkai kanan label
-    right -= quiet;
-    const maxSide = Math.round(qr.size * QR_MAX_SCALE);
-    if (maxSide <= qr.size || right <= qr.x + qr.size) return { x: qr.x, y: qr.y, side: qr.size };
-    const x0 = Math.max(frame.l, right - maxSide - quiet);
-    const x1 = right + quiet;
-    const y0 = Math.max(frame.t, qr.y - maxSide);
-    const y1 = Math.min(frame.b, qr.y + qr.size + maxSide);
+  function placeQr(px, qr, grid, frame, dotPx) {
+    const reach = Math.ceil(qr.size * QR_MAX_SCALE);
+    const x0 = Math.max(frame.l, qr.x - reach);
+    const x1 = Math.min(frame.r + 1, qr.x + qr.size + reach);
+    const y0 = Math.max(frame.t, qr.y - reach);
+    const y1 = Math.min(frame.b + 1, qr.y + qr.size + reach);
 
     // Garis titik-titik di bawah QR: baris gelap pertama di bawahnya, hanya berisi titik pendek, paling tebal 6 baris
-    const ignore = new Set();
+    const dotted = new Set();
+    const under = (y) => runs(qr.x, qr.x + qr.size, (x) => px.dark(x, y), 1);
     let y = qr.y + qr.size + 2;
-    while (y < y1 && runs(x0, x1, (x) => px.dark(x, y), 0).length === 0) y++;
+    while (y < y1 && under(y).length === 0) y++;
     for (let k = 0; k < 6 && y < y1; k++, y++) {
-      const r = runs(x0, x1, (x) => px.dark(x, y), 0);
+      const r = under(y);
       if (r.length === 0) break;
-      if (r.length < 10 || r.some(([a, b]) => b - a >= 8)) { ignore.clear(); break; }
-      ignore.add(y);
+      if (r.length < 5 || r.some(([a, b]) => b - a >= 8)) { dotted.clear(); break; }
+      dotted.add(y);
     }
 
     const w = x1 - x0;
     const h = y1 - y0;
-    const sat = new Int32Array((w + 1) * (h + 1));
-    for (let yy = 0; yy < h; yy++) {
-      let row = 0;
-      const Y = y0 + yy;
-      for (let xx = 0; xx < w; xx++) {
-        const X = x0 + xx;
-        const inOld = X >= qr.x - 2 && X < qr.x + qr.size + 2 && Y >= qr.y - 2 && Y < qr.y + qr.size + 2;
-        if (!inOld && !ignore.has(Y) && px.dark(X, Y)) row++;
-        sat[(yy + 1) * (w + 1) + xx + 1] = sat[yy * (w + 1) + xx + 1] + row;
+    const blockedWith = (ignore) => {
+      const sat = new Int32Array((w + 1) * (h + 1));
+      for (let yy = 0; yy < h; yy++) {
+        let row = 0;
+        const Y = y0 + yy;
+        for (let xx = 0; xx < w; xx++) {
+          const X = x0 + xx;
+          const inOld = X >= qr.x - 2 && X < qr.x + qr.size + 2 && Y >= qr.y - 2 && Y < qr.y + qr.size + 2;
+          if (!inOld && !ignore.has(Y) && px.dark(X, Y)) row++;
+          sat[(yy + 1) * (w + 1) + xx + 1] = sat[yy * (w + 1) + xx + 1] + row;
+        }
       }
-    }
-    const blocked = (ax, ay, bx, by) => {
-      ax -= x0; bx -= x0; ay -= y0; by -= y0;
-      if (ax < 0 || ay < 0 || bx > w || by > h) return true;
-      return sat[by * (w + 1) + bx] - sat[ay * (w + 1) + bx] - sat[by * (w + 1) + ax] + sat[ay * (w + 1) + ax] > 0;
+      return (ax, ay, bx, by) => {
+        ax = Math.floor(ax) - x0; bx = Math.ceil(bx) - x0; ay = Math.floor(ay) - y0; by = Math.ceil(by) - y0;
+        if (ax < 0 || ay < 0 || bx > w || by > h) return true;
+        return sat[by * (w + 1) + bx] - sat[ay * (w + 1) + bx] - sat[by * (w + 1) + ax] + sat[ay * (w + 1) + ax] > 0;
+      };
     };
-    for (let side = maxSide; side > qr.size; side -= 2) {
-      const X = right - side;
-      const center = midY - side / 2;
-      for (let d = 0; d <= side; d += 2) {
-        for (const Y of [Math.round(center + d), Math.round(center - d)]) {
-          if (!blocked(X - quiet, Y - quiet, X + side + quiet, Y + side + quiet)) return { x: X, y: Y, side, quiet };
+    const tests = [blockedWith(new Set())];
+    if (dotted.size) tests.push(blockedWith(dotted));
+
+    const shifts = [];
+    const maxShift = Math.round(qr.size / 2);
+    for (let dx = -maxShift; dx <= maxShift; dx += 2) for (let dy = -maxShift; dy <= maxShift; dy += 2) shifts.push([dx, dy]);
+    shifts.sort((a, b) => a[0] ** 2 + a[1] ** 2 - b[0] ** 2 - b[1] ** 2);
+
+    for (let dots = Math.min(QR_DOTS, Math.floor((qr.size * QR_MAX_SCALE) / grid.n / dotPx)); dots >= 2; dots--) {
+      const side = grid.n * dots * dotPx;
+      if (side < qr.size * 0.9) break; // jangan lebih kecil dari QR asli
+      for (const modules of QR_QUIETS) {
+        const quiet = modules * dots * dotPx;
+        for (const blocked of tests) for (const [dx, dy] of shifts) {
+          const X = qr.x + (qr.size - side) / 2 + dx;
+          const Y = qr.y + (qr.size - side) / 2 + dy;
+          if (!blocked(X - quiet, Y - quiet, X + side + quiet, Y + side + quiet)) return { x: X, y: Y, side, quiet, dots };
         }
       }
     }
-    return { x: qr.x, y: qr.y, side: qr.size };
+    return null;
+  }
+
+  // Kotak-kotak hitam QR dalam satuan titik printer, sudah ditipiskan INK_SPREAD_DOTS di tiap sisi yang bersebelahan
+  // dengan putih (modul hitam yang bersambungan tetap menyatu). Baris titik yang sama digabung jadi satu kotak.
+  function thinnedRects(grid, dots) {
+    const size = grid.n * dots;
+    const black = (x, y) => x >= 0 && y >= 0 && x < size && y < size && grid.modules[Math.floor(y / dots)][Math.floor(x / dots)];
+    const e = INK_SPREAD_DOTS;
+    const keep = (x, y) => {
+      for (let dy = -e; dy <= e; dy++) for (let dx = -e; dx <= e; dx++) if (!black(x + dx, y + dy)) return false;
+      return true;
+    };
+    const rects = [];
+    let open = new Map();
+    for (let y = 0; y < size; y++) {
+      const next = new Map();
+      for (const [a, b] of runs(0, size, (x) => keep(x, y), 1)) {
+        const key = `${a}-${b}`;
+        const rect = open.get(key) ?? { x: a, y, w: b - a + 1, h: 0 };
+        if (rect.h === 0) rects.push(rect);
+        rect.h++;
+        next.set(key, rect);
+      }
+      open = next;
+    }
+    return rects;
   }
 
   function qrSvg(grid, box, frame, frameW, frameH) {
-    const path = grid.modules.flatMap((line, r) => {
-      const parts = [];
-      line.forEach((on, c) => { if (on) parts.push(`M${c} ${r}h1v1h-1z`); });
-      return parts;
-    }).join('');
+    const path = thinnedRects(grid, box.dots).map((r) => `M${r.x} ${r.y}h${r.w}v${r.h}h-${r.w}z`).join('');
+    const size = grid.n * box.dots;
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.setAttribute('viewBox', `0 0 ${grid.n} ${grid.n}`);
+    svg.setAttribute('viewBox', `0 0 ${size} ${size}`);
     svg.setAttribute('shape-rendering', 'crispEdges');
     svg.style.cssText = `position:absolute;left:${((box.x - frame.l) / frameW) * 100}%;top:${((box.y - frame.t) / frameH) * 100}%;width:${(box.side / frameW) * 100}%;height:${(box.side / frameH) * 100}%`;
     const shape = document.createElementNS('http://www.w3.org/2000/svg', 'path');
@@ -280,22 +320,20 @@
     if (!qr) return item;
     const margin = Math.round(qr.size * 0.15);
     item.qrImage = crop(source, qr.x - margin, qr.y - margin, qr.size + 2 * margin, qr.size + 2 * margin);
-    const grid = readModules(px, qr);
-    if (grid) {
+    item.grid = readModules(px, qr);
+    // Dipanggil setelah daftar buku terpasang (label sudah selebar hasil cetaknya) dan isi QR dicek
+    item.drawQr = () => {
+      if (!item.grid) return;
+      const labelIn = label.getBoundingClientRect().width / 96;
+      if (!labelIn) return;
+      const box = placeQr(px, qr, item.grid, frame, w / (labelIn * PRINTER_DPI));
+      if (!box) return; // tidak ada tempat yang muat: QR asli dibiarkan
       const ctx = out.getContext('2d');
-      const original = crop(out, 0, 0, w, h);
       ctx.fillStyle = '#fff';
       ctx.fillRect(qr.x - f.l, qr.y - f.t, qr.size, qr.size + 2);
-      const box = growQr(px, qr, grid, frame);
-      if (box.quiet) ctx.fillRect(box.x - box.quiet - f.l, box.y - box.quiet - f.t, box.side + 2 * box.quiet, box.side + 2 * box.quiet);
-      const svg = qrSvg(grid, box, f, w, h);
-      label.append(svg);
-      item.grid = grid;
-      item.restore = () => {
-        svg.remove();
-        ctx.drawImage(original, 0, 0);
-      };
-    }
+      ctx.fillRect(box.x - box.quiet - f.l, box.y - box.quiet - f.t, box.side + 2 * box.quiet, box.side + 2 * box.quiet);
+      label.append(qrSvg(item.grid, box, f, w, h));
+    };
     return item;
   }
 
@@ -322,7 +360,7 @@
     const value = await decode(item.qrImage);
     if (value === null) return;
     item.qrValue = value;
-    if (item.grid && (await decode(gridCanvas(item.grid))) !== value) item.restore();
+    if (item.grid && (await decode(gridCanvas(item.grid))) !== value) item.grid = null;
     item.orderNo = value.split('||').map((x) => x.trim()).find((x) => /^\d{6}[A-Z0-9]{8}$/.test(x));
   }
 
@@ -356,6 +394,7 @@
     // Shopee: nomor order dari QR; 好賣+ (dan cadangan): nomor order / resi modal ERP yang ada di isi QR
     items.forEach((item) => { item.orderNo = kbiLabels.orderOf(ship, { orderNo: item.orderNo, text: item.qrValue }) ?? item.orderNo; });
     items.forEach((item) => kbiLabels.addBooks(item.page, ship.books[item.orderNo]));
+    items.forEach((item) => item.drawQr?.());
     const rank = new Map(ship.order.map((no, i) => [no, i]));
     const rankOf = (item) => rank.get(item.orderNo) ?? Number.MAX_SAFE_INTEGER;
     const sorted = items.map((item, i) => ({ item, i })).sort((a, b) => rankOf(a.item) - rankOf(b.item) || a.i - b.i);
