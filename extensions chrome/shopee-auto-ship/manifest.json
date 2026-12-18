@@ -1,10 +1,14 @@
 {
   "manifest_version": 3,
   "name": "KBI Auto 出貨 (Shopee & iOPEN Mall)",
-  "version": "1.20.2",
+  "version": "1.21.0",
   "description": "Tombol Action & Print Resi di ERP KangenBukuIndo: otomatis 安排出貨 / 取寄件編號, salin nomor resi ke ERP, cetak label (termasuk FamiStore 好賣+), dan cek pelunasan Shopee (款項已完成轉帳) & iOPEN Mall (對帳單 匯款成功) & FamilyMart (匯款成功) untuk Piutang Usaha, serta Auto Order iOPEN Mall untuk SO 7-Eleven COD.",
-  "permissions": ["storage"],
+  "permissions": ["storage", "scripting"],
   "host_permissions": [
+    "http://localhost/*",
+    "http://127.0.0.1/*",
+    "https://gen-lang-client-0501656267.web.app/*",
+    "https://gen-lang-client-0501656267.firebaseapp.com/*",
     "https://seller.shopee.tw/*",
     "https://api.sls.shopee.tw/*",
     "https://sales.iopenmall.tw/*",

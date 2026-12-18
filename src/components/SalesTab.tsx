@@ -105,7 +105,7 @@ import {
 import QRCode from 'qrcode';
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
 import { PackingChecklist } from './PackingChecklist';
-import { formatPrintResult, getLabelBooks, getPrintSection, publishLabelBooks, requestPrintLabels, isShopeeImportAvailable, requestShopeeOrders, cancelShopeeImport, isIopenOrderAvailable } from '../lib/auto-ship';
+import { formatPrintResult, getPrintSection, publishLabelBooks, requestPrintLabels, isShopeeImportAvailable, requestShopeeOrders, cancelShopeeImport, isIopenOrderAvailable } from '../lib/auto-ship';
 import { isIopenManualCandidate, iopenOrderBlockReason, buildIopenOrderRequest } from '../lib/iopen-order';
 import { runIopenOrder, IOPEN_AUTO_SETTINGS_DOC, type IopenAutoSettings } from '../lib/iopen-auto-order';
 import { buildShopeeDraft, shopeeIdsToLearn, shopeeListingKey, normalizeTitle, matchBookByShopeeId } from '../lib/shopee-import';
@@ -3067,16 +3067,10 @@ export const SalesTab: React.FC = () => {
   // extension KBI Auto 出貨; order lain tetap membuka QR Code nomor resi
   const getOrderResi = (ord: SalesOrder) => (ord.shipment?.shippingNumber || (ord as any).shippingNumber || '').trim();
   const getOrderPrintSection = (ord: SalesOrder) => getPrintSection(ord.orderNumber || '', getOrderResi(ord), ord.platformOrder || ord.platformChannel || '');
-  // Judul buku untuk label yang dicetak di luar modal Proses Massal. Nomor order bisa dobel (SO susulan): yang belum dikirim menang.
-  const labelBooksKey = useMemo(() => JSON.stringify(
-    orders
-      .filter(o => o.orderNumber && !['completed', 'cancelled', 'returned'].includes(o.status))
-      .sort((a, b) => Number(b.status === 'shipped') - Number(a.status === 'shipped'))
-      .map(o => ({ orderNo: o.orderNumber || '', resi: getOrderResi(o), books: getLabelBooks(o.items) }))
-  ), [orders]);
+  // Judul buku untuk label yang dicetak di luar modal Proses Massal
   useEffect(() => {
-    if (labelBooksKey !== '[]') publishLabelBooks(JSON.parse(labelBooksKey));
-  }, [labelBooksKey]);
+    if (orders.length > 0) publishLabelBooks(orders);
+  }, [orders]);
 
   const handleQrOrPrintResi = async (ord: SalesOrder) => {
     if (!getOrderResi(ord)) {

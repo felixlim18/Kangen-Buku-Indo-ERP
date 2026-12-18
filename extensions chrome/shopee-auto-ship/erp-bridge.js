@@ -23,7 +23,7 @@ window.addEventListener('message', (event) => {
   }
   if (msg.type === 'SHIP_BOOKS') {
     // Judul buku semua order yang belum selesai (dari Sales Orders), untuk label yang dicetak di luar modal ERP
-    chrome.storage.local.set({ kbiAllBooks: msg.books || {}, kbiAllResi: msg.resi || {} });
+    chrome.storage.local.set({ kbiAllBooks: msg.books || {}, kbiAllResi: msg.resi || {}, kbiAllBooksAt: Date.now() });
     return;
   }
   if (!FORWARDED.includes(msg.type)) return;
@@ -33,7 +33,13 @@ window.addEventListener('message', (event) => {
   });
 });
 
-chrome.runtime.onMessage.addListener((msg) => {
+chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  if (msg?.type === 'NEED_BOOKS') {
+    // Halaman label butuh judul buku: ERP (LabelBooksResponder) menjawab dengan SHIP_BOOKS
+    window.postMessage({ source: 'kbi-ext', type: 'KBI_NEED_BOOKS' }, '*');
+    sendResponse(true);
+    return;
+  }
   if (msg?.type === 'PROGRESS') {
     window.postMessage({ source: 'kbi-ext', type: 'KBI_PROGRESS', id: msg.id, text: msg.text }, '*');
     return;

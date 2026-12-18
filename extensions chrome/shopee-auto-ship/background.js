@@ -85,8 +85,31 @@ const PAYMENT_PLATFORM = { SHOPEE_PAYMENT: 'shopee', IOPEN_PAYMENT: 'iopen', FAM
 
 const stepOfTab = (tabId) => (current?.kind === 'print' ? current.steps.find((s) => s.tabId === tabId && !s.result) : null);
 
+// Tab ERP yang terbuka (sama dengan content_scripts erp-bridge.js di manifest.json)
+const ERP_URLS = chrome.runtime.getManifest().content_scripts.find((c) => c.js.includes('erp-bridge.js')).matches;
+
+// Extension baru dipasang / di-reload: tab ERP yang sudah terbuka masih memakai jembatan lama yang sudah putus.
+// Pasang lagi supaya tidak perlu refresh ERP.
+chrome.runtime.onInstalled.addListener(async () => {
+  for (const tab of await chrome.tabs.query({ url: ERP_URLS })) {
+    chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['erp-bridge.js'] }).catch(() => {});
+  }
+});
+
+// Halaman label meminta judul buku terbaru ke semua tab ERP. Jawaban = jumlah tab ERP yang tersambung.
+async function askErpForBooks() {
+  const tabs = await chrome.tabs.query({ url: ERP_URLS });
+  const sent = await Promise.all(tabs.map((t) => chrome.tabs.sendMessage(t.id, { type: 'NEED_BOOKS' }).then(() => true, () => false)));
+  return sent.filter(Boolean).length;
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   const tabId = sender.tab?.id;
+
+  if (msg.type === 'NEED_BOOKS') {
+    askErpForBooks().then(sendResponse, () => sendResponse(0));
+    return true;
+  }
 
   if (msg.type === 'SHOPEE_IMPORT') {
     importQueue.push({ id: msg.id, skip: new Set(msg.skip || []), erpTabId: tabId, erpWindowId: sender.tab.windowId });

@@ -78,8 +78,8 @@ satu baris per buku: judul terlalu panjang dipotong "…", jumlahnya `1x` / `2x`
 lebih dari 8 buku: 7 judul + "… +N buku lain". Label mengecil secukupnya supaya tetap 1 halaman.
 Judul diambil dari item Sales Order di modal *Proses Massal Pesanan Dikemas* (tanpa barang tertinggal / refund) saat modal
 dibuka; label dicocokkan lewat nomor order atau nomor resi yang tertulis di label. Order di luar modal (dicetak dari
-tombol resi Sales Orders atau langsung di Shopee) memakai judul yang dikirim ERP setiap kali halaman Sales Orders terbuka,
-untuk semua order yang belum selesai. Order yang tidak ada di ERP tidak diberi judul. Kode bersama: [label-books.js](label-books.js).
+tombol resi Sales Orders atau langsung di Shopee) memakai judul semua order yang belum selesai: setiap halaman label
+memintanya ke tab ERP yang terbuka (halaman apa pun, harus sudah login), dan ERP juga mengirimnya saat Sales Orders terbuka. Order yang tidak ada di ERP tidak diberi judul. Kode bersama: [label-books.js](label-books.js).
 
 ### Label 蝦皮店到店: penuh 4x6 in
 PDF 熱感列印 dari Shopee hanya mengisi pojok kiri atas kertas A6. [awb-layout.js](awb-layout.js) membaca PDF itu dengan

@@ -1,6 +1,8 @@
 // Komunikasi dengan Chrome extension "KBI Auto 出貨" (folder "extensions chrome/shopee-auto-ship").
 // Extension menandai <html data-kbi-auto-ship-ext="<versi protokol>"> dan menjawab lewat window.postMessage.
 
+import type { SalesOrder } from '../types';
+
 const SHIP_TIMEOUT_MS = 90000;
 // Cetak menunggu user menekan Print di beberapa dialog cetak
 const PRINT_TIMEOUT_MS = 30 * 60000;
@@ -175,12 +177,24 @@ export const getLabelBooks = (items?: { bookName?: string; qty: number; markedTe
     .filter(it => !it.markedTertinggal && !it.markedRefund)
     .map(it => `${(it.bookName || '-').trim()}${it.qty > 1 ? ` ×${it.qty}` : ''}`);
 
+/** Status order yang labelnya masih mungkin dicetak */
+export const LABEL_BOOK_STATUSES: SalesOrder['status'][] = ['draft', 'confirmed', 'packed', 'shipped'];
+
 /**
  * Judul buku semua order yang belum selesai, supaya label yang dicetak di luar modal Proses Massal (tombol resi per order,
  * atau 下載所選文件 langsung di Shopee) juga berjudul. Data dari modal tetap diutamakan extension.
  */
-export const publishLabelBooks = (orders: { orderNo: string; resi: string; books: string[] }[]): void => {
-  const list = orders.map(o => ({ ...o, orderNo: o.orderNo.trim().toUpperCase() })).filter(o => o.orderNo && o.books.length > 0);
+export const publishLabelBooks = (orders: SalesOrder[]): void => {
+  const list = orders
+    .filter(o => o.orderNumber?.trim() && (LABEL_BOOK_STATUSES as string[]).includes(o.status))
+    // Nomor order bisa dobel (SO susulan): yang belum dikirim menang
+    .sort((a, b) => Number(b.status === 'shipped') - Number(a.status === 'shipped'))
+    .map(o => ({
+      orderNo: (o.orderNumber || '').trim().toUpperCase(),
+      resi: String(o.shipment?.shippingNumber || (o as any).shippingNumber || ''),
+      books: getLabelBooks(o.items),
+    }))
+    .filter(o => o.books.length > 0);
   window.postMessage({
     source: 'kbi-erp',
     type: 'SHIP_BOOKS',
