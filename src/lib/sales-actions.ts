@@ -1,6 +1,6 @@
 // Operasi order dari layar Sales Orders. Semua melempar error kalau gagal; layar yang menampilkan pesannya.
 // Yang menyentuh stok dan jurnal tetap lewat transaksi di db-helpers.ts.
-import { Timestamp, doc, updateDoc } from 'firebase/firestore';
+import { Timestamp, doc, getDoc, updateDoc } from 'firebase/firestore';
 import type { SalesOrder } from '../types';
 import { autoShipConcurrency, requestTrackingNumber } from './auto-ship';
 import {
@@ -24,6 +24,8 @@ export const saveResi = (o: SalesOrder, resi: string) => patchOrder(o.id, { 'shi
 
 /** Potong stok dan catat jurnal Dikirim, lalu simpan resinya. */
 export const shipOrder = async (o: SalesOrder, resi: string, shippingDate: Date, uid: string): Promise<void> => {
+  // Tanggal kosong harus ditolak sebelum stok dan jurnal disentuh, supaya order tidak setengah terkirim.
+  if (Number.isNaN(shippingDate.getTime())) throw new Error('Tanggal kirim belum diisi');
   await confirmSalesOrderTransaction(o.id, uid);
   const orderNumber = o.orderNumber || '';
   await patchOrder(o.id, {
@@ -113,6 +115,9 @@ export const packOrders = (
 /** Batalkan kemas. Membalik status mengosongkan `shipment`, jadi resi yang sudah terisi sebelum dikemas dipulihkan. */
 export const undoPack = (orders: SalesOrder[], uid: string): Promise<BatchResult> =>
   runBatch(orders, async (o) => {
+    // Baca status terbaru: kalau perangkat lain sudah mengirim order ini, jangan hapus jurnal kirimnya.
+    const live = await getDoc(doc(db, 'salesOrders', o.id));
+    if (live.data()?.status !== 'packed') throw new Error('Statusnya sudah berubah, jadi tidak diurungkan');
     await reverseSalesOrderTransaction(o.id, uid, 'draft', 'stock');
     if (o.shipment) await patchOrder(o.id, { shipment: o.shipment });
   });

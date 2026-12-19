@@ -856,6 +856,10 @@ export const SalesTab: React.FC = () => {
   const handleConfirmKirim = async () => {
     if (!selectedOrderForProses || isProsesSubmitting) return;
     const shipDate = new Date(prosesDate);
+    if (Number.isNaN(shipDate.getTime())) {
+      triggerShake('prosesSubmitBtn');
+      return;
+    }
     const { early, short } = getShipBlockers(selectedOrderForProses, stockOf, shipDate);
     if (early || short.length) {
       triggerShake('prosesSubmitBtn');
