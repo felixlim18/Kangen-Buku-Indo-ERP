@@ -350,6 +350,7 @@ export const menuActions = ({ order: o, group, entry }: Row, { canEdit }: Pick<A
       (o.status === 'shipped' || o.status === 'confirmed') && { key: 'return', label: 'Tandai return' },
       (group === 'resi' || group === 'shipped') && !!getOrderResi(o) && print,
       group === 'resi' && { key: 'fillResi', label: 'Ubah resi' },
+      group === 'noresi' && !!getResiSource(o) && { key: 'fillResi', label: 'Isi resi' },
       invoice,
       !!revert && { key: 'revert', label: `Kembalikan ke ${revert}` },
       (group === 'done' || group === 'back' || group === 'cancel') && reco,

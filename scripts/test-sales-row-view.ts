@@ -95,6 +95,14 @@ test('belum ada resi: sumbernya dan tombolnya', () => {
   assert.deepEqual([text(packed('')).info, mainAction(packed(''), edit)?.key], ['Isi manual', 'fillResi']);
   assert.equal(text(packed(''), { searching: true }).info, 'Belum ada resi');
 });
+test('belum ada resi: Shopee dan iOPEN bisa diisi manual dari menu', () => {
+  const packed = (orderNumber: string): Row => ({ order: so({ status: 'packed', packedAt: at('2026-12-18'), orderNumber }), group: 'noresi' });
+  const fill = (row: Row, o = edit) => menuActions(row, o).some((a) => a.key === 'fillResi' && a.label === 'Isi resi');
+  assert.deepEqual([mainAction(packed('260922PH3B4R6P'), edit)?.key, fill(packed('260922PH3B4R6P'))], ['getResi', true]);
+  assert.deepEqual([mainAction(packed(''), edit)?.key, fill(packed(''))], ['fillResi', false]);
+  assert.equal(fill(packed('260922PH3B4R6P'), { canEdit: false, canIncome: false }), false);
+  assert.equal(fill(packed(''), { canEdit: false, canIncome: false }), false);
+});
 test('hasil cari: order terkirim menawarkan Salin resi', () => {
   const row: Row = { order: so({ status: 'shipped', shippedAt: at('2026-12-15'), shipment: { shippingNumber: 'E80120031092' } }), group: 'shipped' };
   assert.equal(mainAction(row, edit)?.label, 'Selesai');
