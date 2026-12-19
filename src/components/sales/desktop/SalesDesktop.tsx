@@ -345,6 +345,8 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
     if (!menu && !openId) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || props.windowOpen || getActiveModalCount() > 0) return;
+      // Pilihan Filter yang sedang terbuka menutup dirinya sendiri lebih dulu; panel baru menyusul pada Esc berikutnya
+      if (document.querySelector('[aria-haspopup="listbox"][aria-expanded="true"]')) return;
       if (menu) setMenu(''); else setOpenId('');
     };
     window.addEventListener('keydown', onKey, true);
