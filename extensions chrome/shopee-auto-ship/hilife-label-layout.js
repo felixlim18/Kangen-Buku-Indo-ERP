@@ -396,7 +396,9 @@
     if (result.labels.length === 0) throw new Error('PDF Shopee tidak berisi label 萊爾富.');
     show(result);
     const original = result.labels.filter((l) => l.image).length;
+    const untitled = result.labels.filter((l) => !result.ship.books[l.order]?.length).map((l) => l.data?.orderNo || '?');
     document.getElementById('status').textContent = `${result.labels.length} label 萊爾富` +
+      (untitled.length ? ` · tanpa judul buku: ${untitled.join(', ')} (buka ERP di Chrome ini, pastikan ordernya ada, lalu muat ulang halaman ini)` : '') +
       (original ? ` · ${original} memakai label asli Shopee (isinya tidak terbaca lengkap)` : '');
     // Hanya order yang labelnya benar-benar ada yang dilaporkan tercetak ke ERP
     chrome.runtime.sendMessage({ type: 'STEP_PROGRESS', selectedOrders: result.labels.map((l) => l.order ?? l.data?.orderNo).filter(Boolean) }).catch(() => {});

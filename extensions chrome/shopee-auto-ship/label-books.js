@@ -13,8 +13,25 @@ globalThis.kbiLabels = (() => {
 
   const clean = (s) => String(s || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
 
+  // Minta judul terbaru ke tab ERP yang terbuka, tunggu sampai tersimpan (maks 5 detik; tanpa tab ERP tidak menunggu)
+  async function refreshBooks() {
+    let stop;
+    const stored = new Promise((resolve) => {
+      const onChange = (changes, area) => { if (area === 'local' && changes.kbiAllBooksAt) resolve(); };
+      chrome.storage.onChanged.addListener(onChange);
+      stop = () => chrome.storage.onChanged.removeListener(onChange);
+    });
+    try {
+      if (await chrome.runtime.sendMessage({ type: 'NEED_BOOKS' })) {
+        await Promise.race([stored, new Promise((r) => setTimeout(r, 5000))]);
+      }
+    } catch { /* pakai judul yang sudah tersimpan */ }
+    stop();
+  }
+
   async function shipData() {
     try {
+      await refreshBooks();
       const r = await chrome.storage.local.get(['kbiShipOrder', 'kbiShipBooks', 'kbiShipResi', 'kbiAllBooks', 'kbiAllResi']);
       return {
         order: r.kbiShipOrder || [],

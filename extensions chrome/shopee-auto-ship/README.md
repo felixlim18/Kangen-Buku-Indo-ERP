@@ -32,10 +32,14 @@ memposting pelunasan (akun 1101 Cash: NTD); kalau berbeda, baris ditandai selisi
 4. Kalau sama → ERP langsung memposting pelunasan (akun 1101 Cash: NTD) dengan tanggal 款項已完成轉帳.
 
 ### iOPEN Mall
-1. Di tab kerja iOPEN: 帳務管理 → 對帳單 → 訂單編號 = nomor order, 對帳單日期 1 tahun ke belakang, tab 全部.
-2. Harus ada 對帳單 berstatus **匯款成功**. Kalau belum (匯款中 / belum masuk 對帳單) → baris ditandai statusnya.
-3. Klik 對帳單詳情 → baris order itu → **撥款金額** dibandingkan dengan sisa outstanding ERP.
-4. Tanggal posting = 匯款時間 對帳單.
+1. Di tab kerja iOPEN: 帳務管理 → 對帳單. Daftar 對帳單 6 bulan terakhir diambil sekali (dipakai ulang 10 menit), lalu tiap
+   對帳單詳情 dibaca sekali dengan jeda; yang sudah 匯款成功 disimpan. Halaman tidak dibuka ulang per order, karena iOPEN
+   membatasi permintaan (HTTP 429, halaman tampil polos tanpa CSS). Kalau kena 429, berhenti dulu 5 menit.
+2. Order harus ada di 對帳單 berstatus **匯款成功**. Kalau belum (匯款中 / belum masuk 對帳單) → baris ditandai statusnya.
+3. **撥款金額** di baris order itu dibandingkan dengan sisa outstanding ERP.
+4. Kalau 撥款金額 lebih kecil hanya karena biaya iOPEN yang belum tercatat di SO (mis. 金流手續費 2,5%), dan 訂單金額 sama
+   dengan yang dibayar pembeli di ERP, selisihnya dicatat ke Beban Biaya Platform lalu pelunasan diposting sebesar 撥款金額.
+5. Tanggal posting = 匯款時間 對帳單.
 
 ### FamilyMart 店到店取貨付款
 Order non-Shopee/iOPEN dengan resi FamilyMart (11 digit angka), dicari lewat nomor resi (寄件編號):
@@ -78,8 +82,8 @@ satu baris per buku: judul terlalu panjang dipotong "…", jumlahnya `1x` / `2x`
 lebih dari 8 buku: 7 judul + "… +N buku lain". Label mengecil secukupnya supaya tetap 1 halaman.
 Judul diambil dari item Sales Order di modal *Proses Massal Pesanan Dikemas* (tanpa barang tertinggal / refund) saat modal
 dibuka; label dicocokkan lewat nomor order atau nomor resi yang tertulis di label. Order di luar modal (dicetak dari
-tombol resi Sales Orders atau langsung di Shopee) memakai judul yang dikirim ERP setiap kali halaman Sales Orders terbuka,
-untuk semua order yang belum selesai. Order yang tidak ada di ERP tidak diberi judul. Kode bersama: [label-books.js](label-books.js).
+tombol resi Sales Orders atau langsung di Shopee) memakai judul semua order yang belum selesai: setiap halaman label
+memintanya ke tab ERP yang terbuka (halaman apa pun, harus sudah login), dan ERP juga mengirimnya saat Sales Orders terbuka. Order yang tidak ada di ERP tidak diberi judul. Kode bersama: [label-books.js](label-books.js).
 
 ### Label 蝦皮店到店: penuh 4x6 in
 PDF 熱感列印 dari Shopee hanya mengisi pojok kiri atas kertas A6. [awb-layout.js](awb-layout.js) membaca PDF itu dengan

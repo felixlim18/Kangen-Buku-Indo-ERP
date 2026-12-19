@@ -23,7 +23,7 @@ const SITES = {
   familymart: { label: 'FamilyMart 取貨付款匯款查詢' },
 };
 
-// iOPEN: cek pelunasan dimulai dari 帳務管理 → 對帳單 (iopen.js mengisi pencarian 訂單編號)
+// iOPEN: cek pelunasan dimulai dari 帳務管理 → 對帳單 (iopen.js membaca semua 對帳單 sekali, dipakai untuk semua order)
 const IOPEN_STATEMENT_URL = `${IOPEN_ADMWEB}?action=account_statement_pic`;
 // FamilyMart: halaman ini memuat iframe www.fami.life/C2C (familymart.js) dengan sesi login
 const FAMILYMART_QUERY_URL = 'https://fmec.famiport.com.tw/FP_Entrance/QueryPay';
@@ -85,8 +85,31 @@ const PAYMENT_PLATFORM = { SHOPEE_PAYMENT: 'shopee', IOPEN_PAYMENT: 'iopen', FAM
 
 const stepOfTab = (tabId) => (current?.kind === 'print' ? current.steps.find((s) => s.tabId === tabId && !s.result) : null);
 
+// Tab ERP yang terbuka (sama dengan content_scripts erp-bridge.js di manifest.json)
+const ERP_URLS = chrome.runtime.getManifest().content_scripts.find((c) => c.js.includes('erp-bridge.js')).matches;
+
+// Extension baru dipasang / di-reload: tab ERP yang sudah terbuka masih memakai jembatan lama yang sudah putus.
+// Pasang lagi supaya tidak perlu refresh ERP.
+chrome.runtime.onInstalled.addListener(async () => {
+  for (const tab of await chrome.tabs.query({ url: ERP_URLS })) {
+    chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['erp-bridge.js'] }).catch(() => {});
+  }
+});
+
+// Halaman label meminta judul buku terbaru ke semua tab ERP. Jawaban = jumlah tab ERP yang tersambung.
+async function askErpForBooks() {
+  const tabs = await chrome.tabs.query({ url: ERP_URLS });
+  const sent = await Promise.all(tabs.map((t) => chrome.tabs.sendMessage(t.id, { type: 'NEED_BOOKS' }).then(() => true, () => false)));
+  return sent.filter(Boolean).length;
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   const tabId = sender.tab?.id;
+
+  if (msg.type === 'NEED_BOOKS') {
+    askErpForBooks().then(sendResponse, () => sendResponse(0));
+    return true;
+  }
 
   if (msg.type === 'SHOPEE_IMPORT') {
     importQueue.push({ id: msg.id, skip: new Set(msg.skip || []), erpTabId: tabId, erpWindowId: sender.tab.windowId });
@@ -177,7 +200,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       showTab(tabId).then(() => setTimeout(() => sendResponse(true), 500), () => sendResponse(false));
       return true;
     } else if (msg.type === 'DONE') {
-      if (!msg.ok && shipJob.inPlace && !shipJob.retried) {
+      if (!msg.ok && !msg.noRetry && shipJob.inPlace && !shipJob.retried) {
         // Pencarian di halaman yang dipakai ulang gagal -> refresh sekali lalu coba lagi
         shipJob.retried = true;
         navigateWorker(shipJob);
@@ -330,8 +353,8 @@ async function startShip(job) {
   );
   try {
     job.tabId = await workerTab(job);
-    if (job.platform === 'shopee' || job.platform === 'familymart') {
-      // Halaman order Shopee / daftar FamilyMart yang sudah terbuka dipakai langsung, tanpa refresh
+    if (job.platform !== 'iopen' || job.action === 'payment') {
+      // Halaman order Shopee / daftar FamilyMart / 對帳單 iOPEN yang sudah terbuka dipakai langsung, tanpa refresh
       const ping = await chrome.tabs.sendMessage(job.tabId, { type: 'PING' }).catch(() => null);
       if (shipActive.has(job) && ping?.ready) {
         job.inPlace = true;

@@ -1,6 +1,8 @@
 // Komunikasi dengan Chrome extension "KBI Auto 出貨" (folder "extensions chrome/shopee-auto-ship").
 // Extension menandai <html data-kbi-auto-ship-ext="<versi protokol>"> dan menjawab lewat window.postMessage.
 
+import type { SalesOrder } from '../types';
+
 const SHIP_TIMEOUT_MS = 90000;
 // Cetak menunggu user menekan Print di beberapa dialog cetak
 const PRINT_TIMEOUT_MS = 30 * 60000;
@@ -175,12 +177,24 @@ export const getLabelBooks = (items?: { bookName?: string; qty: number; markedTe
     .filter(it => !it.markedTertinggal && !it.markedRefund)
     .map(it => `${(it.bookName || '-').trim()}${it.qty > 1 ? ` ×${it.qty}` : ''}`);
 
+/** Status order yang labelnya masih mungkin dicetak */
+export const LABEL_BOOK_STATUSES: SalesOrder['status'][] = ['draft', 'confirmed', 'packed', 'shipped'];
+
 /**
  * Judul buku semua order yang belum selesai, supaya label yang dicetak di luar modal Proses Massal (tombol resi per order,
  * atau 下載所選文件 langsung di Shopee) juga berjudul. Data dari modal tetap diutamakan extension.
  */
-export const publishLabelBooks = (orders: { orderNo: string; resi: string; books: string[] }[]): void => {
-  const list = orders.map(o => ({ ...o, orderNo: o.orderNo.trim().toUpperCase() })).filter(o => o.orderNo && o.books.length > 0);
+export const publishLabelBooks = (orders: SalesOrder[]): void => {
+  const list = orders
+    .filter(o => o.orderNumber?.trim() && (LABEL_BOOK_STATUSES as string[]).includes(o.status))
+    // Nomor order bisa dobel (SO susulan): yang belum dikirim menang
+    .sort((a, b) => Number(b.status === 'shipped') - Number(a.status === 'shipped'))
+    .map(o => ({
+      orderNo: (o.orderNumber || '').trim().toUpperCase(),
+      resi: String(o.shipment?.shippingNumber || (o as any).shippingNumber || ''),
+      books: getLabelBooks(o.items),
+    }))
+    .filter(o => o.books.length > 0);
   window.postMessage({
     source: 'kbi-erp',
     type: 'SHIP_BOOKS',
@@ -234,6 +248,10 @@ export interface PlatformPaymentInfo {
   paidDate?: string;
   /** Shopee 原始訂單進帳 / iOPEN 撥款金額 / FamilyMart 金額 (NT$, bukan sen) */
   amount?: number;
+  /** iOPEN 訂單金額: yang dibayar pembeli (NT$). Extension v1.22.0 ke atas */
+  orderAmount?: number | null;
+  /** iOPEN: total 物流處理費 + 金流手續費 + 行銷… di 對帳單詳情 (NT$) */
+  platformFee?: number | null;
   /** Status di situs kalau belum lunas (mis. 匯款中) */
   status?: string;
 }
@@ -248,6 +266,24 @@ export const requestPlatformPayment = async (platform: PaymentPlatform, orderNo:
   const msg = await callExtension(PAYMENT_MESSAGE[platform], { orderNo: orderNo.trim().toUpperCase() }, SHIP_TIMEOUT_MS, `Timeout menunggu ${site}`);
   if (msg.ok && msg.payment) return msg.payment;
   throw new Error(msg.error || `Gagal membaca pelunasan ${site}`);
+};
+
+/**
+ * Biaya platform (sen) yang dipotong situs tapi belum tercatat di SO, mis. 金流手續費 2,5% iOPEN.
+ * 0 kalau selisihnya tidak bisa dijelaskan sepenuhnya oleh biaya: yang dibayar pembeli harus sama dengan ERP,
+ * dan 訂單金額 - biaya harus persis sama dengan 撥款金額 (tanpa refund, kupon, dsb).
+ */
+export const unrecordedPlatformFeeCents = (
+  order: { totalPrice?: number; platformFee?: number; amountPaid?: number; writtenOff?: number },
+  info: PlatformPaymentInfo
+): number => {
+  if (info.orderAmount == null || info.platformFee == null || !info.amount || info.amount <= 0) return 0;
+  if (order.amountPaid || order.writtenOff) return 0;
+  const cents = (ntd: number) => Math.round(ntd * 100);
+  const buyerPaid = (order.totalPrice || 0) + (order.platformFee || 0);
+  if (cents(info.orderAmount) !== buyerPaid) return 0;
+  if (cents(info.orderAmount) - cents(info.platformFee) !== cents(info.amount)) return 0;
+  return Math.max(0, (order.totalPrice || 0) - cents(info.amount));
 };
 
 export const isShopeeImportAvailable = (): boolean =>
