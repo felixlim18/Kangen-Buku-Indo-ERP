@@ -50,6 +50,10 @@ export const shipOrder = async (o: SalesOrder, resi: string, shippingDate: Date,
 
 /** Kembalikan order satu langkah: Dikemas ke Pending, Dikirim ke Dikemas, Selesai/Return ke Dikirim, Cancel ke asalnya. */
 export const revertOrder = async (o: SalesOrder, uid: string): Promise<void> => {
+  // Baca status terbaru: konfirmasi ganda atau perangkat lain bisa sudah memindahkan order, dan membaliknya lagi
+  // akan menambah stok dua kali. Order lama tanpa status tidak punya langkah kembali, jadi tidak terpengaruh.
+  const live = await getDoc(doc(db, 'salesOrders', o.id));
+  if (live.data()?.status !== o.status) throw new Error('Statusnya sudah berubah, jadi tidak dikembalikan');
   switch (o.status) {
     case 'packed': return reverseSalesOrderTransaction(o.id, uid, 'draft', 'stock');
     case 'shipped': return reverseSalesOrderTransaction(o.id, uid, 'packed', 'stock');

@@ -1125,6 +1125,20 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
   const [confirmingDiambilOrder, setConfirmingDiambilOrder] = useState<SalesOrder | null>(null);
   const [selectedReturnMode, setSelectedReturnMode] = useState<'stock' | 'writeoff'>('stock');
   const [revertConfirmState, setRevertConfirmState] = useState<{ message: string; onConfirm: () => void } | null>(null);
+  // Konfirmasi ganda (klik dua kali, Enter dua kali) tidak boleh menjalankan aksinya dua kali: stok dan jurnal akan dobel.
+  const confirmBusyRef = useRef(false);
+  const runRevertConfirm = async (state: { onConfirm: () => void }) => {
+    if (confirmBusyRef.current) return;
+    confirmBusyRef.current = true;
+    try {
+      await state.onConfirm();
+    } catch (err) {
+      console.error("Gagal melakukan aksi:", err);
+    } finally {
+      confirmBusyRef.current = false;
+      setRevertConfirmState(null);
+    }
+  };
 
   // Order lama (dibuat saat umur piutang masih ada di form) sudah punya nilainya -
   // pakai itu sebagai nilai awal, selain itu default 30 hari.
@@ -1898,16 +1912,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
       if (revertConfirmState) {
         e.preventDefault();
         e.stopPropagation();
-        const triggerRevertConfirm = async () => {
-          try {
-            await revertConfirmState.onConfirm();
-          } catch (err) {
-            console.error("Gagal melakukan aksi:", err);
-          } finally {
-            setRevertConfirmState(null);
-          }
-        };
-        triggerRevertConfirm();
+        runRevertConfirm(revertConfirmState);
         return;
       }
 
@@ -3228,7 +3233,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
         try {
           await revertOrder(order, user?.uid || 'anonymous');
           // Return/kembali mengubah buku stok dan buku rusak; muat ulang supaya stok di layar ikut berubah
-          await loadStockData();
+          void loadStockData(); // tidak menahan jendela Konfirmasi; tidak pernah menolak
         } catch (err: any) {
           console.error("Error reverting order status", err);
           safeAlert(`Gagal mengembalikan status ke ${target}: ${err.message || err}`);
@@ -3272,7 +3277,16 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
   };
 
   const handleProcessConfirmingDiambilOrder = async () => {
-    if (!confirmingDiambilOrder) return;
+    if (!confirmingDiambilOrder || confirmBusyRef.current) return;
+    confirmBusyRef.current = true;
+    try {
+      await processConfirmingDiambilOrder(confirmingDiambilOrder);
+    } finally {
+      confirmBusyRef.current = false;
+    }
+  };
+
+  const processConfirmingDiambilOrder = async (confirmingDiambilOrder: SalesOrder) => {
     const isStock = selectedReturnMode === 'stock';
     const modeLabel = isStock
       ? "Mengambil Buku Return dan Mengembalikan Kuantitas Stok Ke Rak"
@@ -7782,15 +7796,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
                 Batal
               </button>
               <button
-                onClick={async () => {
-                  try {
-                    await revertConfirmState.onConfirm();
-                  } catch (err: any) {
-                    console.error("Gagal melakukan aksi:", err);
-                  } finally {
-                    setRevertConfirmState(null);
-                  }
-                }}
+                onClick={() => runRevertConfirm(revertConfirmState)}
                 className="px-4 py-1.5 bg-brand-600 hover:bg-brand-700 rounded-lg text-white font-bold cursor-pointer transition shadow-sm"
               >
                 Ya, Konfirmasi
