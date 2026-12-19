@@ -141,11 +141,16 @@ chrome.runtime.onMessage.addListener((msg) => {
     .catch((err) => chrome.runtime.sendMessage({ type: 'STEP_DONE', ok: false, error: err.message }));
 });
 
-// ===== Cek pelunasan: 帳務管理 → 對帳單 → cari 訂單編號 → 對帳單 berstatus 匯款成功 → 對帳單詳情 → 撥款金額 =====
-// Pencarian 對帳單 berupa form POST, jadi halaman dimuat ulang. Penanda di sessionStorage membedakan
-// "belum dicari" dan "ini hasil pencarian order X" (berlaku sebentar, supaya sisa run lama tidak terbaca).
-const PAY_KEY = 'kbiIopenPaySearch';
-const PAY_FRESH_MS = 30000;
+// ===== Cek pelunasan: 帳務管理 → 對帳單 → 對帳單詳情 → baris order → 撥款金額 =====
+// iOPEN membatasi jumlah permintaan (HTTP 429: halaman tampil tanpa CSS/JS). Jadi halaman TIDAK dibuka ulang per order:
+// daftar 對帳單 diambil sekali, tiap 對帳單詳情 dibaca sekali (HTML saja, dengan jeda), lalu semua order dicocokkan dari situ.
+// 對帳單 yang sudah 匯款成功 tidak berubah lagi, jadi disimpan di chrome.storage.local.
+const PAY_STORE = 'kbiIopenStatements';
+const PAY_MONTHS = 6;
+const PAY_LIST_REUSE_MS = 10 * 60000;
+const PAY_GAP_MS = 400; // jeda antar 對帳單詳情
+const PAY_LIMIT_WAIT_MS = 5 * 60000; // setelah 429: jangan kirim permintaan apa pun selama ini
+const PAID = '匯款成功';
 // Kolom biaya iOPEN di 對帳單詳情 (ditulis negatif: "- $ 38")
 const PAY_FEE_COLS = ['物流處理費', '金流手續費', '行銷服務費', '行銷推廣費', '行銷活動費'];
 const isoDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -158,97 +163,126 @@ const money = (s) => {
   return m ? Number(m[2].replace(/,/g, '')) * (m[1] ? -1 : 1) : null;
 };
 
-async function paymentStatementList(orderNo) {
-  const form = await waitFor(() => document.forms.formSearch, 15000);
-  if (!form) throw new Error('Form pencarian 對帳單 iOPEN tidak ditemukan. Pastikan sudah login 賣家中心.');
+let payLimitedUntil = 0;
+let payLoading = null;
+let payIndex = null; // { at, statements: [{ no, status, paidDate, rows }] }
 
-  let mark = null;
-  try {
-    mark = JSON.parse(sessionStorage.getItem(PAY_KEY) || 'null');
-  } catch {}
-  if (!mark || mark.orderNo !== orderNo || Date.now() - mark.at > PAY_FRESH_MS) {
-    // Cari 對帳單 yang memuat order ini, 1 tahun ke belakang (bawaan halaman hanya 3 bulan)
-    sessionStorage.setItem(PAY_KEY, JSON.stringify({ orderNo, at: Date.now() }));
-    const from = new Date();
-    from.setFullYear(from.getFullYear() - 1);
-    form.s_no_type.value = 'order_uid';
-    form.s_no.value = orderNo;
-    form.s_date_start.value = isoDate(from);
-    form.s_date_end.value = isoDate(new Date());
-    if (form.r_status) form.r_status.value = ''; // tab 全部
-    (document.getElementById('search-btn-short') || form.querySelector('button[type=submit]')).click();
-    return null; // halaman dimuat ulang, RUN berikutnya membaca hasilnya
-  }
-  sessionStorage.removeItem(PAY_KEY);
-
-  const loaded = await waitFor(
-    () => document.querySelector('li.admweb-v2-orderlist__card') || document.querySelector('#pic-content .admweb-v2-NoData'),
-    15000
-  );
-  if (!loaded) throw new Error('Daftar 對帳單 iOPEN tidak termuat.');
-  const cards = [...document.querySelectorAll('li.admweb-v2-orderlist__card')]
-    .map((card) => {
-      const cells = [...card.querySelectorAll('td')].map(text);
-      return { status: cells[4] || '', link: card.querySelector('a.admweb-v2-account__table_status-link') };
-    })
-    .filter((c) => c.link);
-  if (cards.length === 0) return { transferred: false, status: 'Belum masuk 對帳單' };
-
-  const paid = cards.filter((c) => c.status === '匯款成功');
-  if (paid.length === 0) return { transferred: false, status: `對帳單 ${cards.map((c) => c.status || '?').join(', ')}` };
-  if (paid.length > 1) throw new Error(`Order ada di ${paid.length} 對帳單 匯款成功, cek manual.`);
-  location.assign(paid[0].link.href);
-  return null; // pindah ke 對帳單詳情
+async function payFetch(query, body) {
+  const res = await fetch(`${location.origin}${location.pathname}?${query}`, body ? { method: 'POST', body, headers: { 'X-Requested-With': 'XMLHttpRequest' } } : {});
+  if (res.status === 429) payLimitedUntil = Date.now() + PAY_LIMIT_WAIT_MS;
+  checkPayLimit();
+  if (!res.ok) throw new Error(`iOPEN Mall menjawab error ${res.status}. Coba lagi nanti.`);
+  return res.text();
 }
 
-async function paymentStatementDetail(orderNo) {
-  const tables = await waitFor(() => {
-    const t = [...document.querySelectorAll('table.admweb-v2-account__order-basic')];
-    return t.length ? t : null;
-  }, 15000);
-  if (!tables) throw new Error('對帳單詳情 iOPEN tidak termuat.');
+function checkPayLimit() {
+  const left = payLimitedUntil - Date.now();
+  if (left > 0) throw new Error(`iOPEN Mall sedang membatasi permintaan (429). Coba lagi ${Math.ceil(left / 60000)} menit lagi.`);
+}
 
+async function payStatementList() {
+  const from = new Date();
+  from.setMonth(from.getMonth() - PAY_MONTHS);
+  const list = [];
+  for (let page = 1, pages = 1; page <= pages; page++) {
+    const raw = await payFetch('action=account_statement_pic', new URLSearchParams({
+      myAct: 'GET_LIST', r_status: '', billing_org: '', s_date_start: isoDate(from), s_date_end: isoDate(new Date()),
+      s_no_type: '', s_no: '', PageIdx: String(page), is_search: '',
+    }));
+    let data = null;
+    try {
+      data = JSON.parse(raw);
+    } catch {}
+    if (!Array.isArray(data?.billing_list)) throw new Error('Daftar 對帳單 iOPEN tidak terbaca. Pastikan sudah login 賣家中心.');
+    pages = Number(data.total_page) || 1;
+    for (const b of data.billing_list) list.push({ no: b.wbilm_no, status: b.r_status_desc });
+  }
+  return list;
+}
+
+function parseStatement(html, no) {
+  const page = new DOMParser().parseFromString(html, 'text/html');
   const info = {};
-  for (const dt of document.querySelectorAll('dl.admweb-v2-account__info dt')) info[text(dt)] = text(dt.nextElementSibling);
-  if (info['匯款狀態'] !== '匯款成功') return { transferred: false, status: `對帳單 ${info['匯款狀態'] || '?'}` };
-  const paidDate = slashDate(info['匯款時間']);
-  if (!paidDate) throw new Error('匯款時間 di 對帳單詳情 tidak terbaca.');
+  for (const dt of page.querySelectorAll('dl.admweb-v2-account__info dt')) info[text(dt)] = text(dt.nextElementSibling);
+  if (info['對帳單編號'] !== no) throw new Error(`對帳單詳情 ${no} iOPEN tidak terbaca. Pastikan sudah login 賣家中心.`);
 
-  for (const table of tables) {
+  const rows = [];
+  for (const table of page.querySelectorAll('table.admweb-v2-account__order-basic')) {
     const head = [...table.rows[0].cells].map(text);
-    const col = head.indexOf('撥款金額');
-    const orderCol = head.findIndex((h) => h.startsWith('訂單編號'));
     for (const row of [...table.rows].slice(1)) {
-      if (!text(row.cells[orderCol]).split(' ').includes(orderNo)) continue;
-      const amount = money(text(row.cells[col]));
-      if (amount == null) throw new Error('撥款金額 order ini tidak terbaca.');
-      // Rincian potongan, supaya ERP bisa mencatat biaya yang belum ada di SO (mis. 金流手續費 2,5% sejak Okt 2026)
-      const cellOf = (name) => {
+      const cell = (name) => {
         const i = head.findIndex((h) => h.startsWith(name));
-        return i < 0 ? null : money(text(row.cells[i]));
+        return i < 0 ? '' : text(row.cells[i]);
       };
-      const fees = PAY_FEE_COLS.map(cellOf);
-      const platformFee = fees.includes(null) ? null : -fees.reduce((a, b) => a + b, 0);
-      return { transferred: true, paidDate, amount, orderAmount: cellOf('訂單金額'), platformFee, statementNo: info['對帳單編號'] };
+      const fees = PAY_FEE_COLS.map((name) => money(cell(name)));
+      rows.push({
+        ids: cell('訂單編號').split(' '), // nomor order + nomor resi
+        amount: money(cell('撥款金額')),
+        // Rincian potongan, supaya ERP bisa mencatat biaya yang belum ada di SO (mis. 金流手續費 2,5% sejak Okt 2026)
+        orderAmount: money(cell('訂單金額')),
+        platformFee: fees.includes(null) ? null : -fees.reduce((a, b) => a + b, 0),
+      });
     }
   }
-  throw new Error(`Order ${orderNo} tidak ada di 對帳單詳情 ${info['對帳單編號'] || ''}.`);
+  return { no, status: info['匯款狀態'] || '?', paidDate: slashDate(info['匯款時間']), rows };
+}
+
+// Satu pembacaan untuk semua order: kalau order sebelumnya timeout, order berikutnya menunggu pembacaan yang sama
+function loadPayIndex() {
+  if (payIndex && Date.now() - payIndex.at < PAY_LIST_REUSE_MS) return payIndex.statements;
+  payLoading ||= readPayIndex().finally(() => { payLoading = null; });
+  return payLoading;
+}
+
+async function readPayIndex() {
+  const list = await payStatementList();
+  const stored = (await chrome.storage.local.get(PAY_STORE))[PAY_STORE] || {};
+  const paid = {}; // hanya yang masih ada di daftar, supaya simpanan tidak terus membesar
+  for (const { no } of list) if (stored[no]) paid[no] = stored[no];
+  const statements = [];
+  for (const { no } of list) {
+    let st = paid[no];
+    if (!st) {
+      await sleep(PAY_GAP_MS);
+      st = parseStatement(await payFetch(`action=account_statement_detail_pic&wbilm_no=${encodeURIComponent(no)}`), no);
+      if (st.status === PAID && st.paidDate && st.rows.length) {
+        // Disimpan satu per satu: kalau terputus di tengah, percobaan berikutnya melanjutkan
+        paid[no] = st;
+        await chrome.storage.local.set({ [PAY_STORE]: paid });
+      }
+    }
+    statements.push(st);
+  }
+  payIndex = { at: Date.now(), statements };
+  return statements;
 }
 
 async function runPayment(orderNo) {
-  const action = new URLSearchParams(location.search).get('action');
-  if (action === 'account_statement_pic') return paymentStatementList(orderNo);
-  if (action === 'account_statement_detail_pic') return paymentStatementDetail(orderNo);
-  throw new Error('Halaman iOPEN Mall tidak dikenali. Pastikan sudah login 賣家中心.');
+  if (!isPaymentPage()) throw new Error('Halaman iOPEN Mall tidak dikenali. Pastikan sudah login 賣家中心.');
+  checkPayLimit();
+  const found = (await loadPayIndex()).flatMap((st) => st.rows.filter((r) => r.ids.includes(orderNo)).map((row) => ({ st, row })));
+  if (found.length === 0) return { transferred: false, status: `Belum masuk 對帳單 (${PAY_MONTHS} bulan terakhir)` };
+  const paid = found.filter((f) => f.st.status === PAID);
+  if (paid.length === 0) return { transferred: false, status: `對帳單 ${found.map((f) => f.st.status).join(', ')}` };
+  if (paid.length > 1) throw new Error(`Order ada di ${paid.length} baris 對帳單 匯款成功, cek manual.`);
+  const { st, row } = paid[0];
+  if (!st.paidDate) throw new Error('匯款時間 di 對帳單詳情 tidak terbaca.');
+  if (row.amount == null) throw new Error('撥款金額 order ini tidak terbaca.');
+  return { transferred: true, paidDate: st.paidDate, amount: row.amount, orderAmount: row.orderAmount, platformFee: row.platformFee, statementNo: st.no };
 }
+
+const isPaymentPage = () => new URLSearchParams(location.search).get('action') === 'account_statement_pic';
+
+// Halaman 對帳單 yang sudah terbuka dipakai langsung untuk order berikutnya, tanpa refresh
+chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  if (msg?.type === 'PING') sendResponse({ ready: isPaymentPage() });
+});
 
 chrome.runtime.onMessage.addListener((msg) => {
   if (msg?.type !== 'RUN' || msg.platform !== 'iopen' || msg.action !== 'payment') return;
   runPayment(msg.orderNo)
-    .then((payment) => {
-      if (payment) chrome.runtime.sendMessage({ type: 'DONE', ok: true, payment });
-    })
-    .catch((err) => chrome.runtime.sendMessage({ type: 'DONE', ok: false, error: err.message }));
+    .then((payment) => chrome.runtime.sendMessage({ type: 'DONE', ok: true, payment }))
+    .catch((err) => chrome.runtime.sendMessage({ type: 'DONE', ok: false, noRetry: true, error: err.message }));
 });
 
 chrome.runtime.onMessage.addListener((msg) => {

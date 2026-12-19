@@ -32,9 +32,11 @@ memposting pelunasan (akun 1101 Cash: NTD); kalau berbeda, baris ditandai selisi
 4. Kalau sama → ERP langsung memposting pelunasan (akun 1101 Cash: NTD) dengan tanggal 款項已完成轉帳.
 
 ### iOPEN Mall
-1. Di tab kerja iOPEN: 帳務管理 → 對帳單 → 訂單編號 = nomor order, 對帳單日期 1 tahun ke belakang, tab 全部.
-2. Harus ada 對帳單 berstatus **匯款成功**. Kalau belum (匯款中 / belum masuk 對帳單) → baris ditandai statusnya.
-3. Klik 對帳單詳情 → baris order itu → **撥款金額** dibandingkan dengan sisa outstanding ERP.
+1. Di tab kerja iOPEN: 帳務管理 → 對帳單. Daftar 對帳單 6 bulan terakhir diambil sekali (dipakai ulang 10 menit), lalu tiap
+   對帳單詳情 dibaca sekali dengan jeda; yang sudah 匯款成功 disimpan. Halaman tidak dibuka ulang per order, karena iOPEN
+   membatasi permintaan (HTTP 429, halaman tampil polos tanpa CSS). Kalau kena 429, berhenti dulu 5 menit.
+2. Order harus ada di 對帳單 berstatus **匯款成功**. Kalau belum (匯款中 / belum masuk 對帳單) → baris ditandai statusnya.
+3. **撥款金額** di baris order itu dibandingkan dengan sisa outstanding ERP.
 4. Kalau 撥款金額 lebih kecil hanya karena biaya iOPEN yang belum tercatat di SO (mis. 金流手續費 2,5%), dan 訂單金額 sama
    dengan yang dibayar pembeli di ERP, selisihnya dicatat ke Beban Biaya Platform lalu pelunasan diposting sebesar 撥款金額.
 5. Tanggal posting = 匯款時間 對帳單.
