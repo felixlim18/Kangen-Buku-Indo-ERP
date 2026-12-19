@@ -47,7 +47,7 @@ import {
 import { Book, SalesOrder, SalesOrderItem, InventoryRecord, OrderTypeConfig, ChannelConfig, PlatformOrderConfig, LogisticsConfig, BusinessPartner } from '../types';
 import { confirmSalesOrderTransaction, isUnpaidTransferOrder, generateOrderCode, completeSalesOrderTransaction, reverseSalesOrderTransaction, splitSalesOrderTransaction, processMarketplaceRefundTransaction, hasSalesOrderPayment, cancelTertinggalChildOrderTransaction } from '../lib/db-helpers';
 import { packOrders, revertOrder, setPinned, shipOrder, type BatchResult } from '../lib/sales-actions';
-import { autoKemasSkipReason, buildPendingQueue, getKemasItems, getOrderResi, getShipBlockers, hasUnmatchedBook } from '../lib/sales-queue';
+import { autoKemasSkipReason, buildPendingQueue, getKemasItems, getOrderResi, getShipBlockers, hasUnmatchedBook, matchesSearch } from '../lib/sales-queue';
 import { revertTarget } from '../lib/sales-row-view';
 import { formatNTD, formatDiscount, formatInputWithCommas, cleanCommas } from '../lib/decimal-utils';
 import { getCurrentKontrolStokForBook, getPhysicalOnHandStockForBook } from "../lib/inventory-utils";
@@ -58,6 +58,7 @@ import { useModalEsc, getModalOverlayClass, MODAL_TIERS } from '../lib/use-modal
 import { SalesOrderDetailDrawer } from './sales/SalesOrderDetailDrawer';
 import { SalesOrderMobileCard } from './sales/SalesOrderMobileCard';
 import { SalesOrderMobileFilter } from './sales/SalesOrderMobileFilter';
+import { SalesDesktop, type OrderWindow } from './sales/desktop/SalesDesktop';
 import {
   Plus,
   Search,
@@ -70,7 +71,6 @@ import {
   X,
   ChevronRight,
   ChevronDown,
-  ChevronUp,
   Printer,
   Calendar,
   Layers,
@@ -100,7 +100,6 @@ import {
   ShoppingCart,
   Menu,
   MoreHorizontal,
-  Pin,
   Package,
   GitFork,
   Loader2,
@@ -506,7 +505,11 @@ const QrCodeModal: React.FC<{
   );
 };
 
-export const SalesTab: React.FC = () => {
+interface SalesTabProps {
+  setTab?: (tab: string) => void;
+}
+
+export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
   const { profile, user } = useAuth();
   const { branding } = useSettings();
   const { sidebarHidden } = useSidebar();
@@ -1056,18 +1059,10 @@ export const SalesTab: React.FC = () => {
 
   // Table Filters & Search
   const [activeFilterTab, setActiveFilterTab] = useState<'Semua' | 'Pending' | 'Dikirim' | 'Berhasil' | 'Return' | 'Cancel'>('Semua');
-  const [globalSearch, setGlobalSearch] = useState('');
+  // Bisa dikirim dari tab lain (mis. OngkosKirimTab) lewat localStorage
+  const [globalSearch, setGlobalSearch] = useState(() => localStorage.getItem('search_sales_order_filter') || '');
+  useEffect(() => localStorage.removeItem('search_sales_order_filter'), []);
   const [isFilterDrawerOpen, setIsFilterDrawerOpen] = useState(false);
-
-  // Check for navigation filter from other tabs (e.g. OngkosKirimTab)
-  useEffect(() => {
-    const filter = localStorage.getItem('search_sales_order_filter');
-    if (filter) {
-      setGlobalSearch(filter);
-      setActiveFilterTab('Semua');
-      localStorage.removeItem('search_sales_order_filter');
-    }
-  }, []);
 
   // Advanced Filter Inputs
   // Filter lanjutan bisa pilih lebih dari satu nilai (kosong = semua)
@@ -1087,14 +1082,13 @@ export const SalesTab: React.FC = () => {
   const [appliedCourier, setAppliedCourier] = useState<string[]>([]);
   const [appliedDetails, setAppliedDetails] = useState('');
 
-  // Row Stepper Expand State
-  const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
   const [viewingOrderDetail, setViewingOrderDetail] = useState<SalesOrder | null>(null);
 
   // On tablet the order detail is a permanent pane beside the list, so the
   // modal must not also mount. This is the only layout decision made in JS —
   // everything else is CSS, so there is no flash of the wrong shell.
   const isTabletTier = useMediaQuery('(min-width: 768px) and (max-width: 1023.98px)');
+  const isDesktopTier = useMediaQuery('(min-width: 1024px)');
 
   // Overflow sheet holding the masthead's secondary actions on mobile, where
   // six buttons will not fit on one row.
@@ -1536,12 +1530,18 @@ export const SalesTab: React.FC = () => {
 
   // Filter dynamic config results
   const resolvedOrderTypes = (orderTypes.length > 0 || isConfigInitialized) ? orderTypes : DEFAULT_ORDER_TYPES.map((name, idx) => ({ id: `default_type_${idx}`, name }));
-  const resolvedChannels = (channels.length > 0 || isConfigInitialized) ? channels : DEFAULT_CHANNELS_WITH_COLOR.map((item, idx) => ({ id: `default_channel_${idx}`, name: item.name, color: item.color }));
+  const resolvedChannels = useMemo(
+    () => (channels.length > 0 || isConfigInitialized) ? channels : DEFAULT_CHANNELS_WITH_COLOR.map((item, idx) => ({ id: `default_channel_${idx}`, name: item.name, color: item.color })),
+    [channels, isConfigInitialized]
+  );
   const resolvedPlatforms = (platforms.length > 0 || isConfigInitialized) ? platforms : DEFAULT_PLATFORMS.map((name, idx) => ({ id: `default_platform_${idx}`, name }));
   // One entry per name: a duplicated master entry showed up twice in Opsi Pengiriman (FamilyMart).
-  const resolvedLogistics = (logistics.length > 0 || isConfigInitialized)
-    ? logistics.filter((l, idx) => logistics.findIndex(x => (x.name || '').trim().toLowerCase() === (l.name || '').trim().toLowerCase()) === idx)
-    : DEFAULT_LOGISTICS.map((name, idx) => ({ id: `default_logistik_${idx}`, name }));
+  const resolvedLogistics = useMemo(
+    () => (logistics.length > 0 || isConfigInitialized)
+      ? logistics.filter((l, idx) => logistics.findIndex(x => (x.name || '').trim().toLowerCase() === (l.name || '').trim().toLowerCase()) === idx)
+      : DEFAULT_LOGISTICS.map((name, idx) => ({ id: `default_logistik_${idx}`, name })),
+    [logistics, isConfigInitialized]
+  );
   const resolvedMarketplaces = (marketplaces.length > 0 || isConfigInitialized) ? marketplaces : DEFAULT_MARKETPLACES.map((name, idx) => ({ id: `default_marketplace_${idx}`, name }));
 
   // Target category based on buyerType in Orderan Baru form
@@ -3443,6 +3443,12 @@ export const SalesTab: React.FC = () => {
     setAppliedDetails('');
   };
 
+  const setDateRange = (start: Date | null, end: Date | null, label?: string) => {
+    setGlobalStartDate(start);
+    setGlobalEndDate(end);
+    if (label) setGlobalDateLabel(label);
+  };
+
   // Filter / pencarian / tanggal berubah -> kembali ke halaman 1 (halaman lama bisa melebihi jumlah halaman hasil baru)
   useEffect(() => {
     setCurrentPage(1);
@@ -3509,6 +3515,7 @@ export const SalesTab: React.FC = () => {
 
   // 1. Filter by Active Filter Tab (Status row selector)
   const statusFiltered = useMemo(() => {
+    if (isDesktopTier) return []; // desktop memakai desktopOrders
     if (activeFilterTab === 'Pending') return pendingOrders;
     if (activeFilterTab === 'Dikemas') return packedOrders;
     if (activeFilterTab === 'Dikirim') return shippedOrders;
@@ -3516,26 +3523,10 @@ export const SalesTab: React.FC = () => {
     if (activeFilterTab === 'Return') return returnedOrders;
     if (activeFilterTab === 'Cancel') return cancelledOrders;
     return dateFilteredOrders;
-  }, [activeFilterTab, pendingOrders, packedOrders, shippedOrders, completedOrders, returnedOrders, cancelledOrders, dateFilteredOrders]);
+  }, [isDesktopTier, activeFilterTab, pendingOrders, packedOrders, shippedOrders, completedOrders, returnedOrders, cancelledOrders, dateFilteredOrders]);
 
   // 2. Filter by Global Search & Applied Advanced filters
-  const searchedOrders = statusFiltered.filter((order) => {
-    // Global search match
-    if (globalSearch.trim()) {
-      const gs = globalSearch.toLowerCase();
-      const matchCode = order.orderCode?.toLowerCase().includes(gs);
-      const matchName = order.customerName?.toLowerCase().includes(gs);
-      const matchPlatform = order.customerPlatformName?.toLowerCase().includes(gs);
-      const matchPhone = order.phoneNumber?.toLowerCase().includes(gs);
-      const matchOrderNum = order.orderNumber?.toLowerCase().includes(gs);
-      const matchItem = order.items?.some(it => it.bookName?.toLowerCase().includes(gs));
-      const matchResi = order.shipment?.shippingNumber?.toLowerCase().includes(gs);
-      const matchDetails = order.pickupDetails?.toLowerCase().includes(gs);
-      if (!matchCode && !matchName && !matchPlatform && !matchPhone && !matchOrderNum && !matchItem && !matchResi && !matchDetails) {
-        return false;
-      }
-    }
-
+  const passesAdvancedFilters = (order: SalesOrder): boolean => {
     // Tiap filter bisa berisi beberapa pilihan: order lolos kalau cocok dengan SALAH SATU pilihan
     const matchesAny = (picked: string[], ...values: any[]) => {
       const keys = new Set(values.map(filterKey).filter(Boolean));
@@ -3569,10 +3560,18 @@ export const SalesTab: React.FC = () => {
     }
 
     return true;
-  });
+  };
 
-  // State for row hover tracking
-  const [hoveredRowId, setHoveredRowId] = useState<string | null>(null);
+  const searchedOrders = statusFiltered.filter((order) => matchesSearch(order, globalSearch) && passesAdvancedFilters(order));
+
+  // Desktop: semua status sekaligus. Filter tanggal memakai tanggal kejadian tiap status (Dikirim = tanggal kirim, dst.).
+  const desktopOrders = useMemo(
+    () => isDesktopTier
+      ? [pendingOrders, packedOrders, shippedOrders, completedOrders, returnedOrders, cancelledOrders].flat().filter(passesAdvancedFilters)
+      : [],
+    [isDesktopTier, pendingOrders, packedOrders, shippedOrders, completedOrders, returnedOrders, cancelledOrders,
+      appliedPlatform, appliedSumber, appliedCourier, appliedDetails, resolvedLogistics]
+  );
 
   // Overdue calculation helper (Khusus orderan status Pending)
   const getOverdueDays = (order: SalesOrder): number => {
@@ -4500,7 +4499,7 @@ export const SalesTab: React.FC = () => {
   };
 
   // Order detail body. Rendered inside a modal on mobile/desktop and inside the
-  // tablet master-detail pane. Kept as a local render function (like renderStepper)
+  // tablet master-detail pane. Kept as a local render function
   // so it keeps closing over the ~20 handlers and lookups it needs, rather than
   // threading them through props.
   const renderOrderDetail = (o: SalesOrder) => {
@@ -5323,112 +5322,133 @@ export const SalesTab: React.FC = () => {
     );
   };
 
-  const renderStepper = (order: SalesOrder) => {
-    const formatDateStyle = (dt: any) => {
-      if (!dt) return '';
-      let dateObj: Date | null = null;
-      if (dt.seconds) {
-        dateObj = new Date(dt.seconds * 1000);
-      } else if (dt instanceof Date) {
-        dateObj = dt;
-      } else if (typeof dt === 'string' || typeof dt === 'number') {
-        dateObj = new Date(dt);
-      }
-      if (!dateObj || isNaN(dateObj.getTime())) {
-        return '';
-      }
-      const yyyy = dateObj.getFullYear();
-      const mm = String(dateObj.getMonth() + 1).padStart(2, '0');
-      const dd = String(dateObj.getDate()).padStart(2, '0');
-      return `${yyyy}/${mm}/${dd}`;
-    };
+  /** Isi Filter di tablet dan desktop. Di desktop tanggalnya ikut di sini karena tidak ada kartu ringkasan lagi. */
+  const renderAdvancedFilter = (withDate: boolean) => (
+    <div className="bg-neutral-50 dark:bg-neutral-950 p-5 rounded-xl border border-neutral-200 dark:border-neutral-800 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 lg:grid-cols-4 xl:grid-cols-5 gap-4 items-end animate-fadeIn">
+      {withDate && (
+        <div className="space-y-1 col-span-full">
+          <label className="text-[10px] font-bold capitalize text-neutral-500 tracking-wider">Tanggal</label>
+          <DateRangePicker startDate={globalStartDate} endDate={globalEndDate} presetLabel={globalDateLabel} onChange={setDateRange} />
+        </div>
+      )}
 
-    // Determine the pathway
-    let steps: { key: string; label: string; date: any; isCompleted: boolean; isCurrent: boolean }[] = [];
-
-    const dateMenunggu = order.orderDate || order.createdAt;
-    const datePacked = order.packedAt;
-    const dateDikirim = order.shippedAt || order.shipment?.arrangedAt || order.shipment?.shippingDate;
-    const dateReturn = order.returnedAt;
-    const dateDiambil = order.diambilAt;
-    const dateCancel = order.cancelledAt;
-    const dateSelesai = order.completedAt;
-
-    if (order.status === 'cancelled' && order.precedingStatus === 'returned') {
-      // Cancelled via Return Pipeline Timeline (5 steps)
-      steps = [
-        { key: 'menunggu', label: 'Pending', date: dateMenunggu, isCompleted: true, isCurrent: false },
-        { key: 'packed', label: 'Dikemas', date: datePacked, isCompleted: true, isCurrent: false },
-        { key: 'dikirim', label: 'Dikirim', date: dateDikirim, isCompleted: true, isCurrent: false },
-        { key: 'return', label: 'Return', date: dateReturn, isCompleted: true, isCurrent: false },
-        { key: 'cancel', label: 'Cancel', date: dateCancel || dateDiambil, isCompleted: true, isCurrent: true }
-      ];
-    } else if (order.status === 'returned') {
-      // Standard Return Workflow Timeline (4 steps)
-      steps = [
-        { key: 'menunggu', label: 'Pending', date: dateMenunggu, isCompleted: true, isCurrent: false },
-        { key: 'packed', label: 'Dikemas', date: datePacked, isCompleted: true, isCurrent: false },
-        { key: 'dikirim', label: 'Dikirim', date: dateDikirim, isCompleted: true, isCurrent: false },
-        { key: 'return', label: 'Return', date: dateReturn, isCompleted: true, isCurrent: true }
-      ];
-    } else if (order.status === 'cancelled') {
-      // Direct Cancellation Pipeline Timeline (2 steps: Menunggu -> Cancel)
-      steps = [
-        { key: 'menunggu', label: 'Pending', date: dateMenunggu, isCompleted: true, isCurrent: false },
-        { key: 'cancel', label: 'Cancel', date: dateCancel, isCompleted: true, isCurrent: true }
-      ];
-    } else {
-      // Default/Normal: Pending -> Dikemas -> Dikirim -> Selesai
-      const isDraftActive = true;
-      const isPackedActive = order.status === 'packed' || order.status === 'shipped' || order.status === 'completed';
-      const isShippedActive = order.status === 'shipped' || order.status === 'completed';
-      const isCompletedActive = order.status === 'completed';
-
-      steps = [
-        { key: 'menunggu', label: 'Pending', date: dateMenunggu, isCompleted: isDraftActive, isCurrent: order.status === 'draft' || !order.status },
-        { key: 'packed', label: 'Dikemas', date: datePacked, isCompleted: isPackedActive, isCurrent: order.status === 'packed' },
-        { key: 'dikirim', label: 'Dikirim', date: dateDikirim, isCompleted: isShippedActive, isCurrent: order.status === 'shipped' },
-        { key: 'completed', label: 'Selesai', date: dateSelesai, isCompleted: isCompletedActive, isCurrent: order.status === 'completed' }
-      ];
-    }
-
-    return (
-      <div className="w-full flex items-center justify-between relative mt-2 mb-4 font-text max-w-2xl mx-auto">
-        {steps.map((st, i) => {
-          const isActive = st.isCompleted;
-          const isCurrent = st.isCurrent;
-          const dateStr = formatDateStyle(st.date);
-          return (
-            <div key={st.key} className="flex flex-col items-center flex-1 relative">
-              {/* Connected Connector Line */}
-              {i > 0 && (
-                <div className={`absolute right-1/2 left-[-50%] top-3.5 -translate-y-1/2 h-1 z-0 ${isActive ? 'bg-brand-600' : 'bg-neutral-200 dark:bg-neutral-800'
-                  }`} />
-              )}
-              {/* Node Circle */}
-              <div className={`h-7 w-7 rounded-full flex items-center justify-center text-xs font-bold transition-all duration-300 relative z-10 ${isCurrent
-                ? 'bg-brand-600 text-white ring-4 ring-brand-500/20'
-                : isActive
-                  ? 'bg-brand-500 text-white'
-                  : 'bg-neutral-200 text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400'
-                }`}>
-                {i + 1}
-              </div>
-              <span className={`text-[10px] mt-1.5 font-semibold uppercase tracking-wider relative z-10 ${isActive ? 'text-brand-600 dark:text-brand-400 font-extrabold' : 'text-neutral-400'
-                }`}>
-                {st.label}
-              </span>
-              {/* Automated Real-time Timestamp Layout System */}
-              {dateStr && (
-                <span className="text-[9px] text-neutral-400 dark:text-neutral-500 font-medium tracking-normal mt-0.5 relative z-10">
-                  {dateStr}
-                </span>
-              )}
-            </div>
-          );
-        })}
+      {/* 1. Platform Order */}
+      <div className="space-y-1">
+        <label className="text-[10px] font-bold capitalize text-neutral-500 tracking-wider">Platform Order</label>
+        <MultiSelectDropdown
+          ariaLabel="Filter Platform Order"
+          placeholder="Semua Platform"
+          groups={[{ options: filterPlatformOptions }]}
+          selected={platformFilterInput}
+          onChange={setPlatformFilterInput}
+        />
       </div>
-    );
+
+      {/* 2. Sumber Order */}
+      <div className="space-y-1">
+        <label className="text-[10px] font-bold capitalize text-neutral-500 tracking-wider">Sumber Order</label>
+        <MultiSelectDropdown
+          ariaLabel="Filter Sumber Order"
+          placeholder="Semua Sumber Order"
+          groups={[
+            { label: 'Sumber orderan', options: filterChannelOptions },
+            { label: 'Kampanye iklan', options: filterCampaignOptions },
+          ]}
+          selected={sumberFilterInput}
+          onChange={setSumberFilterInput}
+        />
+      </div>
+
+      {/* 3. Opsi Pengiriman */}
+      <div className="space-y-1">
+        <label className="text-[10px] font-bold capitalize text-neutral-500 tracking-wider">Opsi Pengiriman</label>
+        <MultiSelectDropdown
+          ariaLabel="Filter Opsi Pengiriman"
+          placeholder="Semua Pengiriman"
+          groups={[{ options: filterCourierOptions }]}
+          selected={courierInput}
+          onChange={setCourierInput}
+        />
+      </div>
+
+      {/* 4. Detail Alamat / Catatan */}
+      <div className="space-y-1">
+        <label className="text-[10px] font-bold capitalize text-neutral-500 tracking-wider">Detail Alamat / Catatan</label>
+        <input
+          type="text"
+          placeholder="Cari isi alamat / note..."
+          value={detailsInput}
+          onChange={(e) => setDetailsInput(e.target.value)}
+          className="w-full px-3 py-1.5 text-xs bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-lg text-neutral-800 dark:text-white"
+        />
+      </div>
+
+      {/* 5. Action Buttons */}
+      <div className="md:col-span-1 lg:col-span-full xl:col-span-1 flex gap-2 w-full justify-end">
+        <button
+          type="button"
+          onClick={() => {
+            handleResetAdvancedFilters();
+            if (withDate) setDateRange(null, null, 'Semua');
+          }}
+          className="px-3 py-1.5 text-xs font-semibold text-neutral-500 hover:text-neutral-700 dark:text-neutral-400 border border-neutral-200 dark:border-neutral-800 rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-850 cursor-pointer"
+        >
+          Reset
+        </button>
+        <button
+          type="button"
+          onClick={handleApplyAdvancedFilters}
+          className="px-4 py-1.5 text-xs font-bold text-white bg-[#2b5a9e] hover:bg-[#1e4275] rounded-lg shadow-xs cursor-pointer"
+        >
+          {withDate ? 'Terapkan' : 'Search'}
+        </button>
+      </div>
+    </div>
+  );
+  const filterCount = [appliedPlatform.length, appliedSumber.length, appliedCourier.length, appliedDetails.trim(), globalStartDate || globalEndDate]
+    .filter(Boolean).length;
+
+  // ===== Layar desktop (SalesDesktop) =====
+  const channelColor = useCallback(
+    (name: string) => getChannelColor(name, resolvedChannels.find(c => (c.name || '').toLowerCase() === name.toLowerCase())),
+    [resolvedChannels]
+  );
+  const openOrderWindow = (key: OrderWindow, order: SalesOrder) => {
+    switch (key) {
+      case 'edit': return handleEditOrderClick(order);
+      case 'packNow': return openKemas(order);
+      case 'ship': return openProsesKirim(order);
+      case 'print': return handleQrOrPrintResi(order);
+      case 'complete': return openSelesaiConfirm(order);
+      case 'return': return handleTransitionToReturned(order.id);
+      case 'pickedUp': return openDiambilConfirm(order);
+      case 'revert': return openRevertConfirm(order);
+      case 'split': return handleOpenSplitOrderModal(order);
+      case 'invoice': return setPrintInvoiceOrder(order);
+      case 'reco': return openRecommendation(order);
+      case 'iopen': return handleIopenOrder(order, false);
+      case 'remove': return handleDeleteOrder(order);
+      case 'detail': return setViewingOrderDetail(order);
+      case 'transfer': // dibaca IncomeTab
+        localStorage.setItem('open_income_order', order.id);
+        return setTab?.('income');
+    }
+  };
+  // Jendela yang menutup lewat pendengar Esc lama, jadi tidak tercatat di modal-stack
+  const isUnlistedWindowOpen = isNewOrderOpen || isProsesConfirmOpen || !!(
+    viewingOrderDetail || confirmingKemasOrder || confirmingCustomerPreKemasOrder || confirmingSelesaiOrderId || confirmingDiambilOrder || revertConfirmState
+  );
+  const desktopTools = [
+    ...(isOwner ? [{ label: 'Auto iOPEN', on: !!iopenAutoSettings?.enabled, run: handleToggleIopenAuto }] : []),
+    { label: 'Checklist packing', run: () => setIsChecklistOpen(true) },
+    ...(hasPerm('sales.prosesMassal') ? [{ label: 'Proses Massal', run: () => setIsBulkProcessOpen(true) }] : []),
+    { label: 'Import Excel', run: () => setIsImportModalOpen(true) },
+    { label: 'Export CSV', run: exportSalesToCSV },
+    { label: 'Manage', run: () => setIsManageConfigOpen(true) },
+  ];
+  const cancelPullShopee = () => {
+    setShopeePullProgress('Membatalkan…');
+    cancelShopeeImport();
   };
 
   const currentManageList = manageActiveTab === 'type'
@@ -5469,6 +5489,40 @@ export const SalesTab: React.FC = () => {
 
   return (
     <div className="space-y-4">
+      {isDesktopTier && (
+        <SalesDesktop
+          orders={orders}
+          visible={desktopOrders}
+          loading={!ordersLoaded}
+          stock={stockState}
+          onRetryStock={() => { setStockState('loading'); loadStockData(); }}
+          stockOf={stockOf}
+          books={books}
+          couriers={resolvedLogistics}
+          channelColor={channelColor}
+          canEdit={isStaffValue}
+          canViewAmount={canViewAmount}
+          canIncome={hasPerm('income')}
+          initialQuery={globalSearch}
+          filterCount={filterCount}
+          filterPanel={renderAdvancedFilter(true)}
+          pull={{
+            busy: isPullingShopee,
+            text: shopeePullProgress,
+            start: handlePullShopeeOrders,
+            cancel: isPullingShopee && !shopeePullProgress.startsWith('Menyimpan') ? cancelPullShopee : undefined,
+          }}
+          tools={desktopTools}
+          onNewOrder={openNewOrder}
+          onWindow={openOrderWindow}
+          working={iopenBusy || (printingResiOrderId ? { id: printingResiOrderId, text: 'Mencetak resi' } : null)}
+          bulkOpen={isBulkProcessOpen}
+          windowOpen={isUnlistedWindowOpen}
+        />
+      )}
+
+      {/* ===== HP dan tablet. Isi blok ini tidak digeser ke kanan supaya riwayat git-nya tetap terbaca. ===== */}
+      {!isDesktopTier && <>
       {/* Portal for Mobile Topbar Actions */}
       {portalTarget && isMobileScreen && isStaffValue && createPortal(
         <button
@@ -5526,7 +5580,7 @@ export const SalesTab: React.FC = () => {
               {isPullingShopee && !shopeePullProgress.startsWith('Menyimpan') && (
                 <button
                   id="cancel-pull-shopee-button"
-                  onClick={() => { setShopeePullProgress('Membatalkan…'); cancelShopeeImport(); }}
+                  onClick={cancelPullShopee}
                   className="h-[34px] px-3 rounded-[8px] bg-white dark:bg-neutral-900 border border-red-200 dark:border-red-900 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950 transition flex items-center gap-1.5 shrink-0 cursor-pointer text-[12.5px] font-medium"
                   title="Hentikan penarikan; order yang sudah terbaca tetap disimpan sebagai Draft"
                 >
@@ -5663,7 +5717,6 @@ export const SalesTab: React.FC = () => {
             type="button"
             onClick={() => {
               setActiveFilterTab('Semua');
-              setExpandedOrderId(null);
               setCurrentPage(1);
             }}
             className={`bg-white dark:bg-neutral-900 rounded-[8px] p-2 text-left transition duration-150 relative overflow-hidden cursor-pointer select-none border hover:bg-neutral-50 dark:hover:bg-neutral-800 ${activeFilterTab === 'Semua'
@@ -5693,7 +5746,6 @@ export const SalesTab: React.FC = () => {
             type="button"
             onClick={() => {
               setActiveFilterTab(activeFilterTab === 'Pending' ? 'Semua' : 'Pending');
-              setExpandedOrderId(null);
               setCurrentPage(1);
             }}
             className={`bg-white dark:bg-neutral-900 rounded-[8px] p-2 text-left transition duration-150 relative overflow-hidden cursor-pointer select-none border hover:bg-neutral-50 dark:hover:bg-neutral-800 ${activeFilterTab === 'Pending'
@@ -5723,7 +5775,6 @@ export const SalesTab: React.FC = () => {
             type="button"
             onClick={() => {
               setActiveFilterTab(activeFilterTab === 'Dikemas' ? 'Semua' : 'Dikemas');
-              setExpandedOrderId(null);
               setCurrentPage(1);
             }}
             className={`bg-white dark:bg-neutral-900 rounded-[8px] p-2 text-left transition duration-150 relative overflow-hidden cursor-pointer select-none border hover:bg-neutral-50 dark:hover:bg-neutral-800 ${activeFilterTab === 'Dikemas'
@@ -5753,7 +5804,6 @@ export const SalesTab: React.FC = () => {
             type="button"
             onClick={() => {
               setActiveFilterTab(activeFilterTab === 'Dikirim' ? 'Semua' : 'Dikirim');
-              setExpandedOrderId(null);
               setCurrentPage(1);
             }}
             className={`bg-white dark:bg-neutral-900 rounded-[8px] p-2 text-left transition duration-150 relative overflow-hidden cursor-pointer select-none border hover:bg-neutral-50 dark:hover:bg-neutral-800 ${activeFilterTab === 'Dikirim'
@@ -5783,7 +5833,6 @@ export const SalesTab: React.FC = () => {
             type="button"
             onClick={() => {
               setActiveFilterTab(activeFilterTab === 'Berhasil' || activeFilterTab === 'Selesai' ? 'Semua' : 'Berhasil');
-              setExpandedOrderId(null);
               setCurrentPage(1);
             }}
             className={`bg-white dark:bg-neutral-900 rounded-[8px] p-2 text-left transition duration-150 relative overflow-hidden cursor-pointer select-none border hover:bg-neutral-50 dark:hover:bg-neutral-800 ${activeFilterTab === 'Berhasil' || activeFilterTab === 'Selesai'
@@ -5813,7 +5862,6 @@ export const SalesTab: React.FC = () => {
             type="button"
             onClick={() => {
               setActiveFilterTab(activeFilterTab === 'Return' ? 'Semua' : 'Return');
-              setExpandedOrderId(null);
               setCurrentPage(1);
             }}
             className={`bg-white dark:bg-neutral-900 rounded-[8px] p-2 text-left transition duration-150 relative overflow-hidden cursor-pointer select-none border hover:bg-neutral-50 dark:hover:bg-neutral-800 ${activeFilterTab === 'Return'
@@ -5843,7 +5891,6 @@ export const SalesTab: React.FC = () => {
             type="button"
             onClick={() => {
               setActiveFilterTab(activeFilterTab === 'Cancel' ? 'Semua' : 'Cancel');
-              setExpandedOrderId(null);
               setCurrentPage(1);
             }}
             className={`bg-white dark:bg-neutral-900 rounded-[8px] p-2 text-left transition duration-150 relative overflow-hidden cursor-pointer select-none border hover:bg-neutral-50 dark:hover:bg-neutral-800 ${activeFilterTab === 'Cancel'
@@ -5913,94 +5960,7 @@ export const SalesTab: React.FC = () => {
           </button>
         </div>
 
-        {/* Expandable Advanced Filter Drawer */}
-        {isFilterDrawerOpen && (
-          <div className="bg-neutral-50 dark:bg-neutral-950 p-5 rounded-xl border border-neutral-200 dark:border-neutral-800 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-4 items-end animate-fadeIn">
-            {/* MOBILE ONLY: Date Picker in Filter Drawer */}
-            <div className="md:hidden col-span-full space-y-1">
-              <label className="text-[10px] font-bold capitalize text-neutral-500 tracking-wider">Tanggal Order</label>
-              <DateRangePicker
-                startDate={globalStartDate}
-                endDate={globalEndDate}
-                presetLabel={globalDateLabel}
-                onChange={(start, end, label) => {
-                  setGlobalStartDate(start);
-                  setGlobalEndDate(end);
-                  if (label) setGlobalDateLabel(label);
-                }}
-              />
-            </div>
-
-            {/* 1. Platform Order */}
-            <div className="space-y-1">
-              <label className="text-[10px] font-bold capitalize text-neutral-500 tracking-wider">Platform Order</label>
-              <MultiSelectDropdown
-                ariaLabel="Filter Platform Order"
-                placeholder="Semua Platform"
-                groups={[{ options: filterPlatformOptions }]}
-                selected={platformFilterInput}
-                onChange={setPlatformFilterInput}
-              />
-            </div>
-
-            {/* 2. Sumber Order */}
-            <div className="space-y-1">
-              <label className="text-[10px] font-bold capitalize text-neutral-500 tracking-wider">Sumber Order</label>
-              <MultiSelectDropdown
-                ariaLabel="Filter Sumber Order"
-                placeholder="Semua Sumber Order"
-                groups={[
-                  { label: 'Sumber orderan', options: filterChannelOptions },
-                  { label: 'Kampanye iklan', options: filterCampaignOptions },
-                ]}
-                selected={sumberFilterInput}
-                onChange={setSumberFilterInput}
-              />
-            </div>
-
-            {/* 3. Opsi Pengiriman */}
-            <div className="space-y-1">
-              <label className="text-[10px] font-bold capitalize text-neutral-500 tracking-wider">Opsi Pengiriman</label>
-              <MultiSelectDropdown
-                ariaLabel="Filter Opsi Pengiriman"
-                placeholder="Semua Pengiriman"
-                groups={[{ options: filterCourierOptions }]}
-                selected={courierInput}
-                onChange={setCourierInput}
-              />
-            </div>
-
-            {/* 4. Detail Alamat / Catatan */}
-            <div className="space-y-1">
-              <label className="text-[10px] font-bold capitalize text-neutral-500 tracking-wider">Detail Alamat / Catatan</label>
-              <input
-                type="text"
-                placeholder="Cari isi alamat / note..."
-                value={detailsInput}
-                onChange={(e) => setDetailsInput(e.target.value)}
-                className="w-full px-3 py-1.5 text-xs bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-lg text-neutral-800 dark:text-white"
-              />
-            </div>
-
-            {/* 5. Action Buttons */}
-            <div className="md:col-span-1 flex gap-2 w-full justify-end">
-              <button
-                type="button"
-                onClick={handleResetAdvancedFilters}
-                className="px-3 py-1.5 text-xs font-semibold text-neutral-500 hover:text-neutral-700 dark:text-neutral-400 border border-neutral-200 dark:border-neutral-800 rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-850 cursor-pointer"
-              >
-                Reset
-              </button>
-              <button
-                type="button"
-                onClick={handleApplyAdvancedFilters}
-                className="px-4 py-1.5 text-xs font-bold text-white bg-[#2b5a9e] hover:bg-[#1e4275] rounded-lg shadow-xs cursor-pointer"
-              >
-                Search
-              </button>
-            </div>
-          </div>
-        )}
+        {isFilterDrawerOpen && renderAdvancedFilter(false)}
       </div>
 
       {/* 4a. MOBILE SEARCH & FILTER BAR (<768px) */}
@@ -6008,7 +5968,6 @@ export const SalesTab: React.FC = () => {
         activeFilterTab={activeFilterTab}
         setActiveFilterTab={(tab) => {
           setActiveFilterTab(tab);
-          setExpandedOrderId(null);
           setCurrentPage(1);
         }}
         searchQuery={globalSearch}
@@ -6181,551 +6140,8 @@ export const SalesTab: React.FC = () => {
         </div>
       </div>
 
-      {/* 4. SHEET TABLE */}
+      {/* 4. Jumlah, nilai total, dan halaman */}
       <div className="kbi-sofoot bg-white dark:bg-neutral-900 border border-[#E7E1D2] dark:border-neutral-800 rounded-[14px] overflow-hidden shadow-xs">
-        {/* The table is desktop-only now — mobile has the card list, tablet has
-            the master–detail split. The foot bar below stays on every tier: it
-            carries the totals and pagination all three presentations need. */}
-        <div className="hidden lg:block overflow-x-auto">
-          <table className="w-full border-collapse table min-w-[960px]">
-            <thead>
-              <tr className="border-b border-[#E7E1D2] dark:border-neutral-800 bg-white dark:bg-neutral-900 text-[10.5px] font-semibold uppercase tracking-wider text-[#9ca3af]">
-                <th className="text-left py-3 px-4.5 w-[130px]">Order</th>
-                <th className="text-left py-3 px-4.5">Pembeli</th>
-                <th className="text-left py-3 px-4.5 w-[120px]">Sumber</th>
-                <th className="text-left py-3 px-4.5 w-[190px]">Pengiriman</th>
-                <th className="text-center py-3 px-4.5 w-[60px]">Qty</th>
-                <th className="text-right py-3 px-4.5 w-[135px]">Total</th>
-                <th className="text-left py-3 px-4.5 w-[110px]">Status</th>
-                <th className="text-right py-3 px-4.5 w-[180px]">Aksi</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#f3f4f6] dark:divide-neutral-800 text-sm">
-              {paginatedOrders.map((order, orderIdx) => {
-                const orderQty = (order.items || []).reduce((acc, it) => acc + (it.qty || 0), 0);
-                const orderDateMs = getOrderDateMs(order);
-                const formattedDate = orderDateMs ? new Date(orderDateMs).toLocaleDateString('zh-TW', { year: 'numeric', month: '2-digit', day: '2-digit' }) : 'N/A';
-
-                const shipDateMs = order.shipment?.shippingDate?.seconds
-                  ? order.shipment.shippingDate.seconds * 1000
-                  : (order.shippedAt?.seconds ? order.shippedAt.seconds * 1000 : null);
-                let shippedDateFormatted: string | null = null;
-                if (shipDateMs) {
-                  const sd = new Date(shipDateMs);
-                  shippedDateFormatted = `${sd.getFullYear()}/${String(sd.getMonth() + 1).padStart(2, '0')}/${String(sd.getDate()).padStart(2, '0')}`;
-                }
-
-                const overdueDays = getOverdueDays(order);
-                const isOverdue = overdueDays >= 15;
-                const isCritical = overdueDays >= 21;
-
-                const isReadyStock = checkIsReadyStock(order);
-
-                // Priority order for highlights:
-                // 1. Transaksi yang di Pinned
-                // 2. Orderan Stok Siap (Highlight Hijau)
-                // 3. Orderan Terlambat (Highlight Orange/Merah)
-                // 4. Normal
-                const isPinnedOrder = !!order.isPinned;
-                const showReadyStockHighlight = !isPinnedOrder && isReadyStock;
-                const showOverdueHighlight = !isPinnedOrder && !showReadyStockHighlight && isOverdue;
-
-                let cardBgClass = 'bg-white dark:bg-neutral-900 border-[#E7E1D2] dark:border-neutral-800';
-                if (order.isPinned) {
-                  cardBgClass = 'bg-amber-50 dark:bg-amber-900/10 border-amber-200 dark:border-amber-900/30';
-                } else if (showReadyStockHighlight) {
-                  cardBgClass = 'bg-emerald-50 dark:bg-emerald-900/10 border-emerald-200 dark:border-emerald-900/30';
-                } else if (showOverdueHighlight) {
-                  cardBgClass = isCritical ? 'bg-red-50 dark:bg-red-900/10 border-red-200 dark:border-red-900/30' : 'bg-orange-50 dark:bg-orange-900/10 border-orange-200 dark:border-orange-900/30';
-                }
-
-                const isRowHovered = hoveredRowId === order.id;
-
-                let rowStyle: React.CSSProperties = {};
-                let accentColor = '#d97706';
-
-                if (showOverdueHighlight) {
-                  const tintColor = isCritical ? '#fde3e1' : '#fef3e0';
-                  const hoverTintColor = isCritical ? '#fbd2cf' : '#fdecd0';
-                  accentColor = isCritical ? '#dc2626' : '#d97706';
-                  const currentBg = isRowHovered ? hoverTintColor : tintColor;
-
-                  rowStyle = {
-                    boxShadow: `inset 4px 0 0 0 ${accentColor}`,
-                    backgroundImage: `linear-gradient(115deg, ${currentBg} 0%, ${currentBg} 55%, transparent 100%)`,
-                  };
-                } else if (showReadyStockHighlight) {
-                  const accentColor = '#15803d';
-                  const tintColor = '#e9f7ee';
-                  const hoverTintColor = '#daf0e2';
-                  const currentBg = isRowHovered ? hoverTintColor : tintColor;
-
-                  rowStyle = {
-                    boxShadow: `inset 4px 0 0 0 ${accentColor}`,
-                    backgroundImage: `linear-gradient(115deg, ${currentBg} 0%, ${currentBg} 55%, transparent 100%)`,
-                  };
-                }
-
-                let pillColor = '#b45309';
-                let pillBg = '#fef3e2';
-                let pillLabel = 'Pending';
-
-                if (order.status === 'completed') {
-                  pillColor = '#0f7a52';
-                  pillBg = '#e7f5ef';
-                  pillLabel = 'Selesai';
-                } else if (order.status === 'packed') {
-                  pillColor = '#6366f1';
-                  pillBg = '#eef2ff';
-                  pillLabel = 'Dikemas';
-                } else if (order.status === 'shipped' || order.status === 'confirmed') {
-                  pillColor = '#1d6fa5';
-                  pillBg = '#e8f2f9';
-                  pillLabel = 'Dikirim';
-                } else if (order.status === 'returned') {
-                  pillColor = '#a8323b';
-                  pillBg = '#fbecec';
-                  pillLabel = 'Return';
-                } else if (order.status === 'cancelled') {
-                  pillColor = '#5b6472';
-                  pillBg = '#f1f2f4';
-                  pillLabel = 'Cancel';
-                } else if (order.isDraft) {
-                  pillLabel = 'Draft';
-                }
-
-                return (
-                  <React.Fragment key={`${order.id}-${orderIdx}`}>
-                    <tr
-                      onMouseEnter={() => setHoveredRowId(order.id)}
-                      onMouseLeave={() => setHoveredRowId(null)}
-                      onClick={(e) => {
-                        const target = e.target as HTMLElement;
-                        if (
-                          target.closest('button') ||
-                          target.closest('a') ||
-                          target.closest('input') ||
-                          target.closest('select')
-                        ) {
-                          return;
-                        }
-                        setViewingOrderDetail(order);
-                      }}
-                      style={rowStyle}
-                      className={`group ${!showOverdueHighlight && !showReadyStockHighlight ? 'hover:bg-[#fcfcfd] dark:hover:bg-neutral-800/30' : ''} transition-colors border-b border-[#f3f4f6] dark:border-neutral-800/80 cursor-pointer text-sm`}
-                    >
-                      {/* Order */}
-                      <td className="py-3.5 px-4.5 align-middle">
-                        <button
-                          type="button"
-                          onClick={() => setViewingOrderDetail(order)}
-                          className="font-['Inter'] font-semibold text-[13px] text-[#0d1117] dark:text-neutral-100 hover:text-[#2b5a9e] dark:hover:text-brand-400 transition text-left tracking-tight cursor-pointer"
-                        >
-                          {order.orderCode}
-                        </button>
-                        <div className="font-['Inter'] text-[11.5px] text-[#9ca3af] mt-0.5">
-                          {formattedDate}
-                        </div>
-                        {shippedDateFormatted && (
-                          <div className="font-['Inter'] text-[10px] font-semibold text-[#1d6fa5] mt-0.5" title="Tanggal Dikirim">
-                            {shippedDateFormatted}
-                          </div>
-                        )}
-                        {showOverdueHighlight && (
-                          <div
-                            className="inline-flex items-center gap-1.5 px-2 py-0.5 mt-1.5 rounded-full text-[10.5px] font-bold text-white shadow-2xs select-none"
-                            style={{ backgroundColor: accentColor }}
-                          >
-                            <svg className="w-3 h-3 text-white fill-current shrink-0" viewBox="0 0 24 24">
-                              <path d="M12 22C16.9706 22 21 17.9706 21 13C21 8.5 17.5 4.5 14 2C14 5 12 7 10 7C8 7 6 5 6 3.5C4 6 3 9 3 13C3 17.9706 7.02944 22 12 22ZM12 19C10.3431 19 9 17.6569 9 16C9 14.5 10.5 13 12 11.5C13.5 13 15 14.5 15 16C15 17.6569 13.6569 19 12 19Z" />
-                            </svg>
-                            <span className="w-[5px] h-[5px] rounded-full bg-white shrink-0" />
-                            <span className="font-['Inter'] font-bold text-white whitespace-nowrap">{overdueDays} hari</span>
-                          </div>
-                        )}
-                        {showReadyStockHighlight && (
-                          <div
-                            className="inline-flex items-center gap-1.5 px-2 py-0.5 mt-1.5 rounded-full text-[10.5px] font-bold text-white shadow-2xs select-none"
-                            style={{ backgroundColor: '#15803d' }}
-                          >
-                            <svg className="w-3 h-3 text-white fill-none stroke-current stroke-[2.5] shrink-0" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" />
-                            </svg>
-                            <span className="font-['Inter'] font-bold text-white whitespace-nowrap">Stok Siap</span>
-                          </div>
-                        )}
-                      </td>
-
-                      {/* Pembeli */}
-                      <td className="py-3.5 px-4.5 align-middle">
-                        <div className="font-bold text-[13.5px] text-[#0d1117] dark:text-neutral-100 tracking-tight line-clamp-1" title={order.customerName}>
-                          {order.customerName}
-                        </div>
-                        {order.customerPlatformName && (
-                          <div className="text-[11.5px] text-[#9ca3af] mt-0.5 truncate max-w-[180px]" title={order.customerPlatformName}>
-                            {order.customerPlatformName}
-                          </div>
-                        )}
-                      </td>
-
-                      {/* Sumber */}
-                      <td className="py-3.5 px-4.5 align-middle">
-                        {(() => {
-                          const channelName = order.platformChannel || '-';
-                          const channelObj = resolvedChannels.find(c => (c.name || '').toLowerCase() === channelName.toLowerCase());
-                          const channelColor = getChannelColor(channelName, channelObj);
-                          return (
-                            <span
-                              className="text-[11px] font-bold tracking-wider px-2.5 py-1 rounded-md inline-block max-w-[120px] truncate border"
-                              style={{
-                                color: channelColor,
-                                backgroundColor: channelColor.startsWith('#') ? `${channelColor}18` : '#3B82F618',
-                                borderColor: channelColor.startsWith('#') ? `${channelColor}33` : '#3B82F633'
-                              }}
-                              title={channelName}
-                            >
-                              {channelName}
-                            </span>
-                          );
-                        })()}
-                      </td>
-
-                      {/* Pengiriman */}
-                      <td className="py-3.5 px-4.5 align-middle">
-                        <div className="flex items-center gap-1.5 text-[12.5px] text-[#3d4451] dark:text-neutral-300 font-medium">
-                          <span className="text-[10px] font-bold tracking-wider uppercase bg-[#f3f4f6] dark:bg-neutral-800 text-[#6b7280] dark:text-neutral-300 px-1.5 py-0.5 rounded shrink-0">
-                            {order.paymentMethod || 'COD'}
-                          </span>
-                          <span className="truncate max-w-[130px]">
-                            {getEffectiveOrderLogistics(order, resolvedLogistics, '-')}
-                          </span>
-                        </div>
-                        {order.orderNumber && (
-                          <div className="font-['Inter'] text-[11px] text-[#9ca3af] font-numeric mt-0.5" title={order.orderNumber}>
-                            {order.orderNumber}
-                          </div>
-                        )}
-                        {isStaffValue && isIopenManualCandidate(order) && (
-                          <div className="mt-1 text-[11px] font-['Inter']" onClick={(e) => e.stopPropagation()}>
-                            {iopenBusy?.id === order.id ? (
-                              <span className="text-sky-600">{iopenBusy.text}</span>
-                            ) : (
-                              <>
-                                <button type="button" disabled={!!iopenBusy} onClick={() => handleIopenOrder(order, false)} className="px-2 py-0.5 rounded border border-orange-300 text-orange-700 dark:border-orange-800 dark:text-orange-400 hover:bg-orange-50 dark:hover:bg-orange-950 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer" title="Buat order di iOPEN Mall dan isi Nomor Order">
-                                  Buat Order iOPEN
-                                </button>
-                                {(order as any).iopenAutoOrder?.state && (order as any).iopenAutoOrder.state !== 'done' && (
-                                  <div className={(order as any).iopenAutoOrder.state === 'running' ? 'text-sky-600 mt-0.5' : 'text-red-600 mt-0.5'} title={(order as any).iopenAutoOrder.error || ''}>
-                                    {(order as any).iopenAutoOrder.state === 'running' ? 'sedang diproses' : (order as any).iopenAutoOrder.state === 'unknown' ? 'perlu dicek' : 'gagal'}
-                                  </div>
-                                )}
-                              </>
-                            )}
-                          </div>
-                        )}
-                      </td>
-
-                      {/* Qty */}
-                      <td className="py-3.5 px-4.5 text-center align-middle">
-                        <span className="font-['Inter'] text-[13px] font-medium text-[#3d4451] dark:text-neutral-200">
-                          {orderQty}
-                        </span>
-                      </td>
-
-                      {/* Total */}
-                      <td className="py-3.5 px-4.5 text-right align-middle">
-                        {canViewAmount ? (
-                          <>
-                            <div className="font-['Inter'] font-bold text-[13.5px] text-[#0d1117] dark:text-neutral-100 tracking-tight">
-                              {formatNTD(order.totalPrice)}
-                            </div>
-                            <div className={`font-['Inter'] text-[11px] mt-0.5 ${order.discount ? 'text-[#a8323b]' : 'text-[#9ca3af]'}`}>
-                              {order.discount ? formatDiscount(order.discount) : 'tanpa diskon'}
-                            </div>
-                            {!!order.platformFee && (
-                              <div className="font-['Inter'] text-[11px] mt-0.5 text-[#d97706]" title={`Biaya platform −${formatNTD(order.platformFee)}`}>
-                                Pembeli bayar {formatNTD(order.totalPrice + order.platformFee)}
-                              </div>
-                            )}
-                          </>
-                        ) : (
-                          <div className="font-['Inter'] text-[13.5px] text-[#9ca3af]">—</div>
-                        )}
-                      </td>
-
-                      {/* Status */}
-                      <td className="py-3.5 px-4.5 align-middle">
-                        <div className="flex justify-start">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setExpandedOrderId(expandedOrderId === order.id ? null : order.id);
-                            }}
-                            className="inline-flex items-center gap-1.5 text-[10px] font-semibold px-2.5 py-1 rounded-full transition cursor-pointer"
-                            style={{ backgroundColor: pillBg, color: pillColor }}
-                          >
-                            <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: pillColor }} />
-                            <span>{pillLabel}</span>
-                            {expandedOrderId === order.id ? <ChevronUp className="h-3 w-3 opacity-60" /> : <ChevronDown className="h-3 w-3 opacity-60" />}
-                          </button>
-                        </div>
-                      </td>
-
-                      {/* Aksi */}
-                      <td className="py-3.5 px-4.5 text-right align-middle border-none">
-                        <div className="flex items-center justify-end gap-1">
-                          {/* Action buttons wrapper (2x2 grid on left, Reverse/Delete centered on right) */}
-                          <div className="flex items-center gap-1">
-                            {/* 2x2 Grid for Print/View (Row 1) and Pin/Recommend (Row 2) */}
-                            <div className="flex flex-col gap-0.5">
-                              {/* ROW 1: Print | View */}
-                              <div className="flex items-center gap-0.5">
-                                {/* Print invoice button */}
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setPrintInvoiceOrder(order);
-                                  }}
-                                  className="w-7 h-7 rounded-[7px] text-[#9ca3af] hover:text-[#0d1117] dark:hover:text-white hover:bg-[#f3f4f6] dark:hover:bg-neutral-800 transition flex items-center justify-center cursor-pointer"
-                                  title="Cetak Invoice"
-                                >
-                                  <Printer className="h-3.5 w-3.5" />
-                                </button>
-
-                                {/* Edit or View detail button */}
-                                {(order.status === 'draft' || !order.status) && isStaffValue ? (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handleEditOrderClick(order);
-                                    }}
-                                    className="w-7 h-7 rounded-[7px] text-[#9ca3af] hover:text-[#0d1117] dark:hover:text-white hover:bg-[#f3f4f6] dark:hover:bg-neutral-800 transition flex items-center justify-center cursor-pointer"
-                                    title="Edit Orderan"
-                                  >
-                                    <Edit className="h-3.5 w-3.5" />
-                                  </button>
-                                ) : (order.status === 'packed' || order.status === 'shipped' || order.status === 'confirmed') ? (() => {
-                                  const hasResi = !!getOrderResi(order);
-                                  const canPrintResi = hasResi && !!getOrderPrintSection(order);
-                                  return (
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        handleQrOrPrintResi(order);
-                                      }}
-                                      disabled={printingResiOrderId === order.id}
-                                      className={`w-7 h-7 rounded-[7px] transition flex items-center justify-center ${!hasResi
-                                        ? 'opacity-35 cursor-not-allowed text-[#9ca3af] bg-[#f3f4f6] dark:bg-neutral-800/60'
-                                        : 'text-[#2b5a9e] dark:text-brand-400 hover:text-[#1e4275] hover:bg-[#eaf1fb] dark:hover:bg-neutral-800 cursor-pointer'
-                                        }`}
-                                      title={!hasResi ? "Nomor resi belum tersedia" : canPrintResi ? "Print Resi (label pengiriman)" : "Lihat QR Code Resi"}
-                                    >
-                                      {printingResiOrderId === order.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <QrCode className="h-3.5 w-3.5" />}
-                                    </button>
-                                  );
-                                })() : (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setViewingOrderDetail(order);
-                                    }}
-                                    className="w-7 h-7 rounded-[7px] text-[#9ca3af] hover:text-[#0d1117] dark:hover:text-white hover:bg-[#f3f4f6] dark:hover:bg-neutral-800 transition flex items-center justify-center cursor-pointer"
-                                    title="Detail Orderan"
-                                  >
-                                    <Eye className="h-3.5 w-3.5" />
-                                  </button>
-                                )}
-                              </div>
-
-                              {/* ROW 2: Pin | Recommend */}
-                              <div className="flex items-center gap-0.5">
-                                {/* Pin button */}
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleTogglePin(order);
-                                  }}
-                                  className={`w-7 h-7 rounded-[7px] transition flex items-center justify-center cursor-pointer ${order.isPinned
-                                    ? 'text-[#6366f1] bg-[#eef2ff] dark:bg-indigo-955/40 hover:bg-[#e0e7ff]'
-                                    : 'text-[#9ca3af] hover:text-[#0d1117] dark:hover:text-white hover:bg-[#f3f4f6] dark:hover:bg-neutral-800'
-                                    }`}
-                                  title={order.isPinned ? "Unpin Orderan" : "Pin Orderan"}
-                                >
-                                  <Pin className={`h-3.5 w-3.5 ${order.isPinned ? 'fill-current text-[#6366f1]' : ''}`} />
-                                </button>
-
-                                {/* Recommendation button */}
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    openRecommendation(order);
-                                  }}
-                                  className="w-7 h-7 rounded-[7px] text-[#9ca3af] hover:text-[#02a077] hover:bg-[#e7f5ef] transition flex items-center justify-center cursor-pointer"
-                                  title="Rekomendasi Buku"
-                                >
-                                  <Lightbulb className="h-3.5 w-3.5" />
-                                </button>
-                              </div>
-                            </div>
-
-                            {/* Reverse button standing on the right of the 2x2 grid */}
-                            {isStaffValue && order.status && order.status !== 'draft' && (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  openRevertConfirm(order);
-                                }}
-                                className="w-7 h-7 shrink-0 rounded-[7px] text-[#9ca3af] hover:text-[#0d1117] dark:hover:text-white hover:bg-[#f3f4f6] dark:hover:bg-neutral-800 transition flex items-center justify-center cursor-pointer"
-                                title="Kembali ke Status Sebelumnya"
-                              >
-                                <RefreshCw className="h-3.5 w-3.5" />
-                              </button>
-                            )}
-
-                            {/* Delete button standing on the right of the 2x2 grid */}
-                            {order.status !== 'packed' && order.status !== 'shipped' && order.status !== 'confirmed' && order.status !== 'completed' && order.status !== 'cancelled' && order.status !== 'returned' && (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleDeleteOrder(order);
-                                }}
-                                className="w-7 h-7 shrink-0 rounded-[7px] text-[#9ca3af] hover:text-[#a8323b] hover:bg-[#fbecec] transition flex items-center justify-center cursor-pointer"
-                                title="Hapus Orderan"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            )}
-                          </div>
-
-                          {/* Main Status Action Button */}
-                          {(order.status === 'draft' || !order.status) && isStaffValue ? (() => {
-                            const isEstShippingInFuture = isShippingDateFuture(order.estimatedShippingDate);
-                            const isTransferUnpaid = isUnpaidTransferOrder(order);
-                            const isKemasBlocked = isEstShippingInFuture || isTransferUnpaid;
-                            return (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  openKemas(order);
-                                }}
-                                title={isEstShippingInFuture ? `Belum waktunya dikemas, request customer: ${order.estimatedShippingDate?.replace(/-/g, '/')}` : isTransferUnpaid ? UNPAID_TRANSFER_KEMAS_MSG : undefined}
-                                className={`px-3.5 py-1.5 rounded-[7px] font-['Lexend'] font-semibold text-[12px] transition shadow-2xs select-none ml-1 ${isKemasBlocked
-                                  ? 'bg-neutral-200 hover:bg-neutral-300 text-neutral-400 dark:bg-neutral-800 dark:hover:bg-neutral-700 dark:text-neutral-500 cursor-not-allowed border border-neutral-300 dark:border-neutral-700'
-                                  : 'bg-[#6366f1] hover:bg-[#4f46e5] text-white cursor-pointer'
-                                  }`}
-                              >
-                                Kemas
-                              </button>
-                            );
-                          })() : order.status === 'packed' && isStaffValue ? (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                openProsesKirim(order);
-                              }}
-                              className="px-3.5 py-1.5 rounded-[7px] bg-[#2b5a9e] hover:bg-[#1e4275] text-white font-['Lexend'] font-semibold text-[12px] transition shadow-2xs cursor-pointer select-none ml-1"
-                            >
-                              Kirim
-                            </button>
-                          ) : (order.status === 'shipped' || order.status === 'confirmed') && isStaffValue ? (
-                            <div className="flex flex-col gap-1 ml-1">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  openSelesaiConfirm(order);
-                                }}
-                                className="px-3.5 py-1.5 rounded-[7px] bg-[#0f7a52] hover:bg-[#0c6342] text-white font-['Lexend'] font-semibold text-[12px] transition shadow-2xs cursor-pointer select-none text-center"
-                              >
-                                Selesai
-                              </button>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleTransitionToReturned(order.id);
-                                }}
-                                className="px-3.5 py-1.5 rounded-[7px] bg-[#dd7d84] hover:bg-[#a8323b] text-white font-['Lexend'] font-semibold text-[12px] transition shadow-2xs cursor-pointer select-none text-center"
-                                title="Tandai orderan sebagai Return"
-                              >
-                                Return
-                              </button>
-                            </div>
-                          ) : order.status === 'returned' && isStaffValue ? (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                openDiambilConfirm(order);
-                              }}
-                              className="px-3.5 py-1.5 rounded-[7px] bg-[#2b5a9e] hover:bg-[#1e4275] text-white font-['Lexend'] font-semibold text-[12px] transition shadow-2xs cursor-pointer select-none ml-1"
-                            >
-                              Diambil
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setViewingOrderDetail(order);
-                              }}
-                              className="px-3.5 py-1.5 rounded-[7px] bg-[#f3f4f6] dark:bg-neutral-800 hover:bg-[#e8eaed] text-[#3d4451] dark:text-neutral-200 font-['Lexend'] font-semibold text-[12px] transition cursor-pointer select-none ml-1"
-                            >
-                              Detail
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-
-                    {/* Stepper expansion row */}
-                    {expandedOrderId === order.id && (
-                      <tr className="bg-neutral-50/40 dark:bg-neutral-950/20">
-                        <td colSpan={8} className="py-4 px-6 border-b border-neutral-200 dark:border-neutral-800">
-                          <div className="flex flex-col items-center justify-center gap-4 py-3 px-6 max-w-4xl mx-auto">
-                            <div className="w-full flex flex-row items-center justify-center gap-4">
-                              {renderStepper(order)}
-                            </div>
-                            <button
-                              onClick={() => setViewingOrderDetail(order)}
-                              className="inline-flex items-center gap-1.5 px-4 py-1.5 bg-white dark:bg-neutral-900 hover:bg-neutral-50 dark:hover:bg-neutral-800 text-xs font-bold text-[#2b5a9e] dark:text-brand-400 border border-neutral-200 dark:border-neutral-800 rounded-lg shadow-xs transition cursor-pointer"
-                            >
-                              <Eye className="h-4 w-4" />
-                              Lihat Rincian Detail Lengkap
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    )}
-                  </React.Fragment>
-                );
-              })}
-
-              {searchedOrders.length === 0 && (
-                <tr>
-                  <td colSpan={8} className="py-12 px-6 text-center">
-                    <div className="w-11 h-11 mx-auto mb-3 rounded-xl bg-[#f3f4f6] dark:bg-neutral-800 text-[#9ca3af] flex items-center justify-center">
-                      <Search className="w-5 h-5" />
-                    </div>
-                    <p className="text-[13.5px] text-[#6b7280] font-medium">Tidak ada orderan yang cocok dengan filter ini.</p>
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-
         {/* Foot Bar */}
         <div className="flex flex-col sm:flex-row items-center justify-between px-4.5 py-3.5 border-t border-[#E7E1D2] dark:border-neutral-800 text-[12.5px] text-[#9ca3af] gap-3">
           <div>
@@ -6759,6 +6175,8 @@ export const SalesTab: React.FC = () => {
           </div>
         </div>
       </div>
+
+      </>}
 
       {/* Invoice Printer Window Overlay */}
       {printInvoiceOrder && createPortal(
