@@ -13,7 +13,7 @@ import { parseShippingDate, shortDate } from '../../../lib/order-dates';
 import {
   fetchResi, packOrders, saveResi, setAskedDate, setDraft, setNeedsConfirmation, setPinned, shipOrders, undoPack, type BatchResult,
 } from '../../../lib/sales-actions';
-import { getEffectiveOrderLogistics } from '../../../lib/sales-logistics-utils';
+import { getEffectiveOrderLogistics, sanitizeResiNumber } from '../../../lib/sales-logistics-utils';
 import {
   ALL_GROUPS, STAGE_GROUPS, buildPendingQueue, canShipNow, countStage, getKemasItems, getOrderResi, getResiSource, groupOrders,
   hasUnmatchedBook, isPendingOrder, matchesSearch, type GroupKey, type QueueEntry, type StageKey,
@@ -75,6 +75,8 @@ const GROUPS: Record<GroupKey, { title: string; hint: string; empty?: string }> 
   back: { title: 'Return', hint: 'Tandai setelah paketnya kamu ambil.' },
   cancel: { title: 'Cancel', hint: '' },
 };
+/** Tindakan yang tidak mengubah order: boleh kapan saja */
+const READ_ONLY: ActionKey[] = ['copyResi', 'print', 'invoice', 'reco', 'transfer'];
 const PENDING_QUEUE: GroupKey[] = ['ready', 'hold', 'wait'];
 const SMALL_STAGES: { key: StageKey; label: string }[] = [
   { key: 'selesai', label: 'Selesai' }, { key: 'return', label: 'Return' }, { key: 'cancel', label: 'Cancel' }, { key: 'semua', label: 'Semua' },
@@ -136,11 +138,15 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
     setBusy(new Set(busyRef.current));
   };
   const fail = (err: any) => setToast({ text: String(err?.message || err), error: true });
+  const toastBusy = (o: SalesOrder) => setToast({ text: `Order ${displayName(o)} masih diproses. Tunggu sebentar.`, error: true });
 
   /** Kunci order selama `work` jalan. Klik kedua pada order yang masih diproses diabaikan. */
   const track = async (list: SalesOrder[], work: (mine: SalesOrder[]) => Promise<unknown>) => {
     const mine = list.filter((o) => !busyRef.current.has(o.id));
-    if (!mine.length) return;
+    if (!mine.length) {
+      if (list.length) toastBusy(list[0]);
+      return;
+    }
     mark(mine, true);
     try {
       await work(mine);
@@ -154,17 +160,30 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
 
   // Yang menulis stok atau jurnal antre satu per satu, supaya beberapa klik cepat tidak saling menimpa.
   const line = useRef<Promise<unknown>>(Promise.resolve());
+  // `stockJobs` = berapa pekerjaan stok yang jalan atau menunggu giliran; jendela lama tidak boleh menulis selama itu.
+  const stockJobs = useRef(0);
   const inLine = <T,>(work: () => Promise<T>): Promise<T> => {
-    const turn = line.current.then(work);
+    stockJobs.current += 1;
+    const turn = line.current.then(work).finally(() => { stockJobs.current -= 1; });
     line.current = turn.catch(() => {});
     return turn;
+  };
+  /** Jendela lama yang menulis order tidak boleh dibuka selagi antrian bekerja. True = boleh lanjut. */
+  const quiet = () => {
+    if (stockJobs.current === 0) return true;
+    setToast({ text: 'Masih ada order yang sedang dikemas atau dikirim. Tunggu sampai selesai.', error: true });
+    return false;
   };
 
   // Order yang baru dikemas tapi belum terlihat di `orders` (data live menyusul sebentar): stoknya dikurangi di sini.
   const justPacked = useRef<SalesOrder[]>([]);
-  const stockNow = (bookId: string) => {
+  /** Yang masih Pending di data terbaru: hanya itu yang stoknya belum dikurangi data live. */
+  const stillPending = (list: SalesOrder[]) => {
     const pending = new Set(latest.current.orders.filter(isPendingOrder).map((o) => o.id));
-    justPacked.current = justPacked.current.filter((o) => pending.has(o.id));
+    return list.filter((o) => pending.has(o.id));
+  };
+  const stockNow = (bookId: string) => {
+    justPacked.current = stillPending(justPacked.current);
     return justPacked.current
       .flatMap(getKemasItems)
       .reduce((left, it) => (it.bookId === bookId ? left - it.qty : left), latest.current.stockOf(bookId));
@@ -186,7 +205,7 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
   const pack = (list: SalesOrder[]) => track(list, async (mine) => {
     progress('Mengemas', mine.length)({ done: [], failed: [] });
     const result = await inLine(() => packOrders(mine, uid, stockNow, progress('Mengemas', mine.length)));
-    justPacked.current.push(...result.done);
+    justPacked.current.push(...stillPending(result.done));
     report(result, 'dikemas', unpack);
   });
   const unpack = (list: SalesOrder[]) => track(list, async (mine) => {
@@ -235,7 +254,16 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
         ? `${[courierOf(one), `resi ${getOrderResi(one)}`].filter(Boolean).join(', ')}. ${today}`
         : `Semuanya sudah punya resi. ${today}${skipped ? ` ${skipped} order tidak ikut karena tanggal kirimnya belum tiba atau stoknya minus.` : ''}`,
       yes: one ? 'Kirim' : `Kirim ${list.length} order`,
-      run: () => ship(list),
+      run: () => {
+        // Order bisa berubah selagi dialog terbuka: cek ulang dari data terbaru
+        const byId = new Map<string, SalesOrder>(latest.current.orders.map((o): [string, SalesOrder] => [o.id, o]));
+        const fresh = list.flatMap((o) => {
+          const now = byId.get(o.id);
+          return now && now.status === 'packed' && getOrderResi(now) && canShipNow(now, latest.current.stockOf) ? [now] : [];
+        });
+        if (!fresh.length) return setToast({ text: 'Order sudah berubah, jadi tidak dikirim. Cek lagi.', error: true });
+        return ship(fresh);
+      },
     });
   };
 
@@ -245,6 +273,10 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
   const act = (key: ActionKey, { order: o }: Row) => {
     const name = displayName(o);
     setMenu('');
+    const readOnly = READ_ONLY.includes(key);
+    if (!readOnly && (busyRef.current.has(o.id) || working?.id === o.id)) return toastBusy(o);
+    /** Buka jendela lama hanya kalau antrian sedang diam */
+    const openOld = (k: OrderWindow) => (readOnly || quiet() ? props.onWindow(k, o) : undefined);
     switch (key) {
       case 'pack': return pack([o]);
       case 'getResi': return getResi([o]);
@@ -253,7 +285,7 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
       case 'agreed': return change(o, `Order ${name} tidak lagi menunggu konfirmasi`, () => setNeedsConfirmation(o, false), () => setNeedsConfirmation(o, true));
       case 'pin': return change(o, `Order ${name} di-pin`, () => setPinned(o, true), () => setPinned(o, false));
       case 'unpin': return change(o, `Pin order ${name} dilepas`, () => setPinned(o, false), () => setPinned(o, true));
-      case 'ship': return canShipNow(o, stockOf) ? askShip([o]) : props.onWindow('ship', o);
+      case 'ship': return canShipNow(o, stockOf) ? askShip([o]) : openOld('ship');
       case 'setDate': {
         const before = o.estimatedShippingDate || '';
         const asked = parseShippingDate(before);
@@ -272,10 +304,13 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
           body: `Ketik atau scan nomor resi${courierOf(o) ? ` ${courierOf(o)}` : ''}. Order belum dikirim sebelum kamu menekan Kirim.`,
           yes: 'Simpan',
           field: { label: 'Nomor resi', type: 'text', value: before, required: true },
-          run: (resi) => change(o, `Resi order ${name} disimpan`, () => saveResi(o, resi), () => saveResi(o, before)),
+          run: (resi) => {
+            if (!sanitizeResiNumber(resi)) return setToast({ text: 'Nomor resi belum diisi', error: true });
+            return change(o, `Resi order ${name} disimpan`, () => saveResi(o, resi), () => saveResi(o, before));
+          },
         });
       }
-      default: return props.onWindow(key, o);
+      default: return openOld(key);
     }
   };
 
@@ -316,6 +351,11 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
     return () => window.removeEventListener('keydown', onKey, true);
   }, [menu, openId, props.windowOpen]);
 
+  // Order yang sudah kembali ke Pending lewat jendela lain tidak lagi dihitung sebagai baru dikemas
+  useEffect(() => {
+    if (justPacked.current.length) justPacked.current = stillPending(justPacked.current);
+  }, [orders]);
+
   // Label yang dicetak massal di Shopee disusun mengikuti urutan layar ini
   const labelOrder = stage === 'dikemas' && !props.bulkOpen
     ? JSON.stringify([...groups.resi, ...groups.noresi].map((o) => ({ orderNo: o.orderNumber || '', resi: getOrderResi(o), books: getLabelBooks(o.items) })))
@@ -334,7 +374,7 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
       const labels = printable(groups.resi).length;
       return [
         ...(labels ? [{ label: `Cetak semua resi (${labels})`, run: () => printAll(groups.resi) }] : []),
-        ...(list.length ? [{ label: `Kirim semua (${list.length})`, run: () => askShip(list, groups.resi.length - list.length), solid: true }] : []),
+        ...(list.length && stock === 'ready' ? [{ label: `Kirim semua (${list.length})`, run: () => askShip(list, groups.resi.length - list.length), solid: true }] : []),
       ];
     }
     if (key === 'noresi') {
@@ -378,7 +418,7 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
             <button type="button" className="kbi-sd-btn kbi-sd-btn--big kbi-sd-btn--solid" onClick={props.onNewOrder}><Plus size={16} />Orderan Baru</button>
             <span className="kbi-sd-more" data-kbi-sd-menu>
               <button type="button" className="kbi-sd-btn kbi-sd-btn--big kbi-sd-btn--icon" aria-label="Menu lain" aria-expanded={menu === 'top'} onClick={() => setMenu(menu === 'top' ? '' : 'top')}><MoreHorizontal size={18} /></button>
-              {menu === 'top' && <Menu items={props.tools.map((tool) => ({ key: tool.label, ...tool, run: () => { setMenu(''); tool.run(shown.map((r) => r.order)); } }))} />}
+              {menu === 'top' && <Menu items={props.tools.map((tool) => ({ key: tool.label, ...tool, run: () => { setMenu(''); if (quiet()) tool.run(shown.map((r) => r.order)); } }))} />}
             </span>
           </>
         )}
@@ -475,7 +515,7 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
         {openRow && (
           <OrderPanel
             key={openRow.order.id} row={openRow} view={view} coverOfBook={(id) => covers.get(id) || ''} busy={busyOf(openRow.order.id)}
-            menuOpen={menu === 'panel'} onCopy={copy} onDetail={() => props.onWindow('detail', openRow.order)} onClose={() => setOpenId('')}
+            menuOpen={menu === 'panel'} onCopy={copy} onDetail={() => { if (quiet()) props.onWindow('detail', openRow.order); }} onClose={() => setOpenId('')}
           />
         )}
       </div>
