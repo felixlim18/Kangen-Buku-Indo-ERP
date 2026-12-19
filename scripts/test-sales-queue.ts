@@ -1,7 +1,7 @@
 // Uji aturan antrian Sales Orders (src/lib/sales-queue.ts).
 // Jalankan: npx tsx scripts/test-sales-queue.ts
 import assert from 'node:assert/strict';
-import { autoKemasSkipReason, buildPendingQueue, countStage, groupOrders, matchesSearch } from '../src/lib/sales-queue';
+import { autoKemasSkipReason, buildPendingQueue, canShipNow, countStage, getShipBlockers, groupOrders, matchesSearch } from '../src/lib/sales-queue';
 
 let failed = 0;
 const test = (name: string, fn: () => void) => {
@@ -82,6 +82,14 @@ test('pencarian: nama, nomor tanpa #, resi, judul', () => {
   const o = so('#S261205011', '2026-12-05', [['a', 1]], { customerName: 'PEMBELI CONTOH', shipment: { shippingNumber: 'TW268140052371' } });
   for (const q of ['contoh', 's261205011', 'tw2681', 'buku a', '  ']) assert.ok(matchesSearch(o, q), q);
   assert.ok(!matchesSearch(o, 'tidak ada'));
+});
+test('kirim: tanggal belum tiba dan stok gudang minus menghalangi', () => {
+  const packed = (extra: any = {}) => so('#1', '2026-12-01', [['a', 2]], { status: 'packed', ...extra });
+  assert.equal(canShipNow(packed(), () => 0), true); // stok 0 wajar: order Dikemas sudah mengurangi stok
+  assert.deepEqual(getShipBlockers(packed(), () => -1).short, [{ name: 'Buku a', stock: 1, needed: 2 }]);
+  assert.equal(canShipNow(packed(), () => -1), false);
+  assert.equal(canShipNow(packed({ estimatedShippingDate: '2999-01-02' }), () => 0), false);
+  assert.equal(getShipBlockers(packed({ estimatedShippingDate: '2999-01-02' }), () => 0, new Date('2999-01-03')).early, false);
 });
 
 if (failed) { console.log(`\n${failed} gagal`); process.exit(1); }

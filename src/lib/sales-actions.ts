@@ -1,0 +1,130 @@
+// Operasi order dari layar Sales Orders. Semua melempar error kalau gagal; layar yang menampilkan pesannya.
+// Yang menyentuh stok dan jurnal tetap lewat transaksi di db-helpers.ts.
+import { Timestamp, doc, updateDoc } from 'firebase/firestore';
+import type { SalesOrder } from '../types';
+import { autoShipConcurrency, requestTrackingNumber } from './auto-ship';
+import {
+  confirmSalesOrderTransaction, packSalesOrderTransaction, reverseSalesOrderTransaction, revertCompletedSalesOrderToShipped,
+  revertDiambilToReturned,
+} from './db-helpers';
+import { db } from './firebase';
+import { sanitizeResiNumber } from './sales-logistics-utils';
+import { getKemasItems, getOrderResi, getResiSource } from './sales-queue';
+
+const patchOrder = (id: string, data: Record<string, unknown>) =>
+  updateDoc(doc(db, 'salesOrders', id), { ...data, updatedAt: Timestamp.now() });
+
+export const setDraft = (o: SalesOrder, isDraft: boolean) => patchOrder(o.id, { isDraft });
+export const setPinned = (o: SalesOrder, isPinned: boolean) =>
+  patchOrder(o.id, { isPinned, pinnedAt: isPinned ? Timestamp.now() : null });
+export const setNeedsConfirmation = (o: SalesOrder, needed: boolean) => patchOrder(o.id, { perluKonfirmasiSebelumKirim: needed });
+/** date: YYYY-MM-DD, atau '' kalau pembeli tidak minta tanggal tertentu */
+export const setAskedDate = (o: SalesOrder, date: string) => patchOrder(o.id, { estimatedShippingDate: date });
+export const saveResi = (o: SalesOrder, resi: string) => patchOrder(o.id, { 'shipment.shippingNumber': sanitizeResiNumber(resi) });
+
+/** Potong stok dan catat jurnal Dikirim, lalu simpan resinya. */
+export const shipOrder = async (o: SalesOrder, resi: string, shippingDate: Date, uid: string): Promise<void> => {
+  await confirmSalesOrderTransaction(o.id, uid);
+  const orderNumber = o.orderNumber || '';
+  await patchOrder(o.id, {
+    status: 'shipped',
+    shippedAt: Timestamp.now(),
+    orderNumber,
+    shipment: {
+      orderNumber,
+      shippingNumber: sanitizeResiNumber(resi),
+      shippingDate: Timestamp.fromDate(shippingDate),
+      arrangedAt: Timestamp.now(),
+    },
+  });
+};
+
+/** Kembalikan order satu langkah: Dikemas ke Pending, Dikirim ke Dikemas, Selesai/Return ke Dikirim, Cancel ke asalnya. */
+export const revertOrder = async (o: SalesOrder, uid: string): Promise<void> => {
+  switch (o.status) {
+    case 'packed': return reverseSalesOrderTransaction(o.id, uid, 'draft', 'stock');
+    case 'shipped': return reverseSalesOrderTransaction(o.id, uid, 'packed', 'stock');
+    case 'completed': return revertCompletedSalesOrderToShipped(o.id, uid);
+    case 'returned': return patchOrder(o.id, { status: 'shipped', returnedAt: null });
+    case 'cancelled':
+      if (o.precedingStatus !== 'returned') return patchOrder(o.id, { status: 'draft', shipment: null });
+      return o.diambilAt ? revertDiambilToReturned(o.id, uid) : patchOrder(o.id, { status: 'returned' });
+  }
+};
+
+export interface BatchResult {
+  done: SalesOrder[];
+  failed: { order: SalesOrder; reason: string }[];
+}
+
+/** Jalankan `work` untuk tiap order; yang gagal dicatat dan sisanya tetap jalan. `lanes` = jumlah yang jalan bersamaan. */
+const runBatch = async (
+  orders: SalesOrder[],
+  work: (o: SalesOrder) => Promise<unknown>,
+  onProgress?: (r: BatchResult) => void,
+  lanes = 1,
+): Promise<BatchResult> => {
+  const done: BatchResult['done'] = [];
+  const failed: BatchResult['failed'] = [];
+  let next = 0;
+  const lane = async () => {
+    while (next < orders.length) {
+      const order = orders[next++];
+      try {
+        await work(order);
+        done.push(order);
+      } catch (err: any) {
+        failed.push({ order, reason: String(err?.message || err) });
+      }
+      onProgress?.({ done: [...done], failed: [...failed] });
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(lanes, orders.length) }, lane));
+  return { done, failed };
+};
+
+/**
+ * Kemas order-order ini berurutan. `stockOf` = stok di gudang sebelum yang pertama dikemas; sesudahnya dikurangi sendiri
+ * di sini, karena data order di layar belum memuat yang baru dikemas. Kalau satu order gagal, order sesudahnya yang
+ * memesan buku yang sama ikut dilewati, supaya pembeli yang pesan duluan tidak didahului.
+ */
+export const packOrders = (
+  orders: SalesOrder[],
+  uid: string,
+  stockOf: (bookId: string) => number,
+  onProgress?: (r: BatchResult) => void,
+): Promise<BatchResult> => {
+  const physical: Record<string, number> = {};
+  const failedBooks = new Set<string>();
+  return runBatch(orders, async (o) => {
+    const items = getKemasItems(o);
+    if (items.some((it) => failedBooks.has(it.bookId))) throw new Error('SO lebih lama untuk buku yang sama gagal dikemas');
+    for (const it of o.items || []) if (!(it.bookId in physical)) physical[it.bookId] = stockOf(it.bookId);
+    try {
+      await packSalesOrderTransaction(o.id, uid, physical);
+    } catch (err) {
+      items.forEach((it) => failedBooks.add(it.bookId));
+      throw err;
+    }
+    items.forEach((it) => { physical[it.bookId] -= it.qty; });
+  }, onProgress);
+};
+
+/** Batalkan kemas. Membalik status mengosongkan `shipment`, jadi resi yang sudah terisi sebelum dikemas dipulihkan. */
+export const undoPack = (orders: SalesOrder[], uid: string): Promise<BatchResult> =>
+  runBatch(orders, async (o) => {
+    await reverseSalesOrderTransaction(o.id, uid, 'draft', 'stock');
+    if (o.shipment) await patchOrder(o.id, { shipment: o.shipment });
+  });
+
+/** Kirim satu per satu: tiap order membaca jurnal dan stok terakhir, jadi tidak boleh bersamaan. */
+export const shipOrders = (orders: SalesOrder[], uid: string, onProgress?: (r: BatchResult) => void): Promise<BatchResult> =>
+  runBatch(orders, (o) => shipOrder(o, getOrderResi(o), new Date(), uid), onProgress);
+
+/** Ambil resi dari Shopee / iOPEN lewat extension lalu simpan. Jalan bersamaan sebanyak yang didukung extension. */
+export const fetchResi = (orders: SalesOrder[], onProgress?: (r: BatchResult) => void): Promise<BatchResult> =>
+  runBatch(orders, async (o) => {
+    const source = getResiSource(o);
+    if (!source) throw new Error('nomor order bukan dari Shopee atau iOPEN');
+    await saveResi(o, await requestTrackingNumber(source, (o.orderNumber || '').trim()));
+  }, onProgress, autoShipConcurrency());

@@ -4,7 +4,7 @@ import type { SalesOrder, SalesOrderItem } from '../types';
 import { getAutoShipPlatform, type AutoShipPlatform } from './auto-ship';
 import {
   getCancelledDateMs, getCompletedDateMs, getOrderDateMs, getPackedDateMs, getReturnedDateMs, getShippedDateMs,
-  isShippingDateFuture,
+  isShippingDateFuture, parseShippingDate,
 } from './order-dates';
 import { getDefaultPlatformScore, getResolvedPlatform, getShippingPriorityScore } from './shipping-order';
 
@@ -119,6 +119,30 @@ export const buildPendingQueue = (orders: SalesOrder[], { stockOf, isUnpaidTrans
     });
     return { order, group: hold ? 'hold' : 'ready', hold, missing: [] };
   });
+};
+
+export interface ShipBlockers {
+  /** Pembeli minta dikirim setelah tanggal kirim yang dipilih */
+  early: boolean;
+  /** Buku yang stoknya tidak cukup. Order Dikemas sudah mengurangi stok, jadi kurang berarti stok gudangnya minus. */
+  short: { name: string; stock: number; needed: number }[];
+}
+
+/** Yang menghalangi order dikirim. Order dengan penghalang harus dilihat dulu di jendela Kirim. */
+export const getShipBlockers = (o: SalesOrder, stockOf: (bookId: string) => number, shipDate: Date = new Date()): ShipBlockers => {
+  const packed = o.status === 'packed';
+  const asked = parseShippingDate(o.estimatedShippingDate);
+  return {
+    early: !!asked && asked.getTime() > new Date(shipDate).setHours(0, 0, 0, 0),
+    short: getKemasItems(o)
+      .map((it) => ({ name: it.bookName, stock: stockOf(it.bookId) + (packed ? it.qty : 0), needed: it.qty }))
+      .filter((it) => it.stock < it.needed),
+  };
+};
+
+export const canShipNow = (o: SalesOrder, stockOf: (bookId: string) => number): boolean => {
+  const { early, short } = getShipBlockers(o, stockOf);
+  return !early && short.length === 0;
 };
 
 /** Alasan sebuah order dilewati Auto Kemas, untuk jendela Auto Kemas di HP dan tablet. */
