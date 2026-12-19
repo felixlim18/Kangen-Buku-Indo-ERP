@@ -1,0 +1,495 @@
+// Sales Orders di layar 1024px ke atas: antrian kerja (Pending -> Dikemas -> Dikirim) dengan panel rincian di samping.
+// SalesTab memegang data dan jendela lama; komponen ini memegang tampilan dan tindakan cepat.
+import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronRight, Inbox, MoreHorizontal, Plus, Search, ShoppingBag, SlidersHorizontal, X } from 'lucide-react';
+import type { Book, SalesOrder } from '../../../types';
+import { useAuth } from '../../../lib/auth-context';
+import { formatPrintResult, getLabelBooks, getPrintSection, publishShipOrder, requestPrintLabels } from '../../../lib/auto-ship';
+import { isUnpaidTransferOrder } from '../../../lib/db-helpers';
+import { toLocalDateStr } from '../../../lib/date-utils';
+import { formatNTDShort } from '../../../lib/decimal-utils';
+import { getActiveModalCount } from '../../../lib/modal-stack';
+import { parseShippingDate, shortDate } from '../../../lib/order-dates';
+import {
+  fetchResi, packOrders, saveResi, setAskedDate, setDraft, setNeedsConfirmation, setPinned, shipOrders, undoPack, type BatchResult,
+} from '../../../lib/sales-actions';
+import { getEffectiveOrderLogistics } from '../../../lib/sales-logistics-utils';
+import {
+  ALL_GROUPS, STAGE_GROUPS, buildPendingQueue, canShipNow, countStage, getKemasItems, getOrderResi, getResiSource, groupOrders,
+  hasUnmatchedBook, isPendingOrder, matchesSearch, type GroupKey, type QueueEntry, type StageKey,
+} from '../../../lib/sales-queue';
+import { displayCode, displayName, shownItems, type ActionKey, type Row } from '../../../lib/sales-row-view';
+import { getResolvedPlatform } from '../../../lib/shipping-order';
+import { OrderPanel } from './OrderPanel';
+import { OrderRow, type RowView } from './OrderRow';
+import { AskDialog, Menu, Toast, type Ask, type ToastState } from './parts';
+import './SalesDesktop.css';
+
+/** Tindakan yang membuka jendela lama di SalesTab. `ship` = order yang harus dicek dulu sebelum dikirim. */
+export type OrderWindow =
+  | 'edit' | 'packNow' | 'transfer' | 'ship' | 'print' | 'complete' | 'return' | 'pickedUp' | 'revert' | 'split' | 'invoice'
+  | 'reco' | 'iopen' | 'remove' | 'detail';
+
+export interface SalesDesktopProps {
+  /** Semua order: dipakai membagi stok, jadi tidak boleh yang sudah difilter */
+  orders: SalesOrder[];
+  /** Order yang lolos Filter (tanggal, platform, sumber, pengiriman) */
+  visible: SalesOrder[];
+  loading: boolean;
+  stock: 'loading' | 'ready' | 'error';
+  onRetryStock: () => void;
+  stockOf: (bookId: string) => number;
+  books: Book[];
+  couriers: { name: string }[];
+  channelColor: (name: string) => string;
+  canEdit: boolean;
+  canViewAmount: boolean;
+  canIncome: boolean;
+  initialQuery: string;
+  filterCount: number;
+  filterPanel: React.ReactNode;
+  pull: { busy: boolean; text: string; start: () => void; cancel?: () => void };
+  /** Isi menu ⋯ atas; `run` menerima order yang sedang tampil (untuk Export CSV) */
+  tools: { label: string; on?: boolean; run: (shown: SalesOrder[]) => void }[];
+  onNewOrder: () => void;
+  onWindow: (key: OrderWindow, order: SalesOrder) => void;
+  /** Order yang sedang dicetak atau dibuatkan order iOPEN dari SalesTab */
+  working: { id: string; text: string } | null;
+  /** Proses Massal terbuka: urutan label dipegang jendela itu */
+  bulkOpen: boolean;
+  /** Jendela SalesTab yang tidak tercatat di modal-stack sedang terbuka: Esc berikutnya miliknya */
+  windowOpen: boolean;
+}
+
+const PAGE = 50;
+
+const GROUPS: Record<GroupKey, { title: string; hint: string; empty?: string }> = {
+  draft: { title: 'Draft', hint: 'Konfirmasi dulu supaya masuk antrian.' },
+  ready: { title: 'Siap dikemas', hint: 'Stok ada di gudang. Yang paling lama di atas.', empty: 'Semua yang siap sudah dikemas.' },
+  hold: { title: 'Tertahan', hint: 'Ada yang perlu kamu bereskan dulu.' },
+  wait: { title: 'Menunggu stok', hint: 'Pindah sendiri ke Siap dikemas begitu bukunya datang.' },
+  resi: { title: 'Siap dikirim', hint: 'Resi sudah ada. Urut per kurir.', empty: 'Belum ada order yang siap dikirim.' },
+  noresi: { title: 'Belum ada resi', hint: 'Diambil otomatis dari Shopee dan iOPEN. Sisanya isi manual.' },
+  shipped: { title: 'Dikirim', hint: 'Menunggu diambil pembeli.' },
+  done: { title: 'Selesai', hint: '' },
+  back: { title: 'Return', hint: 'Tandai setelah paketnya kamu ambil.' },
+  cancel: { title: 'Cancel', hint: '' },
+};
+const PENDING_QUEUE: GroupKey[] = ['ready', 'hold', 'wait'];
+const SMALL_STAGES: { key: StageKey; label: string }[] = [
+  { key: 'selesai', label: 'Selesai' }, { key: 'return', label: 'Return' }, { key: 'cancel', label: 'Cancel' }, { key: 'semua', label: 'Semua' },
+];
+
+export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
+  const { orders, visible, stock, stockOf, books, couriers, channelColor, canEdit, canViewAmount, canIncome, filterCount, pull, working } = props;
+  const uid = useAuth().user?.uid || 'anonymous';
+
+  const [stage, setStage] = useState<StageKey>('pending');
+  const [query, setQuery] = useState(props.initialQuery);
+  const [openId, setOpenId] = useState('');
+  const [menu, setMenu] = useState(''); // id order, 'panel', atau 'top'
+  const [showDraft, setShowDraft] = useState(false);
+  const [showFilter, setShowFilter] = useState(false);
+  const [limits, setLimits] = useState<Record<string, number>>({});
+  const [ask, setAsk] = useState<Ask | null>(null);
+  const [toast, setToast] = useState<ToastState | null>(null);
+  const [job, setJob] = useState(''); // kemajuan pekerjaan massal: "Mengemas 3/12"
+  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
+
+  // ===== Data layar =====
+  const queue = useMemo(
+    () => (stock === 'ready' ? buildPendingQueue(orders, { stockOf, isUnpaidTransfer: isUnpaidTransferOrder }) : []),
+    [orders, stock, stockOf]
+  );
+  const groups = useMemo(() => groupOrders(visible, queue), [visible, queue]);
+  const rows = useMemo(() => {
+    const entries = new Map<string, QueueEntry>(queue.map((e: QueueEntry) => [e.order.id, e]));
+    return Object.fromEntries(
+      ALL_GROUPS.map((group) => [group, groups[group].map((order): Row => ({ order, group, entry: entries.get(order.id) }))])
+    ) as Record<GroupKey, Row[]>;
+  }, [groups, queue]);
+
+  const find = useDeferredValue(query.trim());
+  const found = useMemo(() => (find ? ALL_GROUPS.flatMap((g) => rows[g].filter((r) => matchesSearch(r.order, find))) : []), [rows, find]);
+  const openRow = useMemo(() => (openId ? ALL_GROUPS.flatMap((g) => rows[g]).find((r) => r.order.id === openId) : undefined), [rows, openId]);
+
+  const keys = STAGE_GROUPS[stage].filter((g) => !(stage === 'pending' && g === 'draft' && !showDraft));
+  const stockPending = stock !== 'ready' && !find && keys.some((g) => PENDING_QUEUE.includes(g));
+  const sections = find
+    ? [{ key: 'search', tone: 'search', title: 'Hasil pencarian', hint: 'Dicari di semua status, termasuk yang sudah selesai.', rows: found, empty: filterCount ? 'Tidak ada order yang cocok. Filter sedang aktif, jadi sebagian order disembunyikan.' : 'Tidak ada order yang cocok. Coba nama lain, nomor order, resi, atau judul buku.' }]
+    : keys
+        .filter((g) => !(stockPending && PENDING_QUEUE.includes(g)))
+        .filter((g) => rows[g].length || keys.length === 1 || (stage !== 'semua' && GROUPS[g].empty))
+        .map((g) => ({
+          key: g, tone: g, title: GROUPS[g].title, hint: GROUPS[g].hint, rows: rows[g],
+          empty: filterCount ? 'Tidak ada order yang cocok dengan Filter.' : GROUPS[g].empty || 'Tidak ada order di sini sekarang.',
+        }));
+  const shown = find ? found : STAGE_GROUPS[stage].flatMap((g) => rows[g]);
+  const limitOf = (key: string) => limits[key] || PAGE;
+
+  // ===== Menjalankan tindakan =====
+  const latest = useRef(props);
+  latest.current = props;
+  const busyRef = useRef(new Set<string>());
+  const mark = (list: SalesOrder[], on: boolean) => {
+    list.forEach((o) => (on ? busyRef.current.add(o.id) : busyRef.current.delete(o.id)));
+    setBusy(new Set(busyRef.current));
+  };
+  const fail = (err: any) => setToast({ text: String(err?.message || err), error: true });
+
+  /** Kunci order selama `work` jalan. Klik kedua pada order yang masih diproses diabaikan. */
+  const track = async (list: SalesOrder[], work: (mine: SalesOrder[]) => Promise<unknown>) => {
+    const mine = list.filter((o) => !busyRef.current.has(o.id));
+    if (!mine.length) return;
+    mark(mine, true);
+    try {
+      await work(mine);
+    } catch (err) {
+      fail(err);
+    } finally {
+      mark(mine, false);
+      if (mine.length > 1) setJob('');
+    }
+  };
+
+  // Yang menulis stok atau jurnal antre satu per satu, supaya beberapa klik cepat tidak saling menimpa.
+  const line = useRef<Promise<unknown>>(Promise.resolve());
+  const inLine = <T,>(work: () => Promise<T>): Promise<T> => {
+    const turn = line.current.then(work);
+    line.current = turn.catch(() => {});
+    return turn;
+  };
+
+  // Order yang baru dikemas tapi belum terlihat di `orders` (data live menyusul sebentar): stoknya dikurangi di sini.
+  const justPacked = useRef<SalesOrder[]>([]);
+  const stockNow = (bookId: string) => {
+    const pending = new Set(latest.current.orders.filter(isPendingOrder).map((o) => o.id));
+    justPacked.current = justPacked.current.filter((o) => pending.has(o.id));
+    return justPacked.current
+      .flatMap(getKemasItems)
+      .reduce((left, it) => (it.bookId === bookId ? left - it.qty : left), latest.current.stockOf(bookId));
+  };
+
+  const report = ({ done, failed }: BatchResult, word: string, undo?: (done: SalesOrder[]) => void) => setToast({
+    text: [
+      done.length === 1 ? `Order ${displayName(done[0])} ${word}` : done.length > 1 ? `${done.length} order ${word}` : '',
+      failed.length ? `${failed.length} gagal` : '',
+    ].filter(Boolean).join(', '),
+    details: failed.map((f) => `${displayName(f.order)} (${displayCode(f.order)}): ${f.reason}`),
+    error: failed.length > 0,
+    undo: undo && done.length ? () => undo(done) : undefined,
+  });
+  const progress = (verb: string, total: number) => (r: BatchResult) => {
+    if (total > 1) setJob(`${verb} ${r.done.length + r.failed.length}/${total}`);
+  };
+
+  const pack = (list: SalesOrder[]) => track(list, async (mine) => {
+    progress('Mengemas', mine.length)({ done: [], failed: [] });
+    const result = await inLine(() => packOrders(mine, uid, stockNow, progress('Mengemas', mine.length)));
+    justPacked.current.push(...result.done);
+    report(result, 'dikemas', unpack);
+  });
+  const unpack = (list: SalesOrder[]) => track(list, async (mine) => {
+    const result = await inLine(() => undoPack(mine, uid));
+    const back = new Set(result.done.map((o) => o.id));
+    justPacked.current = justPacked.current.filter((o) => !back.has(o.id));
+    report(result, 'kembali ke Pending');
+  });
+  const ship = (list: SalesOrder[]) => track(list, async (mine) => {
+    progress('Mengirim', mine.length)({ done: [], failed: [] });
+    report(await inLine(() => shipOrders(mine, uid, progress('Mengirim', mine.length))), 'dikirim');
+  });
+  const getResi = (list: SalesOrder[]) => track(list, async (mine) => {
+    progress('Mengambil resi', mine.length)({ done: [], failed: [] });
+    report(await fetchResi(mine, progress('Mengambil resi', mine.length)), 'dapat resi');
+  });
+  /** Perubahan satu isian order, dengan Urungkan */
+  const change = (o: SalesOrder, text: string, work: () => Promise<unknown>, undo: () => Promise<unknown>) => track([o], async () => {
+    await work();
+    setToast({ text, undo: () => track([o], async () => { await undo(); setToast({ text: `Order ${displayName(o)} kembali seperti semula` }); }) });
+  });
+
+  const courierOf = useMemo(() => (o: SalesOrder) => getEffectiveOrderLogistics(o, couriers, ''), [couriers]);
+  const printable = (list: SalesOrder[]) => list.flatMap((o) => {
+    const orderNo = o.orderNumber || '';
+    const section = getPrintSection(orderNo, getOrderResi(o), getResolvedPlatform(o));
+    return section ? [{ orderNo, section }] : [];
+  });
+  const printAll = async (list: SalesOrder[]) => {
+    setJob('Mencetak resi');
+    try {
+      const { text, ok } = formatPrintResult(await requestPrintLabels(printable(list)));
+      setToast({ text, error: !ok });
+    } catch (err) {
+      fail(err);
+    } finally {
+      setJob('');
+    }
+  };
+  const askShip = (list: SalesOrder[], skipped = 0) => {
+    const today = `Tanggal kirim hari ini, ${shortDate(Date.now())}.`;
+    const one = list.length === 1 && !skipped ? list[0] : null;
+    setAsk({
+      title: one ? `Kirim order ${displayName(one)}?` : `Kirim ${list.length} order?`,
+      body: one
+        ? `${[courierOf(one), `resi ${getOrderResi(one)}`].filter(Boolean).join(', ')}. ${today}`
+        : `Semuanya sudah punya resi. ${today}${skipped ? ` ${skipped} order tidak ikut karena tanggal kirimnya belum tiba atau stoknya minus.` : ''}`,
+      yes: one ? 'Kirim' : `Kirim ${list.length} order`,
+      run: () => ship(list),
+    });
+  };
+
+  const copy = (text: string, label: string) =>
+    navigator.clipboard.writeText(text).then(() => setToast({ text: `${label} disalin` }), () => fail('Tidak bisa menyalin. Izinkan akses papan klip di Chrome.'));
+
+  const act = (key: ActionKey, { order: o }: Row) => {
+    const name = displayName(o);
+    setMenu('');
+    switch (key) {
+      case 'pack': return pack([o]);
+      case 'getResi': return getResi([o]);
+      case 'copyResi': return copy(getOrderResi(o), 'Resi');
+      case 'confirm': return change(o, `Order ${name} masuk antrian`, () => setDraft(o, false), () => setDraft(o, true));
+      case 'agreed': return change(o, `Order ${name} tidak lagi menunggu konfirmasi`, () => setNeedsConfirmation(o, false), () => setNeedsConfirmation(o, true));
+      case 'pin': return change(o, `Order ${name} di-pin`, () => setPinned(o, true), () => setPinned(o, false));
+      case 'unpin': return change(o, `Pin order ${name} dilepas`, () => setPinned(o, false), () => setPinned(o, true));
+      case 'ship': return canShipNow(o, stockOf) ? askShip([o]) : props.onWindow('ship', o);
+      case 'setDate': {
+        const before = o.estimatedShippingDate || '';
+        const asked = parseShippingDate(before);
+        return setAsk({
+          title: `Tanggal kirim ${name}`,
+          body: 'Order ini baru bisa dikemas pada tanggal itu. Kosongkan kalau pembeli tidak minta tanggal tertentu.',
+          yes: 'Simpan',
+          field: { label: 'Minta dikirim', type: 'date', value: asked ? toLocalDateStr(asked) : '' },
+          run: (date) => change(o, `Tanggal kirim order ${name} disimpan`, () => setAskedDate(o, date), () => setAskedDate(o, before)),
+        });
+      }
+      case 'fillResi': {
+        const before = getOrderResi(o);
+        return setAsk({
+          title: `Resi ${name}`,
+          body: `Ketik atau scan nomor resi${courierOf(o) ? ` ${courierOf(o)}` : ''}. Order belum dikirim sebelum kamu menekan Kirim.`,
+          yes: 'Simpan',
+          field: { label: 'Nomor resi', type: 'text', value: before, required: true },
+          run: (resi) => change(o, `Resi order ${name} disimpan`, () => saveResi(o, resi), () => saveResi(o, before)),
+        });
+      }
+      default: return props.onWindow(key, o);
+    }
+  };
+
+  // Baris dibungkus React.memo, jadi fungsi yang diberikan harus tetap sama antar render.
+  const actRef = useRef(act);
+  actRef.current = act;
+  const covers = useMemo(() => new Map<string, string>(books.map((b) => [b.id, b.cover || ''])), [books]);
+  const view = useMemo((): RowView => ({
+    courierOf, channelColor, canEdit, canIncome, canViewAmount,
+    coverOf: (o) => { const it = shownItems(o)[0]; return it?.bookCover || covers.get(it?.bookId || '') || ''; },
+    act: (key, row) => { actRef.current(key, row); },
+    open: (id) => { setMenu(''); setOpenId((prev) => (prev === id ? '' : id)); },
+    menu: setMenu,
+  }), [courierOf, channelColor, canEdit, canIncome, canViewAmount, covers]);
+
+  // ===== Efek =====
+  useEffect(() => {
+    if (!toast || toast.error) return;
+    const timer = setTimeout(() => setToast(null), 8000);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  useEffect(() => {
+    if (!menu) return;
+    const close = (e: PointerEvent) => { if (!(e.target as Element).closest?.('[data-kbi-sd-menu]')) setMenu(''); };
+    document.addEventListener('pointerdown', close);
+    return () => document.removeEventListener('pointerdown', close);
+  }, [menu]);
+
+  // Esc menutup menu, lalu panel. Fase capture: saat jendela lain terbuka, Esc itu milik jendelanya.
+  useEffect(() => {
+    if (!menu && !openId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || props.windowOpen || getActiveModalCount() > 0) return;
+      if (menu) setMenu(''); else setOpenId('');
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [menu, openId, props.windowOpen]);
+
+  // Label yang dicetak massal di Shopee disusun mengikuti urutan layar ini
+  const labelOrder = stage === 'dikemas' && !props.bulkOpen
+    ? JSON.stringify([...groups.resi, ...groups.noresi].map((o) => ({ orderNo: o.orderNumber || '', resi: getOrderResi(o), books: getLabelBooks(o.items) })))
+    : '';
+  useEffect(() => {
+    if (labelOrder && labelOrder !== '[]') publishShipOrder(JSON.parse(labelOrder));
+  }, [labelOrder]);
+
+  // ===== Tampilan =====
+  const goStage = (next: StageKey) => { setStage(next); setQuery(''); setOpenId(''); setMenu(''); setShowDraft(false); setLimits({}); };
+  const bulkOf = (key: string): { label: string; run: () => void; solid?: boolean }[] => {
+    if (!canEdit || find) return [];
+    if (key === 'ready') return groups.ready.length ? [{ label: `Kemas semua (${groups.ready.length})`, run: () => pack(groups.ready), solid: true }] : [];
+    if (key === 'resi') {
+      const list = groups.resi.filter((o) => canShipNow(o, stockOf));
+      const labels = printable(groups.resi).length;
+      return [
+        ...(labels ? [{ label: `Cetak semua resi (${labels})`, run: () => printAll(groups.resi) }] : []),
+        ...(list.length ? [{ label: `Kirim semua (${list.length})`, run: () => askShip(list, groups.resi.length - list.length), solid: true }] : []),
+      ];
+    }
+    if (key === 'noresi') {
+      const list = groups.noresi.filter(getResiSource);
+      return list.length ? [{ label: `Ambil resi otomatis (${list.length})`, run: () => getResi(list), solid: true }] : [];
+    }
+    return [];
+  };
+  const countOf = (key: StageKey) => (props.loading ? '–' : countStage(groups, key));
+  const stages: { key: StageKey; label: string; note: string; hot?: boolean }[] = [
+    { key: 'pending', label: 'Pending', note: props.loading ? 'memuat order' : stock === 'ready' ? `${groups.ready.length} siap dikemas` : 'mengecek stok', hot: stock === 'ready' && groups.ready.length > 0 },
+    { key: 'dikemas', label: 'Dikemas', note: props.loading ? 'memuat order' : `${groups.resi.length} siap dikirim`, hot: groups.resi.length > 0 },
+    { key: 'dikirim', label: 'Dikirim', note: 'menunggu diambil' },
+  ];
+  const unmatched = groups.draft.filter(hasUnmatchedBook).length;
+  const fromShopee = groups.draft.every((o) => o.platformChannel === 'Shopee') ? ' baru dari Shopee' : '';
+  const drawn = sections.reduce((n, s) => n + Math.min(s.rows.length, limitOf(s.key)), 0);
+  const busyOf = (id: string) => (working?.id === id ? working.text : busy.has(id));
+
+  return (
+    <div className="kbi-sd kbi-sd-theme">
+      <header className="kbi-sd-head">
+        <h1>Sales Orders</h1>
+        <div className="kbi-sd-search" data-on={!!query || undefined}>
+          <Search size={17} aria-hidden="true" />
+          <input
+            type="text" aria-label="Cari order di semua status" placeholder="Cari pembeli, nomor order, resi, judul buku"
+            value={query} onChange={(e) => { setQuery(e.target.value); setOpenId(''); setMenu(''); }}
+          />
+          {query && <button type="button" className="kbi-sd-ghost" aria-label="Hapus pencarian" onClick={() => setQuery('')}><X size={16} /></button>}
+        </div>
+        <button type="button" className="kbi-sd-btn kbi-sd-btn--big" data-on={filterCount > 0 || undefined} aria-expanded={showFilter} onClick={() => setShowFilter(!showFilter)}>
+          <SlidersHorizontal size={16} />Filter{filterCount > 0 && ` (${filterCount})`}
+        </button>
+        {canEdit && (
+          <>
+            <button type="button" className="kbi-sd-btn kbi-sd-btn--big" disabled={pull.busy} onClick={pull.start}>
+              <ShoppingBag size={16} />{pull.busy ? pull.text || 'Menarik…' : 'Tarik Shopee'}
+            </button>
+            {pull.cancel && <button type="button" className="kbi-sd-btn kbi-sd-btn--big kbi-sd-btn--danger" onClick={pull.cancel}>Batal</button>}
+            <button type="button" className="kbi-sd-btn kbi-sd-btn--big kbi-sd-btn--solid" onClick={props.onNewOrder}><Plus size={16} />Orderan Baru</button>
+            <span className="kbi-sd-more" data-kbi-sd-menu>
+              <button type="button" className="kbi-sd-btn kbi-sd-btn--big kbi-sd-btn--icon" aria-label="Menu lain" aria-expanded={menu === 'top'} onClick={() => setMenu(menu === 'top' ? '' : 'top')}><MoreHorizontal size={18} /></button>
+              {menu === 'top' && <Menu items={props.tools.map((tool) => ({ key: tool.label, ...tool, run: () => { setMenu(''); tool.run(shown.map((r) => r.order)); } }))} />}
+            </span>
+          </>
+        )}
+      </header>
+
+      {showFilter && props.filterPanel}
+
+      <div className="kbi-sd-stages">
+        <div role="group" aria-label="Tahap kerja">
+          {stages.map((s, i) => (
+            <button key={s.key} type="button" aria-pressed={!find && stage === s.key} onClick={() => goStage(s.key)}>
+              <b className="kbi-sd-num">{countOf(s.key)}</b>
+              <span><strong>{s.label}</strong><span data-tone={s.hot ? 'green' : undefined}>{s.note}</span></span>
+              {i < 2 && <ChevronRight size={20} aria-hidden="true" />}
+            </button>
+          ))}
+        </div>
+        <div role="group" aria-label="Status lain">
+          {SMALL_STAGES.map((s) => (
+            <button key={s.key} type="button" aria-pressed={!find && stage === s.key} onClick={() => goStage(s.key)}>
+              {s.label} <span className="kbi-sd-num">{countOf(s.key)}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {stage === 'pending' && !find && !showDraft && groups.draft.length > 0 && (
+        <section className="kbi-sd-strip" aria-label="Draft">
+          <Inbox size={19} aria-hidden="true" />
+          <p>
+            <strong>{groups.draft.length} draft{fromShopee} perlu dicek.</strong>
+            {unmatched > 0 && ` ${unmatched} order punya buku yang belum cocok dengan katalog.`}
+          </p>
+          <button type="button" className="kbi-sd-btn" onClick={() => setShowDraft(true)}>Cek draft</button>
+        </section>
+      )}
+
+      <div className="kbi-sd-body" data-open={!!openRow || undefined}>
+        <div className="kbi-sd-list">
+          {props.loading && <section className="kbi-sd-card kbi-sd-wait" role="status">Memuat order…</section>}
+          {!props.loading && stockPending && (
+            <section className="kbi-sd-card kbi-sd-wait" role="status">
+              {stock === 'loading'
+                ? 'Mengecek stok gudang…'
+                : <>Data stok gagal dimuat, jadi antrian Pending belum bisa disusun. <button type="button" className="kbi-sd-btn" onClick={props.onRetryStock}>Coba lagi</button></>}
+            </section>
+          )}
+          {!props.loading && !stockPending && !sections.length && (
+            <section className="kbi-sd-card"><p className="kbi-sd-empty">{filterCount ? 'Tidak ada order yang cocok dengan Filter.' : 'Belum ada order.'}</p></section>
+          )}
+          {!props.loading && sections.map((s) => {
+            const rest = s.rows.length - limitOf(s.key);
+            return (
+              <section key={s.key} className="kbi-sd-card" aria-label={s.title}>
+                <div className="kbi-sd-card__head">
+                  <i data-tone={s.tone} aria-hidden="true" />
+                  <h2>{s.title}</h2>
+                  <span className="kbi-sd-num">{s.rows.length}</span>
+                  <p>{s.hint}</p>
+                  {bulkOf(s.key).map((b) => (
+                    <button key={b.label} type="button" className={`kbi-sd-btn ${b.solid ? 'kbi-sd-btn--solid' : ''}`} disabled={!!job} onClick={b.run}>
+                      {b.solid && job ? job : b.label}
+                    </button>
+                  ))}
+                </div>
+                {s.rows.length === 0 ? <p className="kbi-sd-empty">{s.empty}</p> : (
+                  <table>
+                    <thead>
+                      <tr>
+                        {[['buku', 'Buku'], ['beli', 'Pembeli'], ['kirim', 'Pengiriman'], ['info', 'Keterangan'], ['total', 'Total'], ['aksi', 'Tindakan']].map(([k, label]) => (
+                          <th key={k} scope="col" className={`c-${k}`}><span>{label}</span></th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {s.rows.slice(0, limitOf(s.key)).map((row) => (
+                        <OrderRow
+                          key={row.order.id} row={row} view={view} searching={!!find}
+                          selected={openId === row.order.id} menuOpen={menu === row.order.id} busy={busyOf(row.order.id)}
+                        />
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+                {rest > 0 && (
+                  <button type="button" className="kbi-sd-rest" onClick={() => setLimits({ ...limits, [s.key]: limitOf(s.key) + PAGE })}>
+                    Tampilkan {Math.min(rest, PAGE)} lainnya
+                  </button>
+                )}
+              </section>
+            );
+          })}
+        </div>
+        {openRow && (
+          <OrderPanel
+            key={openRow.order.id} row={openRow} view={view} coverOfBook={(id) => covers.get(id) || ''} busy={busyOf(openRow.order.id)}
+            menuOpen={menu === 'panel'} onCopy={copy} onDetail={() => props.onWindow('detail', openRow.order)} onClose={() => setOpenId('')}
+          />
+        )}
+      </div>
+
+      {!props.loading && (
+        <p className="kbi-sd-foot">
+          Menampilkan {drawn} dari {shown.length} order
+          {canViewAmount && `, nilai total ${formatNTDShort(shown.reduce((sum, r) => sum + (r.order.totalPrice || 0), 0))}`}.
+          {filterCount > 0 && ' Filter sedang aktif.'}
+        </p>
+      )}
+
+      {ask && <AskDialog key={ask.title} ask={ask} onClose={() => setAsk(null)} />}
+      {toast && <Toast toast={toast} onClose={() => setToast(null)} />}
+    </div>
+  );
+};

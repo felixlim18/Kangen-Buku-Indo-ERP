@@ -1,0 +1,109 @@
+// Panel rincian order di samping daftar kerja. Rincian lengkap (jendela lama) tetap satu klik dari sini.
+import React from 'react';
+import { Copy, Loader2, MoreHorizontal, X } from 'lucide-react';
+import { formatDiscount, formatNTD, formatNTDShort } from '../../../lib/decimal-utils';
+import { displayCode, displayName, mainAction, menuActions, missingText, orderFacts, orderSteps, rowText, type Row } from '../../../lib/sales-row-view';
+import { isUnpaidTransferOrder } from '../../../lib/db-helpers';
+import type { RowView } from './OrderRow';
+import { Cover, Menu } from './parts';
+
+interface OrderPanelProps {
+  row: Row;
+  view: RowView;
+  coverOfBook: (bookId: string) => string;
+  busy: boolean | string;
+  menuOpen: boolean;
+  onCopy: (text: string, label: string) => void;
+  onDetail: () => void;
+  onClose: () => void;
+}
+
+export const OrderPanel: React.FC<OrderPanelProps> = ({ row, view, coverOfBook, busy, menuOpen, onCopy, onDetail, onClose }) => {
+  const { order, entry } = row;
+  const courier = view.courierOf(order);
+  const t = rowText(row, { courier, unpaidTransfer: isUnpaidTransferOrder(order) });
+  const main = mainAction(row, { canEdit: view.canEdit, canIncome: view.canIncome });
+  const actions = menuActions(row, view);
+
+  return (
+    <aside className="kbi-sd-panel" aria-label="Rincian order">
+      <div>
+        <div className="kbi-sd-panel__top">
+          <span className="kbi-sd-num">{displayCode(order)}</span>
+          <button type="button" className="kbi-sd-ghost" aria-label="Salin kode order" onClick={() => onCopy(displayCode(order), 'Kode order')}><Copy size={15} /></button>
+          <button type="button" className="kbi-sd-ghost kbi-sd-panel__close" aria-label="Tutup rincian" onClick={onClose}><X size={18} /></button>
+        </div>
+        <h2>{displayName(order)}</h2>
+        <p>{[t.channel, typeof busy === 'string' ? busy : t.pay].filter(Boolean).join(', ')}</p>
+      </div>
+
+      <ol className="kbi-sd-steps">
+        {orderSteps(order).map((s) => (
+          <li key={s.label} data-state={s.state} aria-current={s.state === 'now' ? 'step' : undefined}>
+            <b>{s.label}</b>
+            <span>{s.date}</span>
+          </li>
+        ))}
+      </ol>
+
+      <dl className="kbi-sd-facts">
+        {orderFacts(row, courier).map((f) => (
+          <div key={f.label}>
+            <dt>{f.label}</dt>
+            <dd className={f.strong ? 'kbi-sd-num is-strong' : 'kbi-sd-num'}>{f.value}</dd>
+            {f.copy && <button type="button" className="kbi-sd-link" aria-label={`Salin ${f.label}`} onClick={() => onCopy(f.copy!, f.label)}>Salin</button>}
+          </div>
+        ))}
+      </dl>
+
+      <ul className="kbi-sd-books">
+        {(order.items || []).map((it, i) => {
+          const out = it.markedRefund ? 'Di-refund' : it.markedTertinggal ? 'Tidak ikut dikirim' : '';
+          const short = out ? undefined : entry?.missing.find((m) => m.bookId === it.bookId);
+          const price = view.canViewAmount ? `${it.qty} × ${formatNTDShort(it.unitPrice || 0)}` : `${it.qty} buku`;
+          return (
+            <li key={`${it.bookId}-${i}`} className={out ? 'is-out' : ''}>
+              <Cover src={it.bookCover || coverOfBook(it.bookId)} small />
+              <span>
+                <b>{it.bookName}</b>
+                <span className="kbi-sd-sub" data-tone={short ? 'red' : undefined}>{out || (short ? missingText(short) : price)}</span>
+              </span>
+              {view.canViewAmount && <span className="kbi-sd-num">{formatNTDShort(it.lineTotal || 0).replace('NT$ ', '')}</span>}
+            </li>
+          );
+        })}
+      </ul>
+
+      {view.canViewAmount && (
+        <div className="kbi-sd-totals kbi-sd-num">
+          {!!order.discount && <div><span>Diskon</span><span>{formatDiscount(order.discount)}</span></div>}
+          {!!order.platformFee && (
+            <>
+              <div><span>Dibayar pembeli</span><span>{formatNTD((order.totalPrice || 0) + order.platformFee)}</span></div>
+              <div><span>Biaya platform</span><span>−{formatNTD(order.platformFee)}</span></div>
+            </>
+          )}
+          <div className="is-total"><span>Total</span><span>{formatNTDShort(order.totalPrice || 0)}</span></div>
+        </div>
+      )}
+
+      <div className="kbi-sd-panel__acts">
+        {main && (
+          <button type="button" className="kbi-sd-btn kbi-sd-btn--solid" disabled={!!busy} onClick={() => view.act(main.key, row)}>
+            {busy ? <Loader2 size={16} className="animate-spin" aria-label="Sedang diproses" /> : main.key === 'complete' ? 'Tandai selesai' : main.label}
+          </button>
+        )}
+        <div>
+          {actions.slice(0, 3).map((a) => <button key={a.key} type="button" className="kbi-sd-btn" onClick={() => view.act(a.key, row)}>{a.label}</button>)}
+          <button type="button" className="kbi-sd-btn" onClick={onDetail}>Rincian lengkap</button>
+          {actions.length > 3 && (
+            <span className="kbi-sd-more" data-kbi-sd-menu>
+              <button type="button" className="kbi-sd-btn kbi-sd-btn--icon" aria-label="Tindakan lain" aria-expanded={menuOpen} onClick={() => view.menu(menuOpen ? '' : 'panel')}><MoreHorizontal size={17} /></button>
+              {menuOpen && <Menu items={actions.slice(3).map((a) => ({ ...a, run: () => view.act(a.key, row) }))} />}
+            </span>
+          )}
+        </div>
+      </div>
+    </aside>
+  );
+};
