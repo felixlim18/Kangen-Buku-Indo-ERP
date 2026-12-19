@@ -9,7 +9,7 @@ import { AUTO_ACCOUNTS, ensureAutoAccountExists, getLiveAutoAccounts, AutoAccoun
 import { formatInputWithCommas, cleanCommas } from '../lib/decimal-utils';
 import { isPeriodClosed, fetchCurrentExchangeRate } from '../lib/period-closing-utils';
 import { Receipt, Plus, X } from 'lucide-react';
-import { PAYMENT_PLATFORM_LABELS, PaymentPlatform, getAutoShipPlatform, isPaymentCheckAvailable, requestPlatformPayment } from '../lib/auto-ship';
+import { PAYMENT_PLATFORM_LABELS, PaymentPlatform, getAutoShipPlatform, isPaymentCheckAvailable, requestPlatformPayment, unrecordedPlatformFeeCents } from '../lib/auto-ship';
 import { detectLogisticsFromResi, sanitizeResiNumber } from '../lib/sales-logistics-utils';
 import './PiutangTab.css';
 
@@ -381,8 +381,8 @@ export const PiutangTab: React.FC = () => {
   // Posting pelunasan satu piutang: update order + jurnal (Kas / Piutang Usaha) + arus kas
   const postPayment = async (
     item: any,
-    { payAmountCents, parsedAmount, date: payDate, cashAccount, fxRate }:
-      { payAmountCents: number; parsedAmount: number; date: string; cashAccount: '1101' | '1102'; fxRate: number }
+    { payAmountCents, parsedAmount, date: payDate, cashAccount, fxRate, extraFeeCents = 0 }:
+      { payAmountCents: number; parsedAmount: number; date: string; cashAccount: '1101' | '1102'; fxRate: number; extraFeeCents?: number }
   ) => {
     const selectedItem = item;
     {
@@ -390,6 +390,10 @@ export const PiutangTab: React.FC = () => {
       const orderRef = doc(db, isManual ? 'manualReceivables' : 'salesOrders', selectedItem.id);
       const journalId = await getNextJournalId(payDate);
       const cfId = doc(collection(db, 'cashFlow')).id;
+      // Biaya platform yang baru ketahuan saat cek pelunasan (mis. 金流手續費 iOPEN): jurnal sendiri, jadi tetap
+      // tercatat kalau pelunasannya dibatalkan
+      const feeJournalId = extraFeeCents > 0 ? await getNextJournalId(payDate) : null;
+      if (feeJournalId) await ensureAutoAccountExists(AUTO_ACCOUNTS.BEBAN_PLATFORM);
 
       await ensureAutoAccountExists({ code: '1110', name: 'Piutang Usaha', type: 'Assets', subType: 'Aset Lancar' });
       await ensureAutoAccountExists(cashAccount === '1101' ? AUTO_ACCOUNTS.CASH_NTD : AUTO_ACCOUNTS.CASH_RUPIAH);
@@ -399,6 +403,14 @@ export const PiutangTab: React.FC = () => {
         if (!snap.exists()) throw new Error("Data piutang tidak ditemukan");
 
         const order = snap.data();
+        if (feeJournalId) {
+          if (order.totalPrice !== item.totalPrice || (order.platformFee || 0) !== (item.platformFee || 0)) {
+            throw new Error(`${order.orderCode || selectedItem.id} baru saja berubah. Cek ulang.`);
+          }
+          // totalPrice = neto yang masuk rekening; yang dibayar pembeli (totalPrice + platformFee) tidak berubah
+          order.totalPrice -= extraFeeCents;
+          order.platformFee = (order.platformFee || 0) + extraFeeCents;
+        }
         if (!isManual && order.status !== 'completed') {
           throw new Error(`${order.orderCode || selectedItem.id} belum Selesai, jadi belum ada piutangnya di buku besar. Catat pembayaran di muka lewat Penerimaan Transfer.`);
         }
@@ -411,8 +423,25 @@ export const PiutangTab: React.FC = () => {
           amountPaid: nextPaid,
           paymentStatus: isFullyPaid ? 'paid' : 'partial',
           ...(isManual ? {} : { isUnpaid: !isFullyPaid, wasPiutang: true }),
+          ...(feeJournalId ? { totalPrice: order.totalPrice, platformFee: order.platformFee } : {}),
           updatedAt: Timestamp.now()
         });
+
+        if (feeJournalId) {
+          transaction.set(doc(db, 'journalEntries', feeJournalId), {
+            id: feeJournalId,
+            date: Timestamp.fromDate(new Date(payDate)),
+            description: `Biaya Platform iOPEN SO ${order.orderCode || selectedItem.id} - dipotong saat pencairan`,
+            refType: 'sales_order_completed',
+            refId: selectedItem.id,
+            isAuto: true,
+            createdAt: Timestamp.now(),
+            lines: [
+              { account: AUTO_ACCOUNTS.BEBAN_PLATFORM.name, accountCode: AUTO_ACCOUNTS.BEBAN_PLATFORM.code, debit: extraFeeCents, credit: 0 },
+              { account: 'Piutang Usaha', accountCode: '1110', debit: 0, credit: extraFeeCents }
+            ]
+          });
+        }
 
         const targetCash = cashAccount === '1101' ? AUTO_ACCOUNTS.CASH_NTD : AUTO_ACCOUNTS.CASH_RUPIAH;
         const isRupiah = cashAccount === '1102';
@@ -495,18 +524,27 @@ export const PiutangTab: React.FC = () => {
       }
       const platformCents = Math.round((info.amount || 0) * 100);
       const outstanding = getOutstanding(o);
-      if (platformCents !== outstanding) {
+      const extraFeeCents = platform === 'iopen' ? unrecordedPlatformFeeCents(o, info) : 0;
+      if (platform === 'iopen' && platformCents !== outstanding && info.platformFee === undefined) {
+        setCheck({ state: 'error', msg: 'Extension KBI Auto 出貨 perlu versi 1.22.0: klik reload ↻ di chrome://extensions, refresh ERP, lalu cek lagi.' });
+        return 'error';
+      }
+      if (platformCents !== outstanding - extraFeeCents) {
         setCheck({ state: 'skip', msg: `Selisih: ${site} NT$ ${(platformCents / 100).toLocaleString('en-US')} ≠ ERP NT$ ${(outstanding / 100).toLocaleString('en-US')}` });
         return 'skip';
       }
+      if (extraFeeCents > 0 && isPeriodClosed(info.paidDate, closedPeriods)) {
+        throw new Error(`Periode ${info.paidDate.slice(0, 7)} sudah ditutup.`);
+      }
       await postPayment(o, {
-        payAmountCents: outstanding,
-        parsedAmount: outstanding / 100,
+        payAmountCents: platformCents,
+        parsedAmount: platformCents / 100,
+        extraFeeCents,
         date: info.paidDate,
         cashAccount: '1101',
         fxRate: liveExchangeRate || FALLBACK_IDR_PER_NTD,
       });
-      setCheck({ state: 'posted', msg: `Lunas · diposting ${info.paidDate}` });
+      setCheck({ state: 'posted', msg: `Lunas · diposting ${info.paidDate}${extraFeeCents ? ` · biaya iOPEN NT$ ${(extraFeeCents / 100).toLocaleString('en-US')} dicatat` : ''}` });
       return 'posted';
     } catch (err: any) {
       setCheck({ state: 'error', msg: err.message || String(err) });

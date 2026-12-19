@@ -248,6 +248,10 @@ export interface PlatformPaymentInfo {
   paidDate?: string;
   /** Shopee 原始訂單進帳 / iOPEN 撥款金額 / FamilyMart 金額 (NT$, bukan sen) */
   amount?: number;
+  /** iOPEN 訂單金額: yang dibayar pembeli (NT$). Extension v1.22.0 ke atas */
+  orderAmount?: number | null;
+  /** iOPEN: total 物流處理費 + 金流手續費 + 行銷… di 對帳單詳情 (NT$) */
+  platformFee?: number | null;
   /** Status di situs kalau belum lunas (mis. 匯款中) */
   status?: string;
 }
@@ -262,6 +266,24 @@ export const requestPlatformPayment = async (platform: PaymentPlatform, orderNo:
   const msg = await callExtension(PAYMENT_MESSAGE[platform], { orderNo: orderNo.trim().toUpperCase() }, SHIP_TIMEOUT_MS, `Timeout menunggu ${site}`);
   if (msg.ok && msg.payment) return msg.payment;
   throw new Error(msg.error || `Gagal membaca pelunasan ${site}`);
+};
+
+/**
+ * Biaya platform (sen) yang dipotong situs tapi belum tercatat di SO, mis. 金流手續費 2,5% iOPEN.
+ * 0 kalau selisihnya tidak bisa dijelaskan sepenuhnya oleh biaya: yang dibayar pembeli harus sama dengan ERP,
+ * dan 訂單金額 - biaya harus persis sama dengan 撥款金額 (tanpa refund, kupon, dsb).
+ */
+export const unrecordedPlatformFeeCents = (
+  order: { totalPrice?: number; platformFee?: number; amountPaid?: number; writtenOff?: number },
+  info: PlatformPaymentInfo
+): number => {
+  if (info.orderAmount == null || info.platformFee == null || !info.amount || info.amount <= 0) return 0;
+  if (order.amountPaid || order.writtenOff) return 0;
+  const cents = (ntd: number) => Math.round(ntd * 100);
+  const buyerPaid = (order.totalPrice || 0) + (order.platformFee || 0);
+  if (cents(info.orderAmount) !== buyerPaid) return 0;
+  if (cents(info.orderAmount) - cents(info.platformFee) !== cents(info.amount)) return 0;
+  return Math.max(0, (order.totalPrice || 0) - cents(info.amount));
 };
 
 export const isShopeeImportAvailable = (): boolean =>

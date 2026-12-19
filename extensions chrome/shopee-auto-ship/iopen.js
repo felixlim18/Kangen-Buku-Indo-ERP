@@ -146,6 +146,8 @@ chrome.runtime.onMessage.addListener((msg) => {
 // "belum dicari" dan "ini hasil pencarian order X" (berlaku sebentar, supaya sisa run lama tidak terbaca).
 const PAY_KEY = 'kbiIopenPaySearch';
 const PAY_FRESH_MS = 30000;
+// Kolom biaya iOPEN di 對帳單詳情 (ditulis negatif: "- $ 38")
+const PAY_FEE_COLS = ['物流處理費', '金流手續費', '行銷服務費', '行銷推廣費', '行銷活動費'];
 const isoDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const slashDate = (s) => {
   const m = (s || '').match(/(\d{4})\/(\d{1,2})\/(\d{1,2})/);
@@ -220,7 +222,14 @@ async function paymentStatementDetail(orderNo) {
       if (!text(row.cells[orderCol]).split(' ').includes(orderNo)) continue;
       const amount = money(text(row.cells[col]));
       if (amount == null) throw new Error('撥款金額 order ini tidak terbaca.');
-      return { transferred: true, paidDate, amount, statementNo: info['對帳單編號'] };
+      // Rincian potongan, supaya ERP bisa mencatat biaya yang belum ada di SO (mis. 金流手續費 2,5% sejak Okt 2026)
+      const cellOf = (name) => {
+        const i = head.findIndex((h) => h.startsWith(name));
+        return i < 0 ? null : money(text(row.cells[i]));
+      };
+      const fees = PAY_FEE_COLS.map(cellOf);
+      const platformFee = fees.includes(null) ? null : -fees.reduce((a, b) => a + b, 0);
+      return { transferred: true, paidDate, amount, orderAmount: cellOf('訂單金額'), platformFee, statementNo: info['對帳單編號'] };
     }
   }
   throw new Error(`Order ${orderNo} tidak ada di 對帳單詳情 ${info['對帳單編號'] || ''}.`);

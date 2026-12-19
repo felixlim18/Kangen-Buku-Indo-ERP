@@ -35,7 +35,9 @@ memposting pelunasan (akun 1101 Cash: NTD); kalau berbeda, baris ditandai selisi
 1. Di tab kerja iOPEN: 帳務管理 → 對帳單 → 訂單編號 = nomor order, 對帳單日期 1 tahun ke belakang, tab 全部.
 2. Harus ada 對帳單 berstatus **匯款成功**. Kalau belum (匯款中 / belum masuk 對帳單) → baris ditandai statusnya.
 3. Klik 對帳單詳情 → baris order itu → **撥款金額** dibandingkan dengan sisa outstanding ERP.
-4. Tanggal posting = 匯款時間 對帳單.
+4. Kalau 撥款金額 lebih kecil hanya karena biaya iOPEN yang belum tercatat di SO (mis. 金流手續費 2,5%), dan 訂單金額 sama
+   dengan yang dibayar pembeli di ERP, selisihnya dicatat ke Beban Biaya Platform lalu pelunasan diposting sebesar 撥款金額.
+5. Tanggal posting = 匯款時間 對帳單.
 
 ### FamilyMart 店到店取貨付款
 Order non-Shopee/iOPEN dengan resi FamilyMart (11 digit angka), dicari lewat nomor resi (寄件編號):
