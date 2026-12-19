@@ -293,6 +293,20 @@ export function formatNTD(cents: number): string {
   return isNegative ? `-NT$ ${formatted}` : `NT$ ${formatted}`;
 }
 
+/** Seperti formatNTD, tanpa ".00" kalau nilainya bulat: "NT$ 1,800", tapi "NT$ 1,800.50" tetap utuh. */
+export function formatNTDShort(cents: number): string {
+  return formatNTD(cents).replace(/\.00$/, '');
+}
+
+/**
+ * Diskon sebagai pengurang harga: "−NT$ 40.00". Diskon yang diisi minus di form berarti harga ditambah
+ * (total = subtotal - diskon), jadi tampil "+NT$ 40.00", bukan "−-NT$ 40.00".
+ */
+export function formatDiscount(cents: number): string {
+  if (!cents) return formatNTD(0);
+  return cents > 0 ? `−${formatNTD(cents)}` : `+${formatNTD(-cents)}`;
+}
+
 export function formatNTDExact(cents: number): string {
   if (isNaN(cents) || cents === undefined || cents === null) cents = 0;
   const value = new Decimal(cents).div(100).toNumber();

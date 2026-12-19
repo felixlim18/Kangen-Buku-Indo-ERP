@@ -1,0 +1,99 @@
+// Satu baris order di daftar kerja Sales Orders desktop. Isi teksnya dari sales-row-view.ts.
+import React from 'react';
+import { Loader2, MoreHorizontal, Pin, Printer } from 'lucide-react';
+import { isUnpaidTransferOrder } from '../../../lib/db-helpers';
+import { formatNTDShort } from '../../../lib/decimal-utils';
+import { GROUP_STATUS, mainAction, menuActions, rowText, type ActionKey, type Row } from '../../../lib/sales-row-view';
+import { Cover, Menu } from './parts';
+
+/** Yang sama untuk semua baris. Harus stabil (useMemo) supaya baris tidak digambar ulang percuma. */
+export interface RowView {
+  courierOf: (o: Row['order']) => string;
+  channelColor: (name: string) => string;
+  coverOf: (o: Row['order']) => string;
+  canEdit: boolean;
+  canIncome: boolean;
+  canViewAmount: boolean;
+  act: (key: ActionKey, row: Row) => void;
+  open: (id: string) => void;
+  /** Buka menu ⋯ order ini; '' = tutup */
+  menu: (id: string) => void;
+}
+
+interface OrderRowProps {
+  row: Row;
+  view: RowView;
+  searching: boolean;
+  selected: boolean;
+  menuOpen: boolean;
+  /** Sedang diproses: tombolnya dikunci. Teksnya (mis. langkah Auto iOPEN) tampil di baris. */
+  busy: boolean | string;
+}
+
+export const OrderRow: React.FC<OrderRowProps> = React.memo(({ row, view, searching, selected, menuOpen, busy }) => {
+  const { order } = row;
+  const t = rowText(row, { courier: view.courierOf(order), unpaidTransfer: isUnpaidTransferOrder(order), searching });
+  const main = mainAction(row, { canEdit: view.canEdit, canIncome: view.canIncome, searching });
+  const status = GROUP_STATUS[row.group];
+  const stop = (fn: () => void) => (e: React.MouseEvent) => { e.stopPropagation(); fn(); };
+
+  return (
+    <tr className={selected ? 'is-open' : ''} onClick={() => view.open(order.id)}>
+      <th scope="row" className="c-buku">
+        <div className="kbi-sd-book">
+          <Cover src={view.coverOf(order)} titles={t.titles} />
+          <div>
+            <button type="button" className="kbi-sd-title kbi-sd-cut" onClick={stop(() => view.open(order.id))} aria-expanded={selected}>
+              {t.title}<span>{t.more}</span>
+            </button>
+            <span className="kbi-sd-sub kbi-sd-cut" data-tone={t.qtyTone} title={t.qty}>{t.qty}</span>
+            <span className="kbi-sd-who kbi-sd-cut">{t.who}</span>
+          </div>
+        </div>
+      </th>
+      <td className="c-beli">
+        <span className="kbi-sd-buyer kbi-sd-cut" title={t.buyer}>
+          {order.isPinned && row.group !== 'hold' && <Pin size={12} aria-label="Di-pin" />}{t.buyer}
+        </span>
+        <span className="kbi-sd-sub kbi-sd-from">
+          <i style={{ background: view.channelColor(t.channel) }} aria-hidden="true" />
+          <span className="kbi-sd-cut"><span className="kanal">{t.channel} </span><span className="kbi-sd-num">{t.code}</span></span>
+        </span>
+      </td>
+      <td className="c-kirim">
+        <span className="kbi-sd-cut">{t.courier}</span>
+        <span className="kbi-sd-sub kbi-sd-cut" data-tone={t.payTone} title={(order as any).iopenAutoOrder?.error || t.pay}>
+          {typeof busy === 'string' ? busy : t.pay}
+        </span>
+      </td>
+      <td className="c-info">
+        {searching && <span className="kbi-sd-chip" data-tone={status.tone}>{status.label}</span>}
+        {t.info && <span className={`kbi-sd-info kbi-sd-cut ${t.infoIsResi ? 'kbi-sd-num' : ''}`} data-tone={t.infoTone} title={t.info}>{t.info}</span>}
+        <span className="kbi-sd-sub kbi-sd-cut" data-tone={t.subTone}>{t.sub}<span className="lebar">{t.subMore}</span></span>
+      </td>
+      <td className="c-total kbi-sd-num">{view.canViewAmount && <><small>NT$</small> {formatNTDShort(order.totalPrice || 0).replace('NT$ ', '')}</>}</td>
+      <td className="c-aksi">
+        <div className="kbi-sd-acts">
+          {row.group === 'resi' && view.canEdit && (
+            <button type="button" className="kbi-sd-btn kbi-sd-btn--icon" aria-label={`Cetak resi ${t.buyer}`} title="Cetak resi" disabled={!!busy} onClick={stop(() => view.act('print', row))}>
+              <Printer size={16} />
+            </button>
+          )}
+          {main && (
+            <button type="button" className={`kbi-sd-btn ${main.main ? 'kbi-sd-btn--main' : ''}`} disabled={!!busy} onClick={stop(() => view.act(main.key, row))}>
+              {busy ? <Loader2 size={15} className="animate-spin" aria-label="Sedang diproses" /> : main.label}
+            </button>
+          )}
+          <button type="button" className="kbi-sd-dots" data-kbi-sd-menu aria-label={`Tindakan lain untuk order ${t.buyer}`} aria-expanded={menuOpen} onClick={stop(() => view.menu(menuOpen ? '' : order.id))}>
+            <MoreHorizontal size={17} />
+          </button>
+        </div>
+        {menuOpen && (
+          <div data-kbi-sd-menu onClick={(e) => e.stopPropagation()}>
+            <Menu items={menuActions(row, view).map((a) => ({ ...a, run: () => view.act(a.key, row) }))} />
+          </div>
+        )}
+      </td>
+    </tr>
+  );
+});

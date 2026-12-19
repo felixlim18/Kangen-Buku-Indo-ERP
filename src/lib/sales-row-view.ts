@@ -1,0 +1,360 @@
+// Isi satu baris order di daftar kerja Sales Orders (desktop): teks, warna, tombol utama, dan menu ⋯.
+// Modul ini murni (tanpa Firebase dan React): scripts/test-sales-row-view.ts.
+import type { SalesOrder } from '../types';
+import { AUTO_SHIP_LABELS } from './auto-ship';
+import { isIopenManualCandidate } from './iopen-order';
+import {
+  ageDays, getCancelledDateMs, getCompletedDateMs, getOrderDateMs, getPackedDateMs, getReturnedDateMs, getShippedDateMs,
+  getTimestampMs, isShippingDateFuture, parseShippingDate, shortDate,
+} from './order-dates';
+import { getKemasItems, getOrderResi, getResiSource, hasUnmatchedBook, type GroupKey, type MissingBook, type QueueEntry } from './sales-queue';
+
+export type Tone = 'ink' | 'soft' | 'amber' | 'red';
+
+export type ActionKey =
+  | 'confirm' | 'edit' | 'pack' | 'packNow' | 'transfer' | 'setDate' | 'agreed' | 'pin' | 'unpin'
+  | 'ship' | 'getResi' | 'fillResi' | 'print' | 'complete' | 'return' | 'pickedUp' | 'copyResi'
+  | 'revert' | 'split' | 'invoice' | 'reco' | 'iopen' | 'remove';
+
+export interface RowAction {
+  key: ActionKey;
+  label: string;
+  /** Tombol utama berwarna (pekerjaan berikutnya di antrian) */
+  main?: boolean;
+  danger?: boolean;
+}
+
+/** Satu order di daftar: kelompoknya, dan hasil antriannya kalau order itu Pending. */
+export interface Row {
+  order: SalesOrder;
+  group: GroupKey;
+  entry?: QueueEntry;
+}
+
+export interface RowText {
+  title: string;
+  more: string;
+  /** Jumlah judul berbeda, untuk bayangan tumpukan buku */
+  titles: number;
+  qty: string;
+  qtyTone: Tone;
+  buyer: string;
+  channel: string;
+  code: string;
+  courier: string;
+  pay: string;
+  payTone: Tone;
+  info: string;
+  infoTone: Tone;
+  /** info berisi nomor resi: pakai huruf angka */
+  infoIsResi: boolean;
+  sub: string;
+  subTone: Tone;
+  /** Lanjutan `sub` yang disembunyikan saat kolomnya sempit */
+  subMore: string;
+  /** Pembeli dan keterangannya dalam satu baris, dipakai saat kolom lain tidak muat */
+  who: string;
+}
+
+/** Nama status di hasil pencarian. `tone` = warna chip di SalesDesktop.css. */
+export const GROUP_STATUS: Record<GroupKey, { label: string; tone: string }> = {
+  draft: { label: 'Draft', tone: 'pending' },
+  ready: { label: 'Pending', tone: 'pending' },
+  hold: { label: 'Pending', tone: 'pending' },
+  wait: { label: 'Pending', tone: 'pending' },
+  resi: { label: 'Dikemas', tone: 'dikemas' },
+  noresi: { label: 'Dikemas', tone: 'dikemas' },
+  shipped: { label: 'Dikirim', tone: 'dikirim' },
+  done: { label: 'Selesai', tone: 'selesai' },
+  back: { label: 'Return', tone: 'return' },
+  cancel: { label: 'Cancel', tone: 'cancel' },
+};
+
+/** Order lama diberi warna mulai hari ke-15, merah mulai hari ke-21. */
+const ageTone = (days: number): Tone => (days >= 21 ? 'red' : days >= 15 ? 'amber' : 'ink');
+const ageText = (days: number): string => (days === 0 ? 'Hari ini' : `${days} hari`);
+
+/** Form menyimpan nama pembeli dengan HURUF BESAR; di layar ditulis biasa. Nama akun dan huruf Mandarin dibiarkan. */
+export const displayName = (o: SalesOrder): string => {
+  const name = (o.customerName || '').trim();
+  if (!name) return (o.customerPlatformName || '').trim() || 'Tanpa nama';
+  if (name !== name.toUpperCase()) return name;
+  return name.toLowerCase().replace(/(^|[\s.(/-])(\p{L})/gu, (_, before, letter) => before + letter.toUpperCase());
+};
+
+export const displayCode = (o: SalesOrder): string => `#${String(o.orderCode || '').replace(/^#+/, '')}`;
+
+/** Buku yang ditampilkan: yang akan dikemas, atau semuanya kalau semua sudah ditandai tertinggal. */
+export const shownItems = (o: SalesOrder) => {
+  const items = getKemasItems(o);
+  return items.length ? items : o.items || [];
+};
+
+/** Kenapa draft belum bisa langsung dikonfirmasi: bukunya belum cocok, atau datanya perlu dilihat di form. */
+export const draftIssue = (o: SalesOrder): 'match' | 'check' | null => {
+  if (hasUnmatchedBook(o)) return 'match';
+  // Draft Tarik Shopee yang rapi dan SO sisa kirim sebagian datanya sudah lengkap. Draft lain (dari chat LINE atau
+  // "Simpan Draft") dilihat di form dulu. Begitu juga yang bisa memicu Auto Order iOPEN: dikonfirmasi berarti order
+  // sungguhan langsung dibuat di iOPEN Mall.
+  const fromShopee = o.buyerType === 'marketplace' && !!o.orderNumber && !!o.customerPlatformName;
+  const leftover = !!o.parentOrderId && !isIopenManualCandidate({ ...o, isDraft: false });
+  if (!(fromShopee || leftover) || !getKemasItems(o).length) return 'check';
+  return (o.customerNote || '').includes('[Import Shopee]') ? 'check' : null;
+};
+
+/** "20 Des" dari tanggal kirim yang diminta pembeli (YYYY-MM-DD). */
+export const askedDate = (o: SalesOrder, now?: number): string => shortDate(parseShippingDate(o.estimatedShippingDate)?.getTime(), now);
+
+export const holdText = (o: SalesOrder, entry?: QueueEntry, now?: number): string => {
+  switch (entry?.hold) {
+    case 'pin': return 'Di-pin';
+    case 'transfer': return 'Transfer belum lunas';
+    case 'date': return `Minta dikirim ${askedDate(o, now)}`;
+    case 'confirm': return 'Perlu konfirmasi';
+    case 'match': return unmatchedText(o);
+    case 'empty': return 'Belum ada buku';
+    default: return '';
+  }
+};
+
+const unmatchedText = (o: SalesOrder) => `${getKemasItems(o).filter((it) => it.bookId === 'unknown').length} buku belum cocok`;
+
+/** Kenapa buku ini belum bisa dikemas. */
+export const missingText = ({ physical, need, heldFor }: MissingBook): string => {
+  if (physical >= need) return `Stok ${physical}, sudah dijatah untuk ${heldFor.join(', ') || 'order yang lebih lama'}`;
+  return physical > 0 ? `Stok ${physical}, butuh ${need}` : `Stok kosong, butuh ${need}`;
+};
+
+/** Yang ditunggu, di bawah judul. Kalau judulnya cuma satu, namanya sudah tertulis: sebut stoknya. */
+const waitingText = (missing: MissingBook[], titles: number): string => {
+  if (!missing.length) return '';
+  if (titles > 1) return `menunggu ${missing.map((m) => m.bookName).join(', ')}`;
+  const { physical, need } = missing[0];
+  return physical >= need ? 'stok sudah dijatah' : physical > 0 ? `stok ${physical}` : 'stok kosong';
+};
+
+const iopenText = (o: SalesOrder): string => {
+  const state = (o as any).iopenAutoOrder?.state;
+  if (!state || state === 'done' || !isIopenManualCandidate(o)) return '';
+  return state === 'running' ? 'iOPEN diproses' : state === 'unknown' ? 'iOPEN perlu dicek' : 'iOPEN gagal';
+};
+
+const payment = (o: SalesOrder, unpaid: boolean): string =>
+  o.paymentMethod === 'Transfer' ? (unpaid ? 'Belum lunas' : 'Transfer lunas') : o.paymentMethod || '';
+
+export interface RowOptions {
+  /** Nama kurir dari getEffectiveOrderLogistics */
+  courier: string;
+  unpaidTransfer: boolean;
+  searching?: boolean;
+  now?: number;
+}
+
+export const rowText = ({ order: o, group, entry }: Row, { courier, unpaidTransfer, searching, now = Date.now() }: RowOptions): RowText => {
+  const items = shownItems(o);
+  const titles = new Set(items.map((it) => (it.bookId === 'unknown' ? it.bookName : it.bookId))).size;
+  const pcs = items.reduce((n, it) => n + (it.qty || 0), 0);
+  const waiting = waitingText((group === 'wait' && entry?.missing) || [], titles);
+  const iopen = iopenText(o);
+  const pay = payment(o, unpaidTransfer);
+  const channel = o.platformChannel || o.platformOrder || '';
+  const ordered = shortDate(getOrderDateMs(o), now);
+  const days = ageDays(getOrderDateMs(o), now);
+  const resi = getOrderResi(o);
+
+  let info = '', sub = '', subMore = '';
+  let infoTone: Tone = 'ink', subTone: Tone = 'soft';
+  let infoIsResi = false;
+  switch (group) {
+    case 'ready':
+    case 'wait':
+      info = ageText(days); infoTone = ageTone(days); sub = `dipesan ${ordered}`;
+      break;
+    case 'hold':
+      info = holdText(o, entry, now); infoTone = 'amber'; sub = ageText(days); subMore = `, dipesan ${ordered}`;
+      break;
+    case 'draft': {
+      const issue = draftIssue(o);
+      info = issue === 'match' ? unmatchedText(o) : issue === 'check' ? 'Perlu dicek' : 'Lengkap';
+      infoTone = issue ? 'amber' : 'ink';
+      sub = `masuk ${shortDate(getTimestampMs(o.createdAt) || getOrderDateMs(o), now)}`;
+      break;
+    }
+    case 'noresi': {
+      const source = getResiSource(o);
+      info = searching ? 'Belum ada resi' : source ? `Dari ${AUTO_SHIP_LABELS[source].site.replace(' Mall', '')}` : 'Isi manual';
+      infoTone = searching || !source ? 'amber' : 'ink';
+      sub = `dikemas ${shortDate(getPackedDateMs(o), now)}`;
+      break;
+    }
+    case 'resi':
+      info = resi; infoIsResi = true;
+      sub = `dikemas ${shortDate(getPackedDateMs(o), now)}`;
+      if (isShippingDateFuture(o.estimatedShippingDate)) { sub = `minta dikirim ${askedDate(o, now)}`; subTone = 'amber'; }
+      break;
+    case 'shipped':
+      info = resi; infoIsResi = true; sub = `dikirim ${shortDate(getShippedDateMs(o), now)}`;
+      break;
+    case 'done':
+      info = resi; infoIsResi = true; sub = `selesai ${shortDate(getCompletedDateMs(o), now)}`;
+      break;
+    case 'back':
+      info = 'Tidak diambil'; infoTone = 'red'; sub = `kembali ${shortDate(getReturnedDateMs(o), now)}`;
+      break;
+    case 'cancel':
+      info = 'Dibatalkan'; sub = shortDate(getCancelledDateMs(o), now);
+      break;
+  }
+
+  // Di hasil pencarian statusnya sudah tertulis di chip
+  if (searching && group === 'ready') { info = ''; sub = 'siap dikemas'; }
+  if (searching && (group === 'shipped' || group === 'done' || group === 'cancel')) info = '';
+
+  const buyer = displayName(o);
+  const detail = info && !infoIsResi ? info.charAt(0).toLowerCase() + info.slice(1) : info || sub;
+  return {
+    title: items[0]?.bookName || 'Belum ada buku',
+    more: titles > 1 ? ` +${titles - 1} judul` : '',
+    titles,
+    qty: [`${pcs} buku`, waiting].filter(Boolean).join(', '),
+    qtyTone: waiting ? 'amber' : 'soft',
+    buyer,
+    channel,
+    code: displayCode(o),
+    courier: courier || (channel ? `Lewat ${channel}` : 'Belum diisi'),
+    pay: [pay, iopen].filter(Boolean).join(', '),
+    payTone: iopen && iopen !== 'iOPEN diproses' ? 'red' : 'soft',
+    info, infoTone, infoIsResi, sub, subTone, subMore,
+    who: `${buyer}, ${detail}`,
+  };
+};
+
+export interface Step {
+  label: string;
+  date: string;
+  state: 'done' | 'now' | 'next';
+}
+
+/** Perjalanan order di panel rincian. Tanggal yang tidak tercatat dibiarkan kosong. */
+export const orderSteps = (o: SalesOrder, now?: number): Step[] => {
+  const date = (...values: any[]) => shortDate(values.map(getTimestampMs).find(Boolean), now);
+  const ordered: [string, string] = ['Pending', shortDate(getOrderDateMs(o), now)];
+  const all: [string, string][] = o.status === 'cancelled'
+    ? [ordered, ['Cancel', date(o.cancelledAt)]]
+    : [
+        ordered,
+        ['Dikemas', date(o.packedAt)],
+        ['Dikirim', date(o.shippedAt, o.shipment?.arrangedAt, o.shipment?.shippingDate)],
+        o.status === 'returned' ? ['Return', date(o.returnedAt)] : ['Selesai', date(o.completedAt)],
+      ];
+  const here = { packed: 1, cancelled: 1, shipped: 2, confirmed: 2, completed: 3, returned: 3 }[o.status as string] ?? 0;
+  return all.map(([label, d], i) => ({ label, date: i <= here ? d : '', state: i < here ? 'done' : i === here ? 'now' : 'next' }));
+};
+
+export interface Fact {
+  label: string;
+  value: string;
+  /** Teks yang disalin tombol Salin; kosong = tanpa tombol */
+  copy?: string;
+  strong?: boolean;
+}
+
+/** Data order yang sering dibutuhkan, untuk panel rincian. */
+export const orderFacts = ({ order: o, group, entry }: Row, courier: string, now?: number): Fact[] => {
+  const resi = getOrderResi(o);
+  const store = (o.pickupDetails || '').trim();
+  const account = (o.customerPlatformName || '').trim();
+  return [
+    { label: 'Nomor resi', value: resi, copy: resi, strong: true },
+    { label: 'Kirim lewat', value: [courier, store].filter(Boolean).join(', '), copy: store },
+    { label: 'Telepon', value: o.phoneNumber || '', copy: o.phoneNumber },
+    { label: 'Nomor order', value: o.orderNumber || '', copy: o.orderNumber },
+    { label: 'Nama akun', value: (o.customerName || '').trim() ? account : '', copy: account },
+    { label: 'Tertahan', value: group === 'hold' ? holdText(o, entry, now) : '' },
+    { label: 'Minta dikirim', value: group === 'hold' && entry?.hold === 'date' ? '' : askedDate(o, now) },
+    { label: 'Catatan', value: (o.customerNote || '').trim() },
+  ].filter((f) => f.value);
+};
+
+export interface ActionOptions {
+  /** Owner atau staff; peran lain hanya bisa melihat */
+  canEdit: boolean;
+  /** Boleh membuka tab Penerimaan Transfer */
+  canIncome: boolean;
+  searching?: boolean;
+}
+
+/** Satu tombol untuk langkah berikutnya order ini, atau null kalau tidak ada yang perlu dikerjakan. */
+export const mainAction = ({ order: o, group, entry }: Row, { canEdit, canIncome, searching }: ActionOptions): RowAction | null => {
+  if (searching && (group === 'shipped' || group === 'done')) return getOrderResi(o) ? { key: 'copyResi', label: 'Salin resi' } : null;
+  if (!canEdit) return null;
+  switch (group) {
+    case 'draft': {
+      const issue = draftIssue(o);
+      if (!issue) return { key: 'confirm', label: 'Konfirmasi', main: true };
+      return { key: 'edit', label: issue === 'match' ? 'Cocokkan buku' : 'Periksa' };
+    }
+    case 'ready': return { key: 'pack', label: 'Kemas', main: true };
+    case 'hold':
+      switch (entry?.hold) {
+        case 'pin': return { key: 'unpin', label: 'Lepas pin' };
+        case 'transfer': return canIncome ? { key: 'transfer', label: 'Catat transfer' } : null;
+        case 'date': return { key: 'setDate', label: 'Ubah tanggal' };
+        case 'confirm': return { key: 'agreed', label: 'Sudah setuju' };
+        case 'match': return { key: 'edit', label: 'Cocokkan buku' };
+        default: return { key: 'edit', label: 'Edit order' };
+      }
+    case 'resi': return { key: 'ship', label: 'Kirim', main: true };
+    case 'noresi': return getResiSource(o) ? { key: 'getResi', label: 'Ambil resi' } : { key: 'fillResi', label: 'Isi resi' };
+    case 'shipped': return { key: 'complete', label: 'Selesai' };
+    case 'back': return { key: 'pickedUp', label: 'Sudah diambil' };
+    default: return null;
+  }
+};
+
+/** Status yang dituju "Kembalikan ke …", atau '' kalau order masih di langkah pertama. */
+export const revertTarget = (o: SalesOrder): string => {
+  switch (o.status) {
+    case 'packed': return 'Pending';
+    case 'shipped': return 'Dikemas';
+    case 'completed':
+    case 'returned': return 'Dikirim';
+    case 'cancelled': return o.precedingStatus === 'returned' ? 'Return' : 'Pending';
+    default: return '';
+  }
+};
+
+/** Isi menu ⋯. Tiga yang pertama juga tampil sebagai tombol di panel rincian. */
+export const menuActions = ({ order: o, group, entry }: Row, { canEdit }: Pick<ActionOptions, 'canEdit'>): RowAction[] => {
+  const list: (RowAction | false)[] = [];
+  const invoice: RowAction = { key: 'invoice', label: 'Cetak invoice' };
+  const reco: RowAction = { key: 'reco', label: 'Rekomendasi buku' };
+  const print: RowAction = { key: 'print', label: 'Cetak resi' };
+  const revert = revertTarget(o);
+  if (!canEdit) return [invoice, reco];
+  if (group === 'draft' || group === 'ready' || group === 'hold' || group === 'wait') {
+    // Stok bukunya ada, hanya sudah dijatah untuk order yang lebih lama: boleh didahulukan lewat jendela Kemas
+    const canJumpQueue = group === 'wait' && !!entry?.missing.length && entry.missing.every((m) => m.physical >= m.need);
+    list.push(
+      canJumpQueue && { key: 'packNow', label: 'Kemas sekarang' },
+      { key: 'edit', label: 'Edit order' },
+      (o.items || []).length > 1 && { key: 'split', label: 'Kirim sebagian' },
+      invoice,
+      isIopenManualCandidate(o) && { key: 'iopen', label: 'Buat order iOPEN' },
+      entry?.hold !== 'pin' && (o.isPinned ? { key: 'unpin', label: 'Lepas pin' } : { key: 'pin', label: 'Pin order' }),
+      reco,
+      { key: 'remove', label: 'Hapus order', danger: true },
+    );
+  } else {
+    list.push(
+      (o.status === 'shipped' || o.status === 'confirmed') && { key: 'return', label: 'Tandai return' },
+      (group === 'resi' || group === 'shipped') && !!getOrderResi(o) && print,
+      group === 'resi' && { key: 'fillResi', label: 'Ubah resi' },
+      group === 'noresi' && !!getResiSource(o) && { key: 'fillResi', label: 'Isi resi' },
+      invoice,
+      !!revert && { key: 'revert', label: `Kembalikan ke ${revert}` },
+      (group === 'done' || group === 'back' || group === 'cancel') && reco,
+    );
+  }
+  return list.filter((a): a is RowAction => !!a);
+};

@@ -20,6 +20,9 @@ export const IncomeTab: React.FC = () => {
   const [salesOrders, setSalesOrders] = useState<any[]>([]);
   const [closedPeriods, setClosedPeriods] = useState<string[]>([]);
   const [liveExchangeRate, setLiveExchangeRate] = useState<number>(500);
+  const [rateReady, setRateReady] = useState(false);
+  // Order yang dikirim "Catat transfer" di Sales Orders
+  const [openOrderId, setOpenOrderId] = useState(() => localStorage.getItem('open_income_order') || '');
   
   // UI states
   const [activePlatform, setActivePlatform] = useState<string>('semua');
@@ -73,6 +76,8 @@ export const IncomeTab: React.FC = () => {
         setLiveExchangeRate(rate);
       } catch (e) {
         console.error("Error fetching rate", e);
+      } finally {
+        setRateReady(true);
       }
     };
     getRate();
@@ -180,6 +185,15 @@ export const IncomeTab: React.FC = () => {
     setDiterimaInput(getAutoFillDiterima(sisaNTD, '1101', rate));
     setIsPayModalOpen(true);
   };
+
+  // Langsung buka pembayaran order kiriman Sales Orders begitu data dan kurs siap. Order yang ternyata sudah lunas dilewati.
+  useEffect(() => localStorage.removeItem('open_income_order'), []);
+  useEffect(() => {
+    if (!openOrderId || !rateReady || !salesOrders.length) return;
+    setOpenOrderId('');
+    const order = salesOrders.find((o) => o.id === openOrderId);
+    if (order && getOutstanding(order) > 0) handleOpenPaymentModal(order);
+  }, [openOrderId, rateReady, salesOrders]);
 
   const handleClosePaymentModal = () => {
     setIsPayModalOpen(false);

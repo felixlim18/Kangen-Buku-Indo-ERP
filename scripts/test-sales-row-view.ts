@@ -1,0 +1,152 @@
+// Uji isi baris Sales Orders desktop (src/lib/sales-row-view.ts) dan format uangnya.
+// Jalankan: npx tsx scripts/test-sales-row-view.ts
+import assert from 'node:assert/strict';
+import { formatDiscount, formatNTDShort } from '../src/lib/decimal-utils';
+import { ageDays, shortDate } from '../src/lib/order-dates';
+import { displayCode, displayName, draftIssue, mainAction, menuActions, missingText, orderFacts, orderSteps, rowText, type Row } from '../src/lib/sales-row-view';
+
+let failed = 0;
+const test = (name: string, fn: () => void) => {
+  try {
+    fn();
+    console.log(`✓ ${name}`);
+  } catch (e: any) {
+    failed++;
+    console.log(`✗ ${name}\n  ${e.message}`);
+  }
+};
+
+const now = new Date('2026-12-18T09:00:00').getTime();
+const at = (d: string) => ({ seconds: new Date(`${d}T12:00:00`).getTime() / 1000 });
+const so = (extra: any = {}): any => ({
+  id: 'x', orderCode: '#S261205011', orderDate: at('2026-12-05'), createdAt: at('2026-12-05'), status: 'draft',
+  customerName: 'PEMBELI CONTOH', customerPlatformName: 'contoh.akun', platformChannel: 'WhatsApp', paymentMethod: 'COD',
+  items: [{ bookId: 'a', bookName: 'Laut Bercerita', qty: 1 }], ...extra,
+});
+const text = (row: Row, extra: any = {}) => rowText(row, { courier: '7-Eleven', unpaidTransfer: false, now, ...extra });
+const edit = { canEdit: true, canIncome: true };
+const labels = (row: Row, o = edit) => menuActions(row, o).map((a) => a.label);
+
+test('uang: tanpa .00, diskon minus jadi tambahan', () => {
+  assert.equal(formatNTDShort(180000), 'NT$ 1,800');
+  assert.equal(formatNTDShort(180050), 'NT$ 1,800.50');
+  assert.deepEqual([formatDiscount(4000), formatDiscount(-4000), formatDiscount(0)], ['−NT$ 40.00', '+NT$ 40.00', 'NT$ 0.00']);
+});
+test('tanggal: hari kalender, tahun lain ditulis', () => {
+  assert.equal(ageDays(at('2026-12-05').seconds * 1000, now), 13);
+  assert.equal(ageDays(at('2026-12-18').seconds * 1000, now), 0);
+  assert.deepEqual([shortDate(at('2026-12-05').seconds * 1000, now), shortDate(at('2025-11-03').seconds * 1000, now)], ['5 Des', '3 Nov 2025']);
+});
+test('nama: huruf besar jadi biasa, akun dan Mandarin dibiarkan', () => {
+  assert.equal(displayName(so()), 'Pembeli Contoh');
+  assert.equal(displayName(so({ customerName: 'M. NUR-AINI' })), 'M. Nur-Aini');
+  assert.equal(displayName(so({ customerName: '陳小姐' })), '陳小姐');
+  assert.equal(displayName(so({ customerName: '', customerPlatformName: 'AKUN_toko' })), 'AKUN_toko');
+  assert.equal(displayCode(so()), '#S261205011');
+});
+test('siap dikemas: umur, judul, jumlah', () => {
+  const t = text({ order: so({ items: [{ bookId: 'a', bookName: 'Laut Bercerita', qty: 2 }, { bookId: 'b', bookName: 'Pulang', qty: 1 }, { bookId: 'c', bookName: 'Hujan', qty: 1, markedTertinggal: true }] }), group: 'ready' });
+  assert.deepEqual([t.title, t.more, t.qty, t.info, t.sub, t.infoTone], ['Laut Bercerita', ' +1 judul', '3 buku', '13 hari', 'dipesan 5 Des', 'ink']);
+  assert.equal(text({ order: so({ orderDate: at('2026-12-03') }), group: 'ready' }).infoTone, 'amber');
+  assert.equal(text({ order: so({ orderDate: at('2026-11-26') }), group: 'ready' }).infoTone, 'red');
+  assert.equal(text({ order: so({ orderDate: at('2026-12-18') }), group: 'ready' }).info, 'Hari ini');
+});
+test('menunggu stok: sebut buku yang kurang, atau stoknya kalau judulnya cuma satu', () => {
+  const missing = (bookName: string, physical = 0, need = 1) => ({ bookId: bookName, bookName, need, physical, heldFor: [] });
+  const wait = (order: any, ...list: any[]) => text({ order, group: 'wait', entry: { order, group: 'wait', missing: list } });
+  const two = so({ items: [{ bookId: 'a', bookName: 'Laut Bercerita', qty: 1 }, { bookId: 'b', bookName: 'Pulang', qty: 1 }] });
+  const t = wait(two, missing('Pulang'));
+  assert.deepEqual([t.qty, t.qtyTone], ['2 buku, menunggu Pulang', 'amber']);
+  assert.equal(wait(so(), missing('Laut Bercerita')).qty, '1 buku, stok kosong');
+  assert.equal(wait(so({ items: [{ bookId: 'a', bookName: 'Laut Bercerita', qty: 3 }] }), missing('Laut Bercerita', 2, 3)).qty, '3 buku, stok 2');
+  assert.equal(wait(so(), missing('Laut Bercerita', 1, 1)).qty, '1 buku, stok sudah dijatah');
+  assert.equal(wait(so()).qty, '1 buku');
+});
+test('tertahan: alasan dan tombol yang membereskannya', () => {
+  const order = so({ estimatedShippingDate: '2026-12-20' });
+  const row = (hold: any): Row => ({ order, group: 'hold', entry: { order, group: 'hold', hold, missing: [] } });
+  const pair = (hold: any) => [text(row(hold)).info, mainAction(row(hold), edit)?.label];
+  assert.deepEqual(pair('pin'), ['Di-pin', 'Lepas pin']);
+  assert.deepEqual(pair('transfer'), ['Transfer belum lunas', 'Catat transfer']);
+  assert.deepEqual(pair('date'), ['Minta dikirim 20 Des', 'Ubah tanggal']);
+  assert.deepEqual(pair('confirm'), ['Perlu konfirmasi', 'Sudah setuju']);
+  assert.equal(mainAction(row('transfer'), { canEdit: true, canIncome: false }), null);
+});
+test('siap dikirim: yang diperingatkan tanggalnya, bukan resinya', () => {
+  const packed = (extra: any = {}) => text({ order: so({ status: 'packed', packedAt: at('2026-12-17'), shipment: { shippingNumber: 'E1' }, ...extra }), group: 'resi' });
+  const t = packed({ estimatedShippingDate: '2099-12-30' });
+  assert.deepEqual([t.info, t.infoTone, t.sub, t.subTone], ['E1', 'ink', 'minta dikirim 30 Des 2099', 'amber']);
+  assert.deepEqual([packed().sub, packed().subTone], ['dikemas 17 Des', 'soft']);
+});
+test('draft: Shopee rapi bisa langsung, yang lain dicek dulu', () => {
+  const shopee = { isDraft: true, buyerType: 'marketplace', platformChannel: 'Shopee', orderNumber: '261218ABC', customerName: '', paymentMethod: '' };
+  assert.equal(draftIssue(so(shopee)), null);
+  assert.equal(draftIssue(so({ ...shopee, customerNote: '[Import Shopee] Tanggal order tidak terbaca' })), 'check');
+  assert.equal(draftIssue(so({ ...shopee, items: [{ bookId: 'unknown', bookName: 'X', qty: 1 }] })), 'match');
+  assert.equal(draftIssue(so({ isDraft: true, buyerType: 'langsung' })), 'check');
+  assert.equal(draftIssue(so({ isDraft: true, buyerType: 'langsung', parentOrderId: 'induk' })), null);
+  assert.equal(draftIssue(so({ isDraft: true, buyerType: 'langsung', parentOrderId: 'induk', pickupLogistics: '7-Eleven' })), 'check'); // bisa memicu Auto iOPEN
+  const t = text({ order: so(shopee), group: 'draft' }, { courier: '' });
+  assert.deepEqual([t.courier, t.pay, t.info], ['Lewat Shopee', '', 'Lengkap']);
+});
+test('belum ada resi: sumbernya dan tombolnya', () => {
+  const packed = (orderNumber: string): Row => ({ order: so({ status: 'packed', packedAt: at('2026-12-18'), orderNumber }), group: 'noresi' });
+  assert.deepEqual([text(packed('260922PH3B4R6P')).info, mainAction(packed('260922PH3B4R6P'), edit)?.key], ['Dari Shopee', 'getResi']);
+  assert.deepEqual([text(packed('')).info, mainAction(packed(''), edit)?.key], ['Isi manual', 'fillResi']);
+  assert.equal(text(packed(''), { searching: true }).info, 'Belum ada resi');
+});
+test('belum ada resi: Shopee dan iOPEN bisa diisi manual dari menu', () => {
+  const packed = (orderNumber: string): Row => ({ order: so({ status: 'packed', packedAt: at('2026-12-18'), orderNumber }), group: 'noresi' });
+  const fill = (row: Row, o = edit) => menuActions(row, o).some((a) => a.key === 'fillResi' && a.label === 'Isi resi');
+  assert.deepEqual([mainAction(packed('260922PH3B4R6P'), edit)?.key, fill(packed('260922PH3B4R6P'))], ['getResi', true]);
+  assert.deepEqual([mainAction(packed(''), edit)?.key, fill(packed(''))], ['fillResi', false]);
+  assert.equal(fill(packed('260922PH3B4R6P'), { canEdit: false, canIncome: false }), false);
+  assert.equal(fill(packed(''), { canEdit: false, canIncome: false }), false);
+});
+test('hasil cari: order terkirim menawarkan Salin resi', () => {
+  const row: Row = { order: so({ status: 'shipped', shippedAt: at('2026-12-15'), shipment: { shippingNumber: 'E80120031092' } }), group: 'shipped' };
+  assert.equal(mainAction(row, edit)?.label, 'Selesai');
+  assert.equal(mainAction(row, { ...edit, searching: true })?.label, 'Salin resi');
+  assert.deepEqual([text(row).info, text(row).sub, text(row).who], ['E80120031092', 'dikirim 15 Des', 'Pembeli Contoh, E80120031092']);
+  assert.deepEqual([text(row, { searching: true }).info, text({ order: so(), group: 'ready' }, { searching: true }).sub], ['', 'siap dikemas']);
+});
+test('panel: langkah status dan data order', () => {
+  const steps = (o: any) => orderSteps(o, now).map((s) => `${s.label} ${s.date} ${s.state}`);
+  assert.deepEqual(steps(so({ status: 'packed', packedAt: at('2026-12-07') })), ['Pending 5 Des done', 'Dikemas 7 Des now', 'Dikirim  next', 'Selesai  next']);
+  assert.deepEqual(steps(so({ status: 'returned', shippedAt: at('2026-12-08'), returnedAt: at('2026-12-17') })), ['Pending 5 Des done', 'Dikemas  done', 'Dikirim 8 Des done', 'Return 17 Des now']);
+  assert.deepEqual(steps(so({ status: 'cancelled', cancelledAt: at('2026-12-06') })), ['Pending 5 Des done', 'Cancel 6 Des now']);
+  const order = so({ phoneNumber: '0900-000-100', pickupDetails: 'toko 870110' });
+  assert.deepEqual(orderFacts({ order, group: 'ready' }, '7-Eleven', now).map((f) => [f.label, f.value, f.copy]), [
+    ['Kirim lewat', '7-Eleven, toko 870110', 'toko 870110'],
+    ['Telepon', '0900-000-100', '0900-000-100'],
+    ['Nama akun', 'contoh.akun', 'contoh.akun'],
+  ]);
+});
+test('menu ⋯ per status, dan tanpa izin edit', () => {
+  const two = [{ bookId: 'a', bookName: 'A', qty: 1 }, { bookId: 'b', bookName: 'B', qty: 1 }];
+  assert.deepEqual(labels({ order: so({ items: two }), group: 'ready' }), ['Edit order', 'Kirim sebagian', 'Cetak invoice', 'Pin order', 'Rekomendasi buku', 'Hapus order']);
+  assert.deepEqual(labels({ order: so({ status: 'packed', shipment: { shippingNumber: 'TW1' } }), group: 'resi' }), ['Cetak resi', 'Ubah resi', 'Cetak invoice', 'Kembalikan ke Pending']);
+  assert.deepEqual(labels({ order: so({ status: 'cancelled', precedingStatus: 'returned' }), group: 'cancel' }), ['Cetak invoice', 'Kembalikan ke Return', 'Rekomendasi buku']);
+  assert.deepEqual(labels({ order: so(), group: 'ready' }, { canEdit: false, canIncome: false }), ['Cetak invoice', 'Rekomendasi buku']);
+  assert.equal(mainAction({ order: so(), group: 'ready' }, { canEdit: false, canIncome: false }), null);
+});
+test('buku yang kurang: kosong, kurang, atau sudah dijatah', () => {
+  const book = (physical: number, need: number, heldFor: string[] = []) => missingText({ bookId: 'a', bookName: 'A', need, physical, heldFor });
+  assert.deepEqual([book(0, 1), book(1, 2), book(2, 1, ['#S1']), book(2, 1)], [
+    'Stok kosong, butuh 1', 'Stok 1, butuh 2', 'Stok 2, sudah dijatah untuk #S1', 'Stok 2, sudah dijatah untuk order yang lebih lama',
+  ]);
+});
+test('Kemas sekarang hanya kalau stoknya ada tapi dijatah', () => {
+  const order = so();
+  const row = (physical: number): Row => ({ order, group: 'wait', entry: { order, group: 'wait', missing: [{ bookId: 'a', bookName: 'A', need: 1, physical, heldFor: ['#1'] }] } });
+  assert.equal(labels(row(1))[0], 'Kemas sekarang');
+  assert.equal(labels(row(0))[0], 'Edit order');
+});
+test('iOPEN gagal terlihat di baris dan bisa diulang dari menu', () => {
+  const row: Row = { order: so({ buyerType: 'langsung', pickupLogistics: '7-Eleven', iopenAutoOrder: { state: 'failed' } }), group: 'ready' };
+  assert.deepEqual([text(row).pay, text(row).payTone], ['COD, iOPEN gagal', 'red']);
+  assert.ok(labels(row).includes('Buat order iOPEN'));
+});
+
+if (failed) { console.log(`\n${failed} gagal`); process.exit(1); }
+console.log('\nSemua lulus');
