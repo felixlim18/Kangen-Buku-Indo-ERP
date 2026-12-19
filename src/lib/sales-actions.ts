@@ -23,9 +23,16 @@ export const setAskedDate = (o: SalesOrder, date: string) => patchOrder(o.id, { 
 export const saveResi = (o: SalesOrder, resi: string) => patchOrder(o.id, { 'shipment.shippingNumber': sanitizeResiNumber(resi) });
 
 /** Potong stok dan catat jurnal Dikirim, lalu simpan resinya. */
-export const shipOrder = async (o: SalesOrder, resi: string, shippingDate: Date, uid: string): Promise<void> => {
+export const shipOrder = async (o: SalesOrder, resi: string, shippingDate: Date, uid: string, confirmedResi?: string): Promise<void> => {
   // Tanggal kosong harus ditolak sebelum stok dan jurnal disentuh, supaya order tidak setengah terkirim.
   if (Number.isNaN(shippingDate.getTime())) throw new Error('Tanggal kirim belum diisi');
+  // Baca status terbaru: order yang dikembalikan ke Pending di perangkat lain tidak boleh ikut terkirim.
+  const live = await getDoc(doc(db, 'salesOrders', o.id));
+  if (live.data()?.status !== 'packed') throw new Error('Statusnya sudah berubah, jadi tidak dikirim');
+  // Pengiriman massal: resi yang dikonfirmasi pengguna harus masih sama dengan yang tersimpan.
+  if (confirmedResi !== undefined && getOrderResi(live.data() as SalesOrder) !== confirmedResi) {
+    throw new Error('Resinya sudah berubah, jadi tidak dikirim. Cek lagi');
+  }
   await confirmSalesOrderTransaction(o.id, uid);
   const orderNumber = o.orderNumber || '';
   await patchOrder(o.id, {
@@ -124,7 +131,7 @@ export const undoPack = (orders: SalesOrder[], uid: string): Promise<BatchResult
 
 /** Kirim satu per satu: tiap order membaca jurnal dan stok terakhir, jadi tidak boleh bersamaan. */
 export const shipOrders = (orders: SalesOrder[], uid: string, onProgress?: (r: BatchResult) => void): Promise<BatchResult> =>
-  runBatch(orders, (o) => shipOrder(o, getOrderResi(o), new Date(), uid), onProgress);
+  runBatch(orders, (o) => shipOrder(o, getOrderResi(o), new Date(), uid, getOrderResi(o)), onProgress);
 
 /** Ambil resi dari Shopee / iOPEN lewat extension lalu simpan. Jalan bersamaan sebanyak yang didukung extension. */
 export const fetchResi = (orders: SalesOrder[], onProgress?: (r: BatchResult) => void): Promise<BatchResult> =>

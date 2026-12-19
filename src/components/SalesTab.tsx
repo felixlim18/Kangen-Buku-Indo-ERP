@@ -3227,6 +3227,8 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
       onConfirm: async () => {
         try {
           await revertOrder(order, user?.uid || 'anonymous');
+          // Return/kembali mengubah buku stok dan buku rusak; muat ulang supaya stok di layar ikut berubah
+          await loadStockData();
         } catch (err: any) {
           console.error("Error reverting order status", err);
           safeAlert(`Gagal mengembalikan status ke ${target}: ${err.message || err}`);
@@ -3292,6 +3294,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
 
       if (!isStock) {
         // When Rusak/Hilang selected, record damaged stock so "Stok" is reduced and "Stok digudang" stays unchanged
+        try {
         for (const item of confirmingDiambilOrder.items || []) {
           if (item.bookId && item.qty > 0) {
             const damagedId = doc(collection(db, 'damagedStock')).id;
@@ -3349,6 +3352,10 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
 
             await batch.commit();
           }
+        }
+        } finally {
+          // Catatan rusak yang sudah tersimpan (juga kalau satu gagal di tengah) harus langsung terhitung di stok layar
+          await loadStockData();
         }
       }
 
