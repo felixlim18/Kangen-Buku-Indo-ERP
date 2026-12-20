@@ -115,7 +115,9 @@ const showPhone = (v: string) => v.replace(/^(\d{4})(\d)/, '$1-$2').replace(/^(\
 const plain = (cents: number) => formatNTDShort(cents).replace('NT$ ', '');
 const numeric = (v: string) => v.replace(/[^\d.,-]/g, '');
 /** Pilihan sekarang tetap terlihat walau sudah dihapus dari Manage */
-const withCurrent = (list: string[], current: string) => (current && !list.includes(current) ? [...list, current] : list);
+// Satu nama satu pilihan: nama yang sama bisa terdaftar dua kali di pengaturan (Shopee untuk Direct dan untuk Marketplace),
+// dan key kembar membuat tombol lama tertinggal saat jenis order diganti.
+const withCurrent = (list: string[], current: string) => [...new Set(current ? [...list, current] : list)];
 
 const Segments: React.FC<{ label: string; options: [string, string][]; value: string; onPick: (v: string) => void }> = ({ label, options, value, onPick }) => (
   <div className="kbi-sd-seg" role="group" aria-label={label}>
