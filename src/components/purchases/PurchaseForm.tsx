@@ -6,6 +6,7 @@ import { formatInputWithCommas, formatNTDShort } from '../../lib/decimal-utils';
 import { shortDate } from '../../lib/order-dates';
 import { displayName } from '../../lib/sales-row-view';
 import { boughtMs, money, ntd, onOrder, poCode, rateText, type BuyerNeeds, type Currency } from '../../lib/purchase-list';
+import type { BuyLine } from '../../lib/purchase-nav';
 import { draftOf, fmtNum, keepsRate, lineCost, marksShipped, poProblems, priceGap, sameOrderNo, sumsOf, toNum, type PoDraft, type PoField, type PoLine, type PriceTier } from '../../lib/purchase-form';
 import { AskDialog, BigWindow, Cover, type Ask } from '../sales/desktop/parts';
 import { Stepper } from './PurchaseWindows';
@@ -23,6 +24,8 @@ export interface PurchaseFormProps {
   needs: BuyerNeeds;
   /** Stok di gudang; undefined selama datanya belum termuat */
   stockOf?: (bookId: string) => number;
+  /** PO Baru yang dibuka dari Stok & Value sudah berisi buku ini; harganya diisi di sini */
+  startLines?: BuyLine[];
   /** Menyimpan; hasilnya kode PO, atau null kalau gagal */
   onSave: (draft: PoDraft, rate: number, asDraft: boolean) => Promise<string | null>;
   onSaved: (text: string) => void;
@@ -68,7 +71,7 @@ export const PurchaseForm: React.FC<PurchaseFormProps> = (props) => {
   const blank = (platformId: string, date: string): PoDraft => ({ platformId, date, orderNo: '', resi: '', payment: 'paid', paid: '', lines: [] });
   const [d, setD] = useState<PoDraft>(() => (editing
     ? draftOf(editing, props.editingDate, currencyOf(platforms.find((p) => p.id === editing.supplierId)?.currency))
-    : blank(props.defaultPlatform, props.today)));
+    : { ...blank(props.defaultPlatform, props.today), lines: (props.startLines || []).map((l) => ({ ...l, price: '', qtyReceived: 0, review: null })) }));
   const first = useRef(JSON.stringify(d));
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);

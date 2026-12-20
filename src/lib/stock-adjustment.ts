@@ -151,3 +151,132 @@ export async function postStockAdjustment(p: PostStockAdjustmentParams): Promise
   await batch.commit();
   return { id: damagedId, journalId };
 }
+
+export interface AdjustmentValues {
+  type: AdjustmentType;
+  book: { id: string; bookName: string };
+  qty: number;
+  date: string;   // YYYY-MM-DD
+  notes: string;
+}
+
+/** Stok dari data yang sedang tampil; `readyOf` = Kontrol Stok sekarang */
+export interface AdjustmentStock {
+  inventoryList: any[];
+  readyOf: (bookId: string) => number;
+  /** Modal per buku, sen NTD */
+  costOf: (bookId: string) => number;
+}
+
+const isSurplusRecord = (r: any) => r.adjustmentType === 'Barang Lebih' || r.type === 'surplus';
+
+/** Yang berubah hanya catatannya: stok dan nomor jurnal tetap. */
+export async function updateAdjustmentNotes(record: DamagedStock, notes: string): Promise<void> {
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'damagedStock', record.id), { notes, updatedAt: Timestamp.now() });
+  if (record.journalId) {
+    batch.update(doc(db, 'journalEntries', record.journalId), {
+      description: buildAdjustmentJournalDescription(record.adjustmentType || 'Barang Rusak', record.bookName, record.qty, notes)
+    });
+  }
+  await batch.commit();
+}
+
+/** Batalkan pengaruh catatan lama, lalu terapkan yang baru dengan jurnal baru, dalam satu batch. */
+export async function updateStockAdjustment(record: DamagedStock, next: AdjustmentValues, stock: AdjustmentStock, userEmail: string): Promise<void> {
+  await ensureAutoAccountExists({ code: '5500', name: 'Beban Lain-lain', type: 'Expenses', subType: 'Biaya Umum dan Administrasi' });
+  await ensureAutoAccountExists({ code: '4104', name: 'Pendapatan Lain-lain', type: 'Revenue', subType: 'Pendapatan Non-Operasional' });
+  await ensureAutoAccountExists({ code: '1201', name: 'Inventory On Hand', type: 'Assets', subType: 'Aset Persediaan' });
+
+  const invOf = (bookId: string) => stock.inventoryList.find((i) => i.bookId === bookId);
+  const cost = stock.costOf(next.book.id);
+  const batch = writeBatch(db);
+
+  // 1. Stok buku lama kembali seperti sebelum penyesuaian
+  const oldInv = invOf(record.bookId);
+  const back = isSurplusRecord(record) ? -record.qty : record.qty;
+  const revertedEnding = (oldInv ? oldInv.endingStock : 0) + back;
+  const revertedReady = stock.readyOf(record.bookId) + back;
+  batch.set(doc(db, 'inventory', record.bookId), {
+    endingStock: revertedEnding,
+    readyStock: revertedReady,
+    totalInventoryValue: Math.max(0, revertedEnding * (oldInv?.movingAverageCost || 0)),
+    stockStatus: revertedEnding > 0 ? 'in_stock' : 'sold_out',
+    lastUpdated: Timestamp.now()
+  }, { merge: true });
+  batch.delete(doc(db, 'inventoryLedger', `LEDGER-${record.id}`));
+  if (record.journalId) batch.delete(doc(db, 'journalEntries', record.journalId));
+
+  // 2. Penyesuaian baru
+  const reduces = isStockReduction(next.type);
+  const change = reduces ? -next.qty : next.qty;
+  const same = record.bookId === next.book.id;
+  const nextEnding = (same ? revertedEnding : invOf(next.book.id)?.endingStock || 0) + change;
+  const nextReady = (same ? revertedReady : stock.readyOf(next.book.id)) + change;
+  batch.set(doc(db, 'inventory', next.book.id), {
+    endingStock: nextEnding,
+    readyStock: nextReady,
+    totalInventoryValue: Math.max(0, nextEnding * cost),
+    stockStatus: nextEnding > 0 ? 'in_stock' : 'sold_out',
+    lastUpdated: Timestamp.now()
+  }, { merge: true });
+
+  const total = next.qty * cost;
+  const journalId = await getNextJournalId(next.date);
+  batch.set(doc(db, 'damagedStock', record.id), {
+    id: record.id,
+    docNo: record.docNo || `PS${next.date.replace(/-/g, '').slice(2)}${Math.floor(100 + Math.random() * 900)}`,
+    adjustmentType: next.type,
+    bookId: next.book.id,
+    bookName: next.book.bookName,
+    qty: next.qty,
+    date: next.date,
+    notes: next.notes,
+    unitCost: cost,
+    totalCost: total,
+    journalId,
+    updatedAt: Timestamp.now()
+  }, { merge: true });
+  batch.set(doc(db, 'inventoryLedger', `LEDGER-${record.id}`), {
+    id: `LEDGER-${record.id}`,
+    bookId: next.book.id,
+    type: reduces ? 'damaged_stock' : 'stock_surplus',
+    qtyDelta: change,
+    unitCost: cost,
+    refCollection: 'damagedStock',
+    refId: record.id,
+    balanceAfter: nextEnding,
+    movingAvgAfter: cost,
+    timestamp: Timestamp.fromDate(new Date(next.date)),
+    userId: userEmail || 'system'
+  } as InventoryLedgerEntry);
+  batch.set(doc(db, 'journalEntries', journalId), {
+    id: journalId,
+    date: Timestamp.fromDate(new Date(next.date)),
+    description: buildAdjustmentJournalDescription(next.type, next.book.bookName, next.qty, next.notes),
+    lines: buildAdjustmentJournalLines(next.type, total),
+    refType: 'System',
+    refId: record.id,
+    createdAt: Timestamp.now()
+  } as JournalEntry);
+  await batch.commit();
+}
+
+/** Batalkan penyesuaian: stok kembali, catatan, ledger, dan jurnalnya dihapus. */
+export async function deleteStockAdjustment(record: DamagedStock, stock: Pick<AdjustmentStock, 'inventoryList' | 'readyOf'>): Promise<void> {
+  const inv = stock.inventoryList.find((i) => i.bookId === record.bookId);
+  const back = isSurplusRecord(record) ? -record.qty : record.qty;
+  const ending = (inv ? inv.endingStock : 0) + back;
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'inventory', record.bookId), {
+    endingStock: ending,
+    readyStock: stock.readyOf(record.bookId) + back,
+    totalInventoryValue: Math.max(0, ending * (inv?.movingAverageCost || 0)),
+    stockStatus: ending > 0 ? 'in_stock' : 'sold_out',
+    lastUpdated: Timestamp.now()
+  }, { merge: true });
+  batch.delete(doc(db, 'damagedStock', record.id));
+  batch.delete(doc(db, 'inventoryLedger', `LEDGER-${record.id}`));
+  if (record.journalId) batch.delete(doc(db, 'journalEntries', record.journalId));
+  await batch.commit();
+}
