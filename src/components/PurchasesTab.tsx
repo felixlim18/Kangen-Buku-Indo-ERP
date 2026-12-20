@@ -1,3 +1,4 @@
+import { byPosition, visibleItems } from '../lib/settings-lists';
 import { apiFetch } from '../lib/api-fetch';
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
@@ -1544,7 +1545,7 @@ export const PurchasesTab = () => {
         // Platforms
         const platList: any[] = [];
         platSnap.forEach((d) => platList.push({ id: d.id, ...d.data() }));
-        setPlatforms(platList);
+        setPlatforms(platList.sort(byPosition));
 
         // Catalog
         const bList: any[] = [];
@@ -2603,6 +2604,11 @@ export const PurchasesTab = () => {
 
     try {
       if (editingPlatformId) {
+        const usedBy = purchaseOrders.filter(po => po.supplierId === editingPlatformId).length;
+        if (usedBy && platforms.find(p => p.id === editingPlatformId)?.currency !== platformCurrencyInput) {
+          setPlatformModalError(`Mata uang tidak bisa diubah karena sudah dipakai ${usedBy} Purchase Order.`);
+          return;
+        }
         await updateDoc(doc(db, 'platforms', editingPlatformId), {
           name: platformNameInput.trim(),
           currency: platformCurrencyInput,
@@ -3658,7 +3664,7 @@ export const PurchasesTab = () => {
       logUserActivity(user?.email || '', profile?.name || '', profile?.role || '', editingPoId ? 'UPDATE' : 'CREATE', 'PURCHASE_ORDER', poId, `PO ${sysPoCode} ${editingPoId ? 'diperbarui' : 'dibuat'}`);
 
       setIsNewPoOpen(false);
-      const defaultPlat = platforms.find(p => p.name.includes("Shopee Indonesia") && p.currency === 'IDR') || platforms[0];
+      const defaultPlat = visibleItems(platforms).find(p => p.name.includes("Shopee Indonesia") && p.currency === 'IDR') || visibleItems(platforms)[0];
       if (defaultPlat) {
         setPlatformId(defaultPlat.id);
       } else {
@@ -4830,7 +4836,7 @@ export const PurchasesTab = () => {
                 setIsPoViewOnly(false);
                 setAddedItems([]);
                 setPoDate(formatToHTMLDate(new Date()));
-                const defaultPlat = platforms.find(p => p.name.includes("Shopee Indonesia") && p.currency === 'IDR') || platforms[0];
+                const defaultPlat = visibleItems(platforms).find(p => p.name.includes("Shopee Indonesia") && p.currency === 'IDR') || visibleItems(platforms)[0];
                 if (defaultPlat) {
                   setPlatformId(defaultPlat.id);
                 } else {
@@ -7041,7 +7047,7 @@ export const PurchasesTab = () => {
                           : 'border-[#E7E1D3] dark:border-neutral-700'
                       }`}
                     >
-                      {platforms.map(p => (
+                      {platforms.filter(p => !p.hidden || p.id === platformId).map(p => (
                         <option key={p.id} value={p.id}>{p.name} [{p.currency}]</option>
                       ))}
                     </select>
@@ -8639,7 +8645,7 @@ export const PurchasesTab = () => {
             setEditingPoId(null);
             setAddedItems([]);
             setPoDate(formatToHTMLDate(new Date()));
-            const defaultPlat = platforms.find(p => p.name.includes("Shopee Indonesia") && p.currency === 'IDR') || platforms[0];
+            const defaultPlat = visibleItems(platforms).find(p => p.name.includes("Shopee Indonesia") && p.currency === 'IDR') || visibleItems(platforms)[0];
             if (defaultPlat) {
               setPlatformId(defaultPlat.id);
             } else {

@@ -63,9 +63,10 @@ service cloud.firestore {
     }
 
     // Pengaturan. settings/line berisi token & secret LINE -> owner saja.
+    // branding (rekening di order Post Office) dan iopenAutoOrder dibaca semua anggota, tapi hanya owner yang mengubah.
     match /settings/{id} {
       allow read: if id in ['line', 'csAgent'] ? isOwner() : member();
-      allow write: if isOwner() || (!(id in ['line', 'csAgent']) && member());
+      allow write: if isOwner() || (!(id in ['line', 'csAgent', 'branding', 'iopenAutoOrder']) && member());
     }
 
     // Agent AI CS (src/server/csAgent.ts, tab CS AI): pengetahuan, pelajaran, riwayat chat pelanggan

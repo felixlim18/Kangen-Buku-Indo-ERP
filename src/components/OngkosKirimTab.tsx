@@ -1,3 +1,4 @@
+import { normalizePlatform } from '../lib/settings-lists';
 import { getNextJournalId } from '../lib/journalUtils';
 import { formatDate, toLocalDateStr } from '../lib/date-utils';
 import React, { useState, useEffect, useMemo } from 'react';
@@ -307,17 +308,6 @@ export const OngkosKirimTab: React.FC<OngkosKirimTabProps> = ({ setTab }) => {
       console.error("Error updating platform auto config:", err);
       triggerToast("Gagal mengubah pengaturan platform", "error");
     }
-  };
-
-  const normalizePlatform = (name: string): string => {
-    if (!name) return '7-Eleven';
-    const lower = name.toLowerCase();
-    if (lower.includes('7-eleven') || lower.includes('711')) return '7-Eleven';
-    if (lower.includes('family')) return 'FamilyMart';
-    if (lower.includes('post') || lower.includes('pos') || lower.includes('郵局')) return 'Post Office';
-    if (lower.includes('iopen')) return 'IopenMall';
-    if (lower.includes('shopee')) return 'Shopee';
-    return name;
   };
 
   // 6. Realtime Listener on salesOrders to Auto Sync entries to Ongkos Kirim

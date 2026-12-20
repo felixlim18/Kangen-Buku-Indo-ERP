@@ -1,6 +1,6 @@
 // Auto Order iOPEN sisi ERP: kunci SO, jalankan extension, catat hasil di SO (field iopenAutoOrder + orderNumber).
 // Aturan data ada di iopen-order.ts; alur di situs iOPEN ada di extension (iopen-order-bg.js / iopen-order.js).
-import { doc, runTransaction, Timestamp } from 'firebase/firestore';
+import { doc, runTransaction, setDoc, Timestamp } from 'firebase/firestore';
 import { db } from './firebase';
 import { buildIopenOrderRequest, isIopenOrderCandidate, isIopenManualCandidate, type IopenAutoOrderInfo } from './iopen-order';
 import { requestIopenOrder, ackIopenResult, ExtensionNoResponse, type IopenOrderResult } from './auto-ship';
@@ -11,6 +11,15 @@ export interface IopenAutoSettings {
   enabled?: boolean;
   activeFrom?: any;
 }
+
+/** Menyalakan = mulai dari sekarang: SO yang dibuat sebelumnya tidak ikut diproses. `resume` meneruskan batas waktu lama. */
+export const setIopenAuto = (enabled: boolean, uid: string, resume = false): Promise<void> =>
+  setDoc(doc(db, 'settings', IOPEN_AUTO_SETTINGS_DOC), {
+    enabled,
+    ...(enabled && !resume ? { activeFrom: Timestamp.now() } : {}),
+    updatedAt: Timestamp.now(),
+    updatedBy: uid,
+  }, { merge: true });
 
 const tsMs = (v: any): number | null => {
   if (!v) return null;

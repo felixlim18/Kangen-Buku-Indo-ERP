@@ -1,3 +1,4 @@
+import { brandLines, getStoredBranding } from '../lib/use-settings';
 import React, { useState, useMemo } from 'react';
 import { CoaAccount, JournalEntry } from '../types';
 import { 
@@ -284,7 +285,27 @@ export async function exportReportToPDF(
           clonedElement.style.boxShadow = 'none';
           clonedElement.style.border = 'none';
 
+          // html2canvas membaca warna hasil hitungan browser, dan color-mix() Tailwind dihitung menjadi oklab yang tidak dikenalnya
+          const dot = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+          const toRgb = (color: string) => {
+            dot.clearRect(0, 0, 1, 1);
+            dot.fillStyle = color;
+            dot.fillRect(0, 0, 1, 1);
+            const [r, g, b, alpha] = dot.getImageData(0, 0, 1, 1).data;
+            return `rgba(${r}, ${g}, ${b}, ${alpha / 255})`;
+          };
+          const view = clonedDoc.defaultView!;
+          [clonedDoc.documentElement, clonedDoc.body, clonedElement, ...clonedElement.querySelectorAll<HTMLElement>('*')].forEach((el) => {
+            const computed = view.getComputedStyle(el);
+            ['color', 'background-color', 'background-image', 'border-top-color', 'border-right-color', 'border-bottom-color', 'border-left-color', 'box-shadow', 'text-shadow', 'text-decoration-color', '-webkit-text-stroke-color', 'fill', 'stroke'].forEach((prop) => {
+              const value = computed.getPropertyValue(prop);
+              if (/okl(ab|ch)\(/.test(value)) el.style.setProperty(prop, value.replace(/okl(ab|ch)\([^()]*\)/g, toRgb), 'important');
+            });
+          });
+
           // Inject professional header
+          const brand = getStoredBranding();
+          const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
           const headerDiv = clonedDoc.createElement('div');
           headerDiv.style.textAlign = 'center';
           headerDiv.style.marginBottom = '24px';
@@ -292,7 +313,9 @@ export async function exportReportToPDF(
           headerDiv.style.paddingBottom = '12px';
           headerDiv.style.fontFamily = 'var(--font-text)';
           headerDiv.innerHTML = `
-            <h1 style="font-size: 20px; font-weight: 800; margin: 0; color: #111111; letter-spacing: 1px;">KANGENBUKUINDO ERP</h1>
+            ${brand.logoUrl ? `<img src="${esc(brand.logoUrl)}" alt="" style="display: block; height: 44px; max-width: 200px; object-fit: contain; margin: 0 auto 8px;" />` : ''}
+            <h1 style="font-size: 20px; font-weight: 800; margin: 0; color: #111111;">${esc(brand.namaUsaha)}</h1>
+            <p style="font-size: 11px; margin: 4px 0 0 0; color: #555555;">${esc(brandLines(brand).join(', '))}</p>
             <h2 style="font-size: 14px; font-weight: 700; margin: 6px 0 0 0; text-transform: uppercase; color: #222222;">${reportTitle}</h2>
             <p style="font-size: 11px; margin: 4px 0 0 0; color: #555555;">${periodLabel}</p>
           `;
@@ -310,7 +333,7 @@ export async function exportReportToPDF(
           footerDiv.style.justifyContent = 'space-between';
           footerDiv.innerHTML = `
             <span>Dicetak pada ${printDateString}</span>
-            <span>Sistem ERP KangenBukuIndo</span>
+            <span>Sistem ERP ${esc(brand.namaUsaha)}</span>
           `;
           clonedElement.appendChild(footerDiv);
         }
@@ -643,7 +666,7 @@ export const NeracaReport: React.FC<ReportProps> = ({ coaAccounts, journals }) =
       {/* Main Neraca Table Sheet */}
       <div id="printable-neraca" className="bg-surface dark:bg-neutral-900 border border-line dark:border-neutral-800 rounded-3xl shadow-[0_20px_50px_-20px_rgba(32,36,31,0.15)] overflow-hidden">
         <div className="text-center p-[42px_40px_30px]">
-          <div className="text-[11px] font-semibold tracking-[2.5px] uppercase text-gold mb-3.5">KangenBukuIndo ERP</div>
+          <div className="text-[11px] font-semibold tracking-[2.5px] uppercase text-gold mb-3.5">{getStoredBranding().namaUsaha}</div>
           <h1 className="font-serif text-[28px] md:text-3xl font-semibold m-0 tracking-[-0.2px] text-ink dark:text-neutral-100">Laporan Neraca</h1>
           <div className="text-[13.5px] italic text-ink-soft dark:text-neutral-400 mt-2">
             Posisi per <strong className="font-semibold text-ink dark:text-neutral-100 not-italic">{headerDateLabel}</strong> &nbsp;·&nbsp; Terkonsolidasi dalam NT$
@@ -957,7 +980,7 @@ export const PerubahanModalReport: React.FC<ReportProps> = ({ coaAccounts, journ
       {/* ---------- report ---------- */}
       <div id="printable-perubahan-modal" className="bg-surface dark:bg-neutral-900 border border-line dark:border-neutral-800 rounded-3xl shadow-[0_20px_50px_-20px_rgba(32,36,31,0.15)] overflow-hidden">
         <div className="text-center p-[42px_40px_30px]">
-          <div className="text-[11px] font-semibold tracking-[2.5px] uppercase text-gold mb-3.5">Usaha Perorangan KangenBukuIndo</div>
+          <div className="text-[11px] font-semibold tracking-[2.5px] uppercase text-gold mb-3.5">Usaha Perorangan {getStoredBranding().namaUsaha}</div>
           <h1 className="font-serif text-[28px] md:text-3xl font-semibold m-0 tracking-[-0.2px] text-ink dark:text-neutral-100">Laporan Perubahan Modal</h1>
           <div className="text-[13.5px] italic text-ink-soft dark:text-neutral-400 mt-2">Untuk Periode yang Berakhir pada <strong className="font-semibold text-ink dark:text-neutral-100 not-italic">{reportData.monthLabel}</strong></div>
           <div className="w-16 h-[2px] bg-gold m-[22px_auto_0] rounded-[2px]"></div>
@@ -1190,7 +1213,7 @@ export const CashFlowReport: React.FC<ReportProps> = ({ coaAccounts, journals })
       {/* Main Cash Flow Statement */}
       <div id="printable-cash-flow" className="bg-surface dark:bg-neutral-900 border border-line dark:border-neutral-800 rounded-3xl shadow-[0_20px_50px_-20px_rgba(32,36,31,0.15)] overflow-hidden">
         <div className="text-center p-[42px_40px_30px]">
-          <div className="text-[11px] font-semibold tracking-[2.5px] uppercase text-gold mb-3.5">KangenBukuIndo ERP</div>
+          <div className="text-[11px] font-semibold tracking-[2.5px] uppercase text-gold mb-3.5">{getStoredBranding().namaUsaha}</div>
           <h1 className="font-serif text-[28px] md:text-3xl font-semibold m-0 tracking-[-0.2px] text-ink dark:text-neutral-100">Laporan Arus Kas</h1>
           <div className="text-[13.5px] italic text-ink-soft dark:text-neutral-400 mt-2">
             Periode yang Berakhir pada <strong className="font-semibold text-ink dark:text-neutral-100 not-italic">{reportData.monthLabel}</strong> &nbsp;·&nbsp; Terkonsolidasi dalam NT$
@@ -1482,7 +1505,7 @@ export const LabaRugiReport: React.FC<ReportProps> = ({ coaAccounts, journals })
       {/* ---------- report ---------- */}
       <div id="printable-laba-rugi" className="bg-surface dark:bg-neutral-900 border border-line dark:border-neutral-800 rounded-3xl shadow-[0_20px_50px_-20px_rgba(32,36,31,0.15)] overflow-hidden">
         <div className="text-center p-[42px_40px_30px]">
-          <div className="text-[11px] font-semibold tracking-[2.5px] uppercase text-gold mb-3.5">Usaha Perorangan KangenBukuIndo</div>
+          <div className="text-[11px] font-semibold tracking-[2.5px] uppercase text-gold mb-3.5">Usaha Perorangan {getStoredBranding().namaUsaha}</div>
           <h1 className="font-serif text-[28px] md:text-3xl font-semibold m-0 tracking-[-0.2px] text-ink dark:text-neutral-100">Laporan Laba Rugi</h1>
           <div className="text-[13.5px] italic text-ink-soft dark:text-neutral-400 mt-2">Untuk Periode yang Berakhir pada <strong className="font-semibold text-ink dark:text-neutral-100 not-italic">{reportData.monthLabel}</strong></div>
           <div className="w-16 h-[2px] bg-gold m-[22px_auto_0] rounded-[2px]"></div>
@@ -1644,7 +1667,7 @@ export const LabaRugiReport: React.FC<ReportProps> = ({ coaAccounts, journals })
         </div>
 
         <div className="text-center p-[22px_40px_34px] border-t border-dashed border-line dark:border-neutral-800 text-[11px] text-ink-mute dark:text-neutral-500 italic">
-          Laporan ini dihasilkan otomatis oleh sistem KangenBukuIndo ERP dan mencerminkan perhitungan laba rugi usaha perorangan KangenBukuIndo.
+          Laporan ini dihasilkan otomatis oleh sistem KangenBukuIndo ERP dan mencerminkan perhitungan laba rugi usaha perorangan {getStoredBranding().namaUsaha}.
         </div>
       </div>
     </div>

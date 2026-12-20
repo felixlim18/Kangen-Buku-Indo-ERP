@@ -52,7 +52,7 @@ import { revertTarget } from '../lib/sales-row-view';
 import { formatNTD, formatDiscount, formatInputWithCommas, cleanCommas } from '../lib/decimal-utils';
 import { getCurrentKontrolStokForBook, getPhysicalOnHandStockForBook } from "../lib/inventory-utils";
 import { useAuth } from '../lib/auth-context';
-import { useSettings } from '../lib/use-settings';
+import { brandLines, useSettings } from '../lib/use-settings';
 import { useSidebar } from '../lib/sidebar-context';
 import { useModalEsc, getModalOverlayClass, MODAL_TIERS } from '../lib/use-modal-esc';
 import { SalesOrderDetailDrawer } from './sales/SalesOrderDetailDrawer';
@@ -100,7 +100,6 @@ import {
   Lightbulb,
   Settings,
   ShoppingCart,
-  Menu,
   MoreHorizontal,
   Package,
   GitFork,
@@ -112,7 +111,8 @@ import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
 import { PackingChecklist } from './PackingChecklist';
 import { formatPrintResult, getPrintSection, publishLabelBooks, requestPrintLabels, isShopeeImportAvailable, requestShopeeOrders, cancelShopeeImport, isIopenOrderAvailable } from '../lib/auto-ship';
 import { isIopenManualCandidate, iopenOrderBlockReason, buildIopenOrderRequest } from '../lib/iopen-order';
-import { runIopenOrder, IOPEN_AUTO_SETTINGS_DOC, type IopenAutoSettings } from '../lib/iopen-auto-order';
+import { runIopenOrder, setIopenAuto, IOPEN_AUTO_SETTINGS_DOC, type IopenAutoSettings } from '../lib/iopen-auto-order';
+import { settingsNav, visibleItems } from '../lib/settings-lists';
 import { buildShopeeDraft, shopeeIdsToLearn, shopeeListingKey, normalizeTitle, matchBookByShopeeId } from '../lib/shopee-import';
 import { createCatalogBook } from '../lib/catalog-create';
 
@@ -125,7 +125,6 @@ const DEFAULT_CHANNELS_WITH_COLOR = [
   { name: 'LINE', color: '#00B900' },
   { name: 'Website', color: '#6366F1' },
 ];
-const DEFAULT_CHANNELS = DEFAULT_CHANNELS_WITH_COLOR.map(c => c.name);
 const DEFAULT_PLATFORMS = ['7-Eleven', 'IopenMall', 'Shopee', 'FamilyMart'];
 const DEFAULT_LOGISTICS = ['7-Eleven', 'FamilyMart', 'Post Office'];
 const DEFAULT_MARKETPLACES = ['Shopee', 'Tokopedia', 'TikTok Shop', 'Lazada', 'Lainnya'];
@@ -544,20 +543,11 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
   const [platforms, setPlatforms] = useState<PlatformOrderConfig[]>([]);
   const [logistics, setLogistics] = useState<LogisticsConfig[]>([]);
   const [marketplaces, setMarketplaces] = useState<any[]>([]);
-  const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
   const [isConfigInitialized, setIsConfigInitialized] = useState(false);
   const [isSeedingDone, setIsSeedingDone] = useState(false);
-  const [isManageConfigOpen, setIsManageConfigOpen] = useState(false);
-  const [manageActiveTab, setManageActiveTab] = useState<'type' | 'channel' | 'platform' | 'logistik' | 'marketplace'>('channel');
-  const [configInputVal, setConfigInputVal] = useState('');
-  const [editingConfigId, setEditingConfigId] = useState<string | null>(null);
-  const [editingConfigVal, setEditingConfigVal] = useState('');
-  const [deleteConfigState, setDeleteConfigState] = useState<{
-    type: 'individual' | 'all';
-    itemId?: string;
-    itemName?: string;
-    tab: 'type' | 'channel' | 'platform' | 'logistik' | 'marketplace';
-  } | null>(null);
+  const [resellerSearch, setResellerSearch] = useState('');
+  /** Daftar pilihan diatur di satu tempat: Pengaturan */
+  const openManage = () => { settingsNav.open = 'channel'; setTab?.('settings'); };
 
   // Open Form modal
   const [previewImage, setPreviewImage] = useState<{ url: string, title: string } | null>(null);
@@ -623,7 +613,6 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
   useModalEsc(isBulkProcessOpen, () => setIsBulkProcessOpen(false));
   useModalEsc(!!printInvoiceOrder, () => setPrintInvoiceOrder(null));
   useModalEsc(!!selectedOrderForDelete, () => setSelectedOrderForDelete(null), isDeleteOrderSubmitting);
-  useModalEsc(isManageConfigOpen, () => setIsManageConfigOpen(false));
   useModalEsc(!!splitOrderModalData, () => setSplitOrderModalData(null), isSplitSubmitting);
   useModalEsc(!!refundConfirmOrder, () => setRefundConfirmOrder(null), isRefundSubmitting);
   useModalEsc(!!qrCodeModalOrder, () => setQrCodeModalOrder(null));
@@ -948,7 +937,6 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
         setIsChecklistOpen(false);
         setIsBulkProcessOpen(false);
         setIsImportModalOpen(false);
-        setIsManageConfigOpen(false);
         setRecoOrderData(null);
         setSplitOrderModalData(null);
         setPrintInvoiceOrder(null);
@@ -1177,26 +1165,6 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
     targetCategory: 'marketplace' | 'langsung' | 'reseller';
   } | null>(null);
 
-  const [platformAutoConfig, setPlatformAutoConfig] = useState<Record<string, { enabled: boolean; enabledAt?: string }>>({});
-  const [newPlatformOngkosKirim, setNewPlatformOngkosKirim] = useState<boolean>(false);
-
-  useEffect(() => {
-    const unsub = onSnapshot(doc(db, 'settings', 'ongkir_platform_config'), (snap) => {
-      if (snap.exists()) {
-        setPlatformAutoConfig(snap.data()?.platforms || {});
-      } else {
-        setPlatformAutoConfig({});
-      }
-    }, err => {
-      if (String(err).includes("Quota") || String(err).includes("quota")) {
-        console.warn("Firebase quota exceeded (snapshot)");
-      } else {
-        console.error("Snapshot error:", err);
-      }
-    });
-    return () => unsub();
-  }, []);
-
   const handleSelectBuyerType = (target: 'marketplace' | 'langsung' | 'reseller') => {
     if (target === buyerType) return;
     if (editingOrder) {
@@ -1223,17 +1191,17 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
       setPlatformChannel('Shopee');
       setSelectedPartner(null);
     } else {
-      if (resolvedPlatforms.length > 0) {
-        const exists = resolvedPlatforms.some(p => p.name === platformOrder);
+      if (pickPlatforms.length > 0) {
+        const exists = pickPlatforms.some(p => p.name === platformOrder);
         if (!exists) {
-          setPlatformOrder(resolvedPlatforms[0].name);
+          setPlatformOrder(pickPlatforms[0].name);
         }
       }
       if (!paymentMethod) {
         setPaymentMethod('COD');
       }
-      if (!pickupLogistics && resolvedLogistics.length > 0) {
-        setPickupLogistics(resolvedLogistics[0].name);
+      if (!pickupLogistics && pickLogistics.length > 0) {
+        setPickupLogistics(pickLogistics[0].name);
       }
       if (target === 'langsung') {
         setSelectedPartner(null);
@@ -1489,15 +1457,15 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
         if (item.id === 'config_initialized') {
           isInitializedDocPresent = true;
         } else if (item.id.startsWith('config_type_')) {
-          typesList.push({ id: item.id, name: item.name, position: item.position, createdAt: item.createdAt });
+          typesList.push({ id: item.id, name: item.name, hidden: item.hidden, position: item.position, createdAt: item.createdAt });
         } else if (item.id.startsWith('config_channel_')) {
-          channelsList.push({ id: item.id, name: item.name, color: item.color, orderCategory: item.orderCategory, position: item.position, createdAt: item.createdAt });
+          channelsList.push({ id: item.id, name: item.name, hidden: item.hidden, color: item.color, orderCategory: item.orderCategory, position: item.position, createdAt: item.createdAt });
         } else if (item.id.startsWith('config_platform_')) {
-          platformsList.push({ id: item.id, name: item.name, position: item.position, ongkosKirim: item.ongkosKirim, isCod: item.isCod, isTransfer: item.isTransfer, createdAt: item.createdAt, adminFee: typeof item.adminFee === 'number' ? item.adminFee : (parseFloat(item.adminFee) || 0) });
+          platformsList.push({ id: item.id, name: item.name, hidden: item.hidden, position: item.position, ongkosKirim: item.ongkosKirim, isCod: item.isCod, isTransfer: item.isTransfer, createdAt: item.createdAt, adminFee: typeof item.adminFee === 'number' ? item.adminFee : (parseFloat(item.adminFee) || 0) });
         } else if (item.id.startsWith('config_logistik_')) {
-          logisticsList.push({ id: item.id, name: item.name, position: item.position, platforms: item.platforms, createdAt: item.createdAt });
+          logisticsList.push({ id: item.id, name: item.name, hidden: item.hidden, position: item.position, platforms: item.platforms, createdAt: item.createdAt });
         } else if (item.id.startsWith('config_marketplace_')) {
-          marketplacesList.push({ id: item.id, name: item.name, position: item.position, createdAt: item.createdAt });
+          marketplacesList.push({ id: item.id, name: item.name, hidden: item.hidden, position: item.position, createdAt: item.createdAt });
         }
       });
 
@@ -1564,6 +1532,12 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
   );
   const resolvedMarketplaces = (marketplaces.length > 0 || isConfigInitialized) ? marketplaces : DEFAULT_MARKETPLACES.map((name, idx) => ({ id: `default_marketplace_${idx}`, name }));
 
+  // Yang disembunyikan di Pengaturan tidak bisa dipilih lagi; filter dan order lama tetap memakai daftar lengkap di atas
+  const pickTypes = visibleItems(resolvedOrderTypes), pickMarketplaces = visibleItems(resolvedMarketplaces);
+  const pickChannels = useMemo(() => visibleItems(resolvedChannels), [resolvedChannels]);
+  const pickPlatforms = visibleItems(resolvedPlatforms);
+  const pickLogistics = useMemo(() => visibleItems(resolvedLogistics), [resolvedLogistics]);
+
   // Target category based on buyerType in Orderan Baru form
   const targetCategory = useMemo(() => {
     if (buyerType === 'marketplace') return 'Marketplace';
@@ -1573,7 +1547,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
 
   // Filter channels based on target orderCategory
   const filteredChannels = useMemo(() => {
-    const list = resolvedChannels.filter((c) => {
+    const list = pickChannels.filter((c) => {
       if (c.orderCategory) {
         return c.orderCategory === targetCategory;
       }
@@ -1586,13 +1560,13 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
         return !nameLower.includes('shopee') && !nameLower.includes('tokopedia') && !nameLower.includes('tiktok') && !nameLower.includes('lazada') && !nameLower.includes('bukalapak') && !nameLower.includes('blibli') && !nameLower.includes('reseller');
       }
     });
-    return list.length > 0 ? list : resolvedChannels;
-  }, [resolvedChannels, targetCategory]);
+    return list.length > 0 ? list : pickChannels;
+  }, [pickChannels, targetCategory]);
 
   // Filter platform orders based on payment method (COD vs Transfer) AND selected Opsi Pengiriman (pickupLogistics)
   const filteredPlatformsByPayment = useMemo(() => {
     const selectedLogisticsItem = resolvedLogistics.find((l: any) => l.name === pickupLogistics);
-    return resolvedPlatforms.filter((p: any) => {
+    return visibleItems(resolvedPlatforms).filter((p: any) => {
       // 1. Filter by payment method
       if (paymentMethod === 'COD' && p.isCod === false) return false;
       if (paymentMethod === 'Transfer' && p.isTransfer === false) return false;
@@ -1611,31 +1585,33 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
   }, [resolvedPlatforms, paymentMethod, pickupLogistics, resolvedLogistics]);
 
   // Logistics options (Opsi Pengiriman) available to choose
-  const availableLogistics = resolvedLogistics;
+  const availableLogistics = pickLogistics;
 
   // Sync dropdown choices dynamically when dynamic configurations are deleted or modified
   useEffect(() => {
-    if (orderType === '') return;
-    if (resolvedOrderTypes.length > 0) {
-      const exists = resolvedOrderTypes.some((t) => t.name === orderType);
+    // Pilihan bawaan order yang sedang diubah tidak diganti, walau sudah disembunyikan atau dihapus dari daftar
+    if (orderType === '' || editingOrder?.orderType === orderType) return;
+    if (pickTypes.length > 0) {
+      const exists = pickTypes.some((t) => t.name === orderType);
       if (!exists) {
-        setOrderType(resolvedOrderTypes[0].name);
+        setOrderType(pickTypes[0].name);
       }
     }
-  }, [resolvedOrderTypes, orderType]);
+  }, [resolvedOrderTypes, orderType, editingOrder]);
 
   useEffect(() => {
+    if (editingOrder && editingOrder.platformChannel === platformChannel) return;
     if (filteredChannels.length > 0) {
       const exists = filteredChannels.some((c) => c.name === platformChannel);
       if (!exists) {
         setPlatformChannel(filteredChannels[0].name);
       }
     }
-  }, [filteredChannels, platformChannel]);
+  }, [filteredChannels, platformChannel, editingOrder]);
 
   useEffect(() => {
     if (editingOrder) return;
-    const listToUse = buyerType === 'marketplace' ? resolvedMarketplaces : filteredPlatformsByPayment;
+    const listToUse = buyerType === 'marketplace' ? pickMarketplaces : filteredPlatformsByPayment;
     if (listToUse.length > 0) {
       const exists = listToUse.some((p) => p.name === platformOrder);
       if (!exists) {
@@ -2392,12 +2368,12 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
     setOrderDateInput(toLocalDateStr());
     setCustomerName('');
     setCustomerPlatformName('');
-    setPlatformChannel(resolvedChannels[0]?.name || 'WhatsApp');
-    setPlatformOrder(resolvedPlatforms[0]?.name || 'Shopee');
+    setPlatformChannel(pickChannels[0]?.name || 'WhatsApp');
+    setPlatformOrder(pickPlatforms[0]?.name || 'Shopee');
     setOrderType('');
     setPaymentMethod('COD');
     setPhoneNumber('');
-    setPickupLogistics(resolvedLogistics[0]?.name || '');
+    setPickupLogistics(pickLogistics[0]?.name || '');
     setPickupDetails('');
     setCartItems([]);
     setDiscountInput('0');
@@ -2414,401 +2390,6 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
     setSelectedPartner(null);
     setAddressPhotoUrl('');
     setAddressPhotoFile(null);
-  };
-
-  const handleTogglePlatformOngkosKirim = async (item: PlatformOrderConfig) => {
-    const currentEnabled = item.ongkosKirim ?? platformAutoConfig[item.name]?.enabled ?? false;
-    const newEnabled = !currentEnabled;
-
-    try {
-      if (item.id && !item.id.startsWith('default_')) {
-        await updateDoc(doc(db, 'categories', item.id), {
-          ongkosKirim: newEnabled
-        });
-      } else {
-        const docId = `config_platform_default_${item.name.toLowerCase().replace(/\s+/g, '_')}`;
-        await setDoc(doc(db, 'categories', docId), {
-          name: item.name,
-          ongkosKirim: newEnabled,
-          createdAt: Timestamp.now()
-        }, { merge: true });
-      }
-
-      const updatedConfig = {
-        ...platformAutoConfig,
-        [item.name]: {
-          enabled: newEnabled,
-          enabledAt: newEnabled ? new Date().toISOString() : (platformAutoConfig[item.name]?.enabledAt || new Date().toISOString())
-        }
-      };
-      await setDoc(doc(db, 'settings', 'ongkir_platform_config'), { platforms: updatedConfig }, { merge: true });
-    } catch (err) {
-      console.error("Error toggling platform ongkos kirim:", err);
-    }
-  };
-
-  const handleAddConfig = async (tab: 'type' | 'channel' | 'platform' | 'logistik' | 'marketplace', name: string) => {
-    if (!name.trim()) {
-      triggerShake('configInput');
-      return;
-    }
-    try {
-      // Check for duplicates
-      const currentList = tab === 'type' ? resolvedOrderTypes
-        : (tab === 'channel' ? resolvedChannels
-          : (tab === 'platform' ? resolvedPlatforms
-            : (tab === 'logistik' ? resolvedLogistics
-              : resolvedMarketplaces)));
-
-      if (currentList.some(item => item.name?.toLowerCase() === name.trim().toLowerCase())) {
-        safeAlert(`Peringatan: Konfigurasi "${name.trim()}" sudah ada.`);
-        return;
-      }
-
-      // Generate custom ID
-      const newId = `config_${tab}_${doc(collection(db, 'categories')).id}`;
-      const nextPosition = currentList.length;
-
-      // If Firestore collections are currently empty, copy remaining defaults to Firestore first (omitting nothing)
-      // to avoid suddenly populating ONLY the new item.
-      if (tab === 'type' && orderTypes.length === 0) {
-        for (const [idx, def] of DEFAULT_ORDER_TYPES.entries()) {
-          const defId = `config_type_default_${def.toLowerCase().replace(/\s+/g, '_')}`;
-          await setDoc(doc(db, 'categories', defId), { name: def, position: idx, createdAt: Timestamp.now() });
-        }
-      } else if (tab === 'channel' && channels.length === 0) {
-        for (const [idx, def] of DEFAULT_CHANNELS_WITH_COLOR.entries()) {
-          const defId = `config_channel_default_${def.name.toLowerCase().replace(/\s+/g, '_')}`;
-          await setDoc(doc(db, 'categories', defId), { name: def.name, color: def.color, position: idx, createdAt: Timestamp.now() });
-        }
-      } else if (tab === 'platform' && platforms.length === 0) {
-        for (const [idx, def] of DEFAULT_PLATFORMS.entries()) {
-          const defId = `config_platform_default_${def.toLowerCase().replace(/\s+/g, '_')}`;
-          await setDoc(doc(db, 'categories', defId), { name: def, position: idx, createdAt: Timestamp.now() });
-        }
-      } else if (tab === 'logistik' && logistics.length === 0) {
-        for (const [idx, def] of DEFAULT_LOGISTICS.entries()) {
-          const defId = `config_logistik_default_${def.toLowerCase().replace(/\s+/g, '_')}`;
-          await setDoc(doc(db, 'categories', defId), { name: def, position: idx, createdAt: Timestamp.now() });
-        }
-      } else if (tab === 'marketplace' && marketplaces.length === 0) {
-        for (const [idx, def] of DEFAULT_MARKETPLACES.entries()) {
-          const defId = `config_marketplace_default_${def.toLowerCase().replace(/\s+/g, '_')}`;
-          await setDoc(doc(db, 'categories', defId), { name: def, position: idx, createdAt: Timestamp.now() });
-        }
-      }
-
-      const payload: any = {
-        name: name.trim(),
-        position: nextPosition,
-        createdAt: Timestamp.now()
-      };
-
-      if (tab === 'platform') {
-        payload.ongkosKirim = newPlatformOngkosKirim;
-      }
-
-      await setDoc(doc(db, 'categories', newId), payload);
-
-      if (tab === 'platform') {
-        const updatedConfig = {
-          ...platformAutoConfig,
-          [name.trim()]: {
-            enabled: newPlatformOngkosKirim,
-            enabledAt: new Date().toISOString()
-          }
-        };
-        await setDoc(doc(db, 'settings', 'ongkir_platform_config'), { platforms: updatedConfig }, { merge: true });
-        setNewPlatformOngkosKirim(false);
-      }
-
-      setConfigInputVal('');
-    } catch (err: any) {
-      safeAlert(`Gagal menambah konfigurasi: ${err.message}`);
-    }
-  };
-
-  const handleEditConfig = async (tab: 'type' | 'channel' | 'platform' | 'logistik' | 'marketplace', id: string, oldName: string, newName: string) => {
-    if (!newName.trim()) {
-      triggerShake(`editConfig_${id}`);
-      return;
-    }
-    try {
-      // Check for duplicates (excluding self)
-      const currentList = tab === 'type' ? resolvedOrderTypes
-        : (tab === 'channel' ? resolvedChannels
-          : (tab === 'platform' ? resolvedPlatforms
-            : (tab === 'logistik' ? resolvedLogistics
-              : resolvedMarketplaces)));
-
-      if (currentList.some(item => item.id !== id && item.name?.toLowerCase() === newName.trim().toLowerCase())) {
-        safeAlert(`Peringatan: Konfigurasi "${newName.trim()}" sudah ada.`);
-        return;
-      }
-
-      // If it's a default fallback proxy
-      if (id.startsWith('default_type_') || id.startsWith('default_channel_') || id.startsWith('default_platform_') || id.startsWith('default_logistik_') || id.startsWith('default_marketplace_')) {
-        // We first populate all current defaults (with the edited one replaced) into Firestore
-        const defaultsList = tab === 'type' ? DEFAULT_ORDER_TYPES
-          : (tab === 'channel' ? DEFAULT_CHANNELS
-            : (tab === 'platform' ? DEFAULT_PLATFORMS
-              : (tab === 'logistik' ? DEFAULT_LOGISTICS
-                : DEFAULT_MARKETPLACES)));
-
-        for (const [idx, def] of defaultsList.entries()) {
-          const finalName = def === oldName ? newName.trim() : def;
-          const defId = `config_${tab}_default_${def.toLowerCase().replace(/\s+/g, '_')}`;
-          await setDoc(doc(db, 'categories', defId), { name: finalName, position: idx, createdAt: Timestamp.now() });
-        }
-      } else {
-        await updateDoc(doc(db, 'categories', id), { name: newName.trim() });
-      }
-      setEditingConfigId(null);
-      setEditingConfigVal('');
-
-      // Propagate update to existing orders
-      try {
-        let fieldToUpdate = '';
-        if (tab === 'type') fieldToUpdate = 'orderType';
-        if (tab === 'channel') fieldToUpdate = 'platformChannel';
-        if (tab === 'platform') fieldToUpdate = 'platformOrder';
-        if (tab === 'marketplace') fieldToUpdate = 'platformOrder';
-        if (tab === 'logistik') fieldToUpdate = 'pickupLogistics';
-
-        if (fieldToUpdate && oldName) {
-          const q = query(collection(db, 'salesOrders'), where(fieldToUpdate, '==', oldName));
-          const snapshot = await getDocs(q);
-          const batch = writeBatch(db);
-          let count = 0;
-          snapshot.forEach((docItem) => {
-            batch.update(docItem.ref, { [fieldToUpdate]: newName.trim() });
-            count++;
-          });
-          if (count > 0) {
-            await batch.commit();
-            console.log(`Updated ${count} orders for ${fieldToUpdate}`);
-          }
-        }
-      } catch (err) {
-        console.error("Failed to propagate config edit to orders:", err);
-      }
-    } catch (err: any) {
-      safeAlert(`Gagal mengubah konfigurasi: ${err.message}`);
-    }
-  };
-
-  const handleDeleteConfig = async (tab: 'type' | 'channel' | 'platform' | 'logistik' | 'marketplace', id: string, nameToDelete: string, skipConfirm = false) => {
-    if (!skipConfirm && !window.confirm(`Apakah kamu yakin ingin menghapus "${nameToDelete}"?`)) return;
-    try {
-      console.log(`[Delete Action] Attempting to delete ID: "${id}" (Name: "${nameToDelete}") from collection 'categories' (${tab})`);
-
-      // 1. Instantly filter local state arrays
-      if (tab === 'type') {
-        setOrderTypes(prevTypes => prevTypes.filter(item => item.id !== id));
-      } else if (tab === 'channel') {
-        setChannels(prevChannels => prevChannels.filter(item => item.id !== id));
-      } else if (tab === 'platform') {
-        setPlatforms(prevPlatforms => prevPlatforms.filter(item => item.id !== id));
-      } else if (tab === 'logistik') {
-        setLogistics(prevLogistics => prevLogistics.filter(item => item.id !== id));
-      } else {
-        setMarketplaces(prevMarketplaces => prevMarketplaces.filter(item => item.id !== id));
-      }
-
-      // 2. Write/Delete on Firestore
-      if (id.startsWith('default_type_') || id.startsWith('default_channel_') || id.startsWith('default_platform_') || id.startsWith('default_logistik_') || id.startsWith('default_marketplace_')) {
-        // Mark initializer true so resolving logic doesn't use static fallback DEFAULT_ORDER_TYPES array
-        await setDoc(doc(db, 'categories', 'config_initialized'), {
-          orderTypes: true,
-          channels: true,
-          platforms: true,
-          logistics: true,
-          marketplaces: true,
-          v2: true,
-          createdAt: Timestamp.now()
-        });
-        setIsConfigInitialized(true);
-
-        const defaultsList = tab === 'type' ? DEFAULT_ORDER_TYPES
-          : (tab === 'channel' ? DEFAULT_CHANNELS
-            : (tab === 'platform' ? DEFAULT_PLATFORMS
-              : (tab === 'logistik' ? DEFAULT_LOGISTICS
-                : DEFAULT_MARKETPLACES)));
-
-        for (const [idx, def] of defaultsList.entries()) {
-          if (def !== nameToDelete) {
-            const defId = `config_${tab}_default_${def.toLowerCase().replace(/\s+/g, '_')}`;
-            await setDoc(doc(db, 'categories', defId), { name: def, position: idx, createdAt: Timestamp.now() });
-          }
-        }
-        console.log(`[Delete Action] Successfully processed default proxy deletion for: "${nameToDelete}"`);
-      } else {
-        await deleteDoc(doc(db, 'categories', id));
-        console.log(`[Delete Action] Successfully deleted Firestore document with ID: "${id}"`);
-      }
-    } catch (error: any) {
-      console.error(error);
-      alert("Gagal menghapus data: " + error.message);
-    }
-  };
-
-  const handleDeleteItem = async (e: any, id: string) => {
-    if (e && typeof e.preventDefault === 'function') {
-      e.preventDefault();
-      e.stopPropagation();
-    }
-    console.log("handleDeleteItem called with ID:", id);
-    if (!id) {
-      console.error("handleDeleteItem: ID is undefined or empty!");
-      return;
-    }
-    const item = (manageActiveTab === 'type' ? resolvedOrderTypes
-      : (manageActiveTab === 'channel' ? resolvedChannels
-        : (manageActiveTab === 'platform' ? resolvedPlatforms
-          : (manageActiveTab === 'logistik' ? resolvedLogistics
-            : resolvedMarketplaces)))).find((x) => x.id === id);
-
-    if (!item) {
-      console.warn("Item not found in lists for ID:", id);
-      return;
-    }
-    setDeleteConfigState({
-      type: 'individual',
-      itemId: id,
-      itemName: item.name,
-      tab: manageActiveTab
-    });
-  };
-
-  const handleClearAllConfig = async (tab: 'type' | 'channel' | 'platform' | 'logistik' | 'marketplace', skipConfirm = false) => {
-    const listName = tab === 'type' ? 'Sumber Campaign'
-      : (tab === 'channel' ? 'Channel'
-        : (tab === 'platform' ? 'Platform Order'
-          : (tab === 'marketplace' ? 'Platform Marketplace' : 'Opsi Pengiriman')));
-
-    if (!skipConfirm && !window.confirm(`Apakah kamu yakin ingin menghapus semua list "${listName}"? Tindakan ini tidak dapat dibatalkan.`)) return;
-    try {
-      const itemsToClear = tab === 'type' ? resolvedOrderTypes
-        : (tab === 'channel' ? resolvedChannels
-          : (tab === 'platform' ? resolvedPlatforms
-            : (tab === 'logistik' ? resolvedLogistics
-              : resolvedMarketplaces)));
-
-      console.log(`[Clear All Action] Attempting to clear all ${itemsToClear.length} items for "${tab}"`);
-
-      // 1. Instantly set local state to empty array
-      if (tab === 'type') {
-        setOrderTypes([]);
-      } else if (tab === 'channel') {
-        setChannels([]);
-      } else if (tab === 'platform') {
-        setPlatforms([]);
-      } else if (tab === 'logistik') {
-        setLogistics([]);
-      } else {
-        setMarketplaces([]);
-      }
-
-      // 2. Mark config as initialized so the static arrays aren't shown as defaults anymore
-      await setDoc(doc(db, 'categories', 'config_initialized'), {
-        orderTypes: true,
-        channels: true,
-        platforms: true,
-        logistics: true,
-        marketplaces: true,
-        v2: true,
-        createdAt: Timestamp.now()
-      });
-      setIsConfigInitialized(true);
-
-      // 3. Delete any documents on Firestore in parallel
-      const deletePromises = itemsToClear
-        .filter(item =>
-          !item.id.startsWith('default_type_') &&
-          !item.id.startsWith('default_channel_') &&
-          !item.id.startsWith('default_platform_') &&
-          !item.id.startsWith('default_logistik_') &&
-          !item.id.startsWith('default_marketplace_')
-        )
-        .map(item => {
-          console.log(`[Clear All Action] Deleting document ID: "${item.id}"`);
-          return deleteDoc(doc(db, 'categories', item.id));
-        });
-
-      await Promise.all(deletePromises);
-      console.log(`[Clear All Action] Successfully cleared all config items on Firestore and local state.`);
-    } catch (error: any) {
-      console.error(error);
-      alert("Gagal menghapus data: " + error.message);
-    }
-  };
-
-  const handleDragStart = (e: React.DragEvent, index: number) => {
-    setDraggedIndex(index);
-    e.dataTransfer.effectAllowed = 'move';
-  };
-
-  const handleDragOver = async (e: React.DragEvent, hoverIndex: number) => {
-    e.preventDefault();
-    if (draggedIndex === null || draggedIndex === hoverIndex) return;
-
-    const activeList = manageActiveTab === 'type' ? [...orderTypes]
-      : (manageActiveTab === 'channel' ? [...channels]
-        : (manageActiveTab === 'platform' ? [...platforms]
-          : (manageActiveTab === 'logistik' ? [...logistics]
-            : [...marketplaces])));
-
-    const draggedItem = activeList[draggedIndex];
-    activeList.splice(draggedIndex, 1);
-    activeList.splice(hoverIndex, 0, draggedItem);
-
-    if (manageActiveTab === 'type') {
-      setOrderTypes(activeList);
-    } else if (manageActiveTab === 'channel') {
-      setChannels(activeList);
-    } else if (manageActiveTab === 'platform') {
-      setPlatforms(activeList);
-    } else if (manageActiveTab === 'logistik') {
-      setLogistics(activeList);
-    } else {
-      setMarketplaces(activeList);
-    }
-
-    setDraggedIndex(hoverIndex);
-  };
-
-  const handleDragEnd = async () => {
-    if (draggedIndex === null) return;
-    const finalDraggedIndex = draggedIndex;
-    setDraggedIndex(null);
-
-    try {
-      const activeList = manageActiveTab === 'type' ? orderTypes
-        : (manageActiveTab === 'channel' ? channels
-          : (manageActiveTab === 'platform' ? platforms
-            : (manageActiveTab === 'logistik' ? logistics
-              : marketplaces)));
-
-      const batch = writeBatch(db);
-      activeList.forEach((item, index) => {
-        if (item.id.startsWith('default_type_') || item.id.startsWith('default_channel_') || item.id.startsWith('default_platform_') || item.id.startsWith('default_logistik_') || item.id.startsWith('default_marketplace_')) {
-          const docId = `config_${manageActiveTab}_default_${item.name.toLowerCase().replace(/\s+/g, '_')}`;
-          batch.set(doc(db, 'categories', docId), {
-            name: item.name,
-            position: index,
-            createdAt: Timestamp.now()
-          });
-        } else {
-          batch.update(doc(db, 'categories', item.id), {
-            position: index
-          });
-        }
-      });
-      await batch.commit();
-      console.log("Successfully saved drag-reorder positions to Firestore");
-    } catch (err) {
-      console.error("Failed to save reorder positions:", err);
-    }
   };
 
   const handlePhoneChange = (val: string) => {
@@ -3027,12 +2608,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
       ? 'Nyalakan Auto Order iOPEN?\n\nMulai sekarang, setiap SO baru yang Direct Order + 7-Eleven + COD + Nomor Order kosong langsung dibuatkan order di iOPEN Mall (selama ERP terbuka di Chrome ini dengan extension KBI). SO yang sudah ada tidak ikut diproses.'
       : 'Matikan Auto Order iOPEN? SO baru tidak lagi dibuatkan order iOPEN otomatis (tombol per SO tetap bisa dipakai).';
     if (!window.confirm(msg)) return;
-    await setDoc(doc(db, 'settings', IOPEN_AUTO_SETTINGS_DOC), {
-      enabled: enabling,
-      ...(enabling ? { activeFrom: Timestamp.now() } : {}),
-      updatedAt: Timestamp.now(),
-      updatedBy: user?.uid || '',
-    }, { merge: true });
+    await setIopenAuto(enabling, user?.uid || '');
   };
 
   // Buat order iOPEN untuk satu SO (dryRun = latihan: berhenti sebelum 前往結帳 terakhir, tidak ada order).
@@ -3927,11 +3503,11 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
             ? (customerPlatformNameInput || customerNameInput || channelOrderInput || 'Shopee')
             : customerPlatformNameInput;
           const importPhone = isImportMkp ? '' : phoneInput;
-          const importPickupLogistics = isImportMkp ? '' : (pickupLogisticsInput || resolvedLogistics[0]?.name || '7-11');
+          const importPickupLogistics = isImportMkp ? '' : (pickupLogisticsInput || pickLogistics[0]?.name || '7-11');
           const importPickupDetails = isImportMkp ? '' : pickupDetailsInput;
           const importPaymentMethod = isImportMkp ? '' : (paymentMethodInput || 'COD');
-          const importOrderType = isImportMkp ? '' : (sourceOrderInput || resolvedOrderTypes[0]?.name || 'Meta Ads');
-          const importPlatformOrder = isImportMkp ? '' : (platformOrderInput || resolvedPlatforms[0]?.name || 'Shopee');
+          const importOrderType = isImportMkp ? '' : (sourceOrderInput || pickTypes[0]?.name || 'Meta Ads');
+          const importPlatformOrder = isImportMkp ? '' : (platformOrderInput || pickPlatforms[0]?.name || 'Shopee');
 
           const newId = doc(collection(db, 'salesOrders')).id;
           const newOrderCode = await generateOrderCode('S');
@@ -3941,7 +3517,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
             orderDate: parsedOrderDate,
             customerName: importCustomerName,
             customerPlatformName: importCustomerPlatformName,
-            platformChannel: channelOrderInput || (isImportMkp ? 'Shopee' : (resolvedChannels[0]?.name || 'WhatsApp')),
+            platformChannel: channelOrderInput || (isImportMkp ? 'Shopee' : (pickChannels[0]?.name || 'WhatsApp')),
             platformOrder: importPlatformOrder,
             orderType: importOrderType,
             paymentMethod: importPaymentMethod,
@@ -4117,7 +3693,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
         'Tanggal SO': '2026-07-21',
         'Kategori Order': 'Marketplace',
         'Nama Pembeli': 'BUDI UTOMO',
-        'Platform Marketplace': resolvedMarketplaces[0]?.name || 'Shopee',
+        'Platform Marketplace': pickMarketplaces[0]?.name || 'Shopee',
         'Nama Buku/Barang': sampleItems,
         'Grand Total (TWD)': 500,
         'Nomor Order': 'ORD-MKP-12345',
@@ -4155,11 +3731,11 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
         'Kategori Order': 'Direct Order',
         'Nama Pembeli': 'SITI RAHMA',
         'Nama Akun Media Sosial/Platform': 'Siti Rahma WA',
-        'Channel Order': resolvedChannels[0]?.name || 'WhatsApp',
-        'Platform Order': resolvedPlatforms[0]?.name || 'Shopee',
-        'Sumber Campaign': resolvedOrderTypes[0]?.name || 'Meta Ads',
+        'Channel Order': pickChannels[0]?.name || 'WhatsApp',
+        'Platform Order': pickPlatforms[0]?.name || 'Shopee',
+        'Sumber Campaign': pickTypes[0]?.name || 'Meta Ads',
         'No. HP Handphone': '08123456789',
-        'Opsi Pengiriman': resolvedLogistics[0]?.name || '7-11',
+        'Opsi Pengiriman': pickLogistics[0]?.name || '7-11',
         'Metode Bayar': 'COD',
         'Kode Toko/Alamat': '7-11 Toko Indah (No. 123456)',
         'Nama Buku/Barang': sampleItems,
@@ -4200,10 +3776,10 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
         'Nama Reseller': partners[0]?.name || 'RESELLER ABC',
         'Nama Pembeli': 'AHMAD KURNIA',
         'Nama Akun Media Sosial/Platform': 'Ahmad Kurnia IG',
-        'Channel Order': resolvedChannels[0]?.name || 'WhatsApp',
-        'Platform Order': resolvedPlatforms[0]?.name || 'Shopee',
+        'Channel Order': pickChannels[0]?.name || 'WhatsApp',
+        'Platform Order': pickPlatforms[0]?.name || 'Shopee',
         'No. HP Handphone': '08765432100',
-        'Opsi Pengiriman': resolvedLogistics[0]?.name || '7-11',
+        'Opsi Pengiriman': pickLogistics[0]?.name || '7-11',
         'Metode Bayar': 'Transfer',
         'Kode Toko/Alamat': 'Alamat Lengkap Reseller',
         'Nama Buku/Barang': sampleItems,
@@ -4217,19 +3793,19 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
       // Status & configuration values for dropdown formulae
       const statusFormula = `"${['Draft', 'Pending', 'Confirmed', 'Dikirim', 'Selesai', 'Return', 'Cancelled'].join(',')}"`;
 
-      const mkpNames = resolvedMarketplaces.map(m => m.name).filter(Boolean);
+      const mkpNames = pickMarketplaces.map(m => m.name).filter(Boolean);
       const mkpFormula = `"${mkpNames.join(',')}"`;
 
-      const channelNames = resolvedChannels.map(c => c.name).filter(Boolean);
+      const channelNames = pickChannels.map(c => c.name).filter(Boolean);
       const channelFormula = `"${channelNames.join(',')}"`;
 
-      const platformNames = resolvedPlatforms.map(p => p.name).filter(Boolean);
+      const platformNames = pickPlatforms.map(p => p.name).filter(Boolean);
       const platformFormula = `"${platformNames.join(',')}"`;
 
-      const orderTypeNames = resolvedOrderTypes.map(t => t.name).filter(Boolean);
+      const orderTypeNames = pickTypes.map(t => t.name).filter(Boolean);
       const orderTypeFormula = `"${orderTypeNames.join(',')}"`;
 
-      const logisticsNames = resolvedLogistics.map(l => l.name).filter(Boolean);
+      const logisticsNames = pickLogistics.map(l => l.name).filter(Boolean);
       const logisticsFormula = `"${logisticsNames.join(',')}"`;
 
       const paymentMethodFormula = `"${['COD', 'Transfer', 'Cash'].join(',')}"`;
@@ -4491,7 +4067,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
     setOrderType(order.orderType || '');
     setPaymentMethod(order.paymentMethod || 'COD');
     setPhoneNumber(phoneDigits(order.phoneNumber).slice(0, 10));
-    setPickupLogistics(order.pickupLogistics || resolvedLogistics[0]?.name || '');
+    setPickupLogistics(order.pickupLogistics || pickLogistics[0]?.name || '');
     setPickupDetails(order.pickupDetails || '');
     // Disalin dulu: mengubah jumlah di form tidak boleh ikut mengubah order di daftar sebelum disimpan
     setCartItems(resolveUnknownByShopeeId((order.items || []).map(it => ({ ...it }))));
@@ -5482,7 +5058,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
   /** Isi dan tindakan form order desktop. Hitungan dan penyimpanannya sama dengan form HP di bawah. */
   const desktopForm = (): SalesDesktopProps['form'] => {
     if (!isNewOrderOpen) return null;
-    const platforms = buyerType === 'marketplace' ? resolvedMarketplaces : filteredPlatformsByPayment;
+    const platforms = buyerType === 'marketplace' ? pickMarketplaces : filteredPlatformsByPayment;
     const setText = {
       date: setOrderDateInput, customerName: setCustomerName, customerPlatformName: setCustomerPlatformName, phone: setPhoneNumber,
       channel: setPlatformChannel, courier: setPickupLogistics, store: setPickupDetails, photo: setAddressPhotoUrl,
@@ -5554,7 +5130,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
         channels: filteredChannels.map(c => c.name),
         couriers: availableLogistics.map(l => l.name),
         platforms: platforms.map(p => p.name),
-        campaigns: resolvedOrderTypes.map(t => t.name),
+        campaigns: pickTypes.map(t => t.name),
         partners,
       },
       editing: editingOrder,
@@ -5575,30 +5151,12 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
     ...(hasPerm('sales.prosesMassal') ? [{ label: 'Proses Massal', run: () => setIsBulkProcessOpen(true) }] : []),
     { label: 'Import Excel', run: () => setIsImportModalOpen(true) },
     { label: 'Export CSV', run: exportSalesToCSV },
-    { label: 'Manage', run: () => setIsManageConfigOpen(true) },
+    { label: 'Manage', run: openManage },
   ];
   const cancelPullShopee = () => {
     setShopeePullProgress('Membatalkan…');
     cancelShopeeImport();
   };
-
-  const currentManageList = manageActiveTab === 'type'
-    ? resolvedOrderTypes
-    : (manageActiveTab === 'channel' ? resolvedChannels
-      : (manageActiveTab === 'platform' ? resolvedPlatforms
-        : (manageActiveTab === 'marketplace' ? resolvedMarketplaces : resolvedLogistics)));
-
-  const activeTabLabel = manageActiveTab === 'type'
-    ? 'Sumber Campaign'
-    : (manageActiveTab === 'channel' ? 'Channel'
-      : (manageActiveTab === 'platform' ? 'Platform Order'
-        : (manageActiveTab === 'marketplace' ? 'Platform Marketplace' : 'Opsi Pengiriman')));
-
-  const activeTabPlaceholder = manageActiveTab === 'type'
-    ? 'contoh: TikTok shop'
-    : (manageActiveTab === 'channel' ? 'contoh: Telegram'
-      : (manageActiveTab === 'platform' ? 'contoh: Shopee'
-        : (manageActiveTab === 'marketplace' ? 'contoh: Shopee' : 'contoh: 7-Eleven')));
 
   const pendingSum = useMemo(() => pendingOrders.reduce((sum, o) => sum + (o.totalPrice || 0), 0), [pendingOrders]);
   const packedSum = useMemo(() => packedOrders.reduce((sum, o) => sum + (o.totalPrice || 0), 0), [packedOrders]);
@@ -5746,7 +5304,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
               <div className="w-[1px] h-[22px] bg-[#E7E1D2] dark:bg-neutral-800 mx-1 hidden sm:block" />
               <button
                 id="manage-sales-config"
-                onClick={() => setIsManageConfigOpen(true)}
+                onClick={openManage}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[8px] bg-white dark:bg-neutral-900 border border-[#E7E1D2] dark:border-neutral-800 text-[#3d4451] dark:text-neutral-200 hover:text-[#0d1117] hover:border-neutral-300 dark:hover:border-neutral-700 text-[13px] font-semibold transition cursor-pointer"
               >
                 <Settings className="w-3.5 h-3.5 text-[#6b7280]" />
@@ -6420,8 +5978,8 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
                       </svg>
                     )}
                   </div>
-                  <p className="text-xs text-neutral-600 font-medium">Layanan Buku Indonesia di Taiwan</p>
-                  <p className="text-[11px] text-neutral-500 font-mono">Platform Order Resmi</p>
+                  <p className="text-xs text-neutral-800 font-semibold">{branding.namaUsaha}</p>
+                  {brandLines(branding).map(line => <p key={line} className="text-[11px] text-neutral-500">{line}</p>)}
                 </div>
                 <div className="text-right">
                   <h2 className="text-2xl font-black tracking-tight text-neutral-900">FAKTUR PENJUALAN</h2>
@@ -7134,12 +6692,12 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
                       disabled={isFormLockedForMetadata}
                       className="kbi-so-ledger-input"
                       placeholder="Pilih dari daftar (opsional)..."
-                      value={configInputVal}
-                      onChange={(e) => setConfigInputVal(e.target.value)}
+                      value={resellerSearch}
+                      onChange={(e) => setResellerSearch(e.target.value)}
                     />
                     <div className="kbi-so-reseller-suggestions" style={{ position: 'relative', marginTop: 4, display: 'block' }}>
-                      {partners.filter(p => p.name?.toLowerCase().includes(configInputVal.toLowerCase())).map(p => (
-                        <button key={p.id} type="button" className="kbi-so-reseller-row" onClick={() => { setSelectedPartner({ id: p.id, name: p.name, profitSharePercent: p.profitSharePercent }); setConfigInputVal(''); }}>
+                      {partners.filter(p => p.name?.toLowerCase().includes(resellerSearch.toLowerCase())).map(p => (
+                        <button key={p.id} type="button" className="kbi-so-reseller-row" onClick={() => { setSelectedPartner({ id: p.id, name: p.name, profitSharePercent: p.profitSharePercent }); setResellerSearch(''); }}>
                           <span>{p.name}</span>
 
                         </button>
@@ -7283,10 +6841,10 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
                         onChange={e => setOrderType(e.target.value)}
                       >
                         <option value="">-- Pilih Sumber Campaign --</option>
-                        {resolvedOrderTypes.map((t, tIdx) => (
+                        {pickTypes.map((t, tIdx) => (
                           <option key={`${t.id || t.name}-${tIdx}`} value={t.name}>{t.name}</option>
                         ))}
-                        {orderType && !resolvedOrderTypes.some(t => t.name === orderType) && (
+                        {orderType && !pickTypes.some(t => t.name === orderType) && (
                           <option value={orderType}>{orderType}</option>
                         )}
                       </select>
@@ -7391,7 +6949,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
                           // SO Pending yang diedit juga ikut: dulu ganti platform ke iOPEN saat edit tidak mengisi
                           // biaya platform, sehingga SO iOPEN tersimpan tanpa biaya. SO terkunci tidak mengubah harga.
                           if (!isLockedOrder) {
-                            const listToUse = buyerType === 'marketplace' ? resolvedMarketplaces : filteredPlatformsByPayment;
+                            const listToUse = buyerType === 'marketplace' ? pickMarketplaces : filteredPlatformsByPayment;
                             const matched = listToUse.find((p: any) => p.name === val);
                             if (matched && matched.adminFee !== undefined) {
                               setPlatformFeeInput(String(matched.adminFee));
@@ -7402,10 +6960,10 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
                         }}
                       >
                         {!platformOrder && <option value="" disabled>-- Pilih Platform Order --</option>}
-                        {(buyerType === 'marketplace' ? resolvedMarketplaces : filteredPlatformsByPayment).map((p, pIdx) => (
+                        {(buyerType === 'marketplace' ? pickMarketplaces : filteredPlatformsByPayment).map((p, pIdx) => (
                           <option key={`${p.id || p.name}-${pIdx}`} value={p.name}>{p.name}</option>
                         ))}
-                        {platformOrder && !(buyerType === 'marketplace' ? resolvedMarketplaces : filteredPlatformsByPayment).some(p => p.name === platformOrder) && (
+                        {platformOrder && !(buyerType === 'marketplace' ? pickMarketplaces : filteredPlatformsByPayment).some(p => p.name === platformOrder) && (
                           <option value={platformOrder}>{platformOrder}</option>
                         )}
                       </select>
@@ -7925,65 +7483,6 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
         document.body
       )}
 
-      {/* Delete Config Confirmation Overlay */}
-      {deleteConfigState && createPortal(
-        <div
-          onClick={(e) => {
-            if (e.target === e.currentTarget) {
-              setDeleteConfigState(null);
-            }
-          }}
-          className={getModalOverlayClass(sidebarHidden, MODAL_TIERS.DIALOG, '', false)}
-        >
-          <div className="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-200 dark:border-neutral-800 shadow-2xl w-[90%] max-w-sm overflow-hidden animate-scaleIn p-5 space-y-4 my-auto" onClick={e => e.stopPropagation()}>
-            <div className="flex items-center gap-2 text-rose-650 dark:text-rose-400">
-              <Trash2 className="h-5 w-5" />
-              <h3 className="font-bold text-neutral-800 dark:text-neutral-100">
-                Konfirmasi Hapus
-              </h3>
-            </div>
-            <p className="text-sm text-neutral-600 dark:text-neutral-350 leading-relaxed font-semibold">
-              {deleteConfigState.type === 'individual'
-                ? `Hapus ${deleteConfigState.itemName}? Tindakan ini tidak dapat dibatalkan.`
-                : `Hapus semua ${deleteConfigState.tab === 'channel' ? 'Channel' : 'Sumber Campaign'}? Semua data akan dihapus permanen.`}
-            </p>
-            <div className="flex justify-end gap-2 pt-2 border-t border-neutral-100 dark:border-neutral-800 text-xs font-text">
-              <button
-                onClick={() => setDeleteConfigState(null)}
-                className="px-4 py-2 border border-neutral-300 dark:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-800 rounded-lg text-neutral-600 dark:text-neutral-350 font-bold cursor-pointer transition select-none"
-              >
-                Batal
-              </button>
-              <button
-                onClick={async () => {
-                  try {
-                    if (deleteConfigState.type === 'individual') {
-                      await handleDeleteConfig(
-                        deleteConfigState.tab,
-                        deleteConfigState.itemId!,
-                        deleteConfigState.itemName!,
-                        true
-                      );
-                    } else {
-                      await handleClearAllConfig(deleteConfigState.tab, true);
-                    }
-                  } catch (err: any) {
-                    console.error("Gagal melakukan aksi hapus:", err);
-                  } finally {
-                    setDeleteConfigState(null);
-                  }
-                }}
-                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 rounded-lg text-white font-bold cursor-pointer transition shadow-sm select-none"
-              >
-                {deleteConfigState.type === 'individual' ? 'Hapus' : 'Hapus Semua'}
-              </button>
-            </div>
-          </div>
-        </div>,
-        document.body
-      )}
-
-      {/* Manage Sistem Konfigurasi Modal */}
       {/* Import Modal */}
       {isImportModalOpen && createPortal(
         <div
@@ -8081,295 +7580,6 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
                 className="flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:bg-neutral-300 dark:disabled:bg-neutral-800 disabled:cursor-not-allowed text-white text-sm font-semibold rounded-lg shadow-sm transition"
               >
                 Mulai Impor
-              </button>
-            </div>
-          </div>
-        </div>,
-        document.body
-      )}
-
-      {isManageConfigOpen && createPortal(
-        <div
-          onClick={(e) => {
-            if (e.target === e.currentTarget) {
-              setIsManageConfigOpen(false);
-            }
-          }}
-          className={getModalOverlayClass(sidebarHidden, MODAL_TIERS.DIALOG, '', false)}
-        >
-          <div className="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-200 dark:border-neutral-800 shadow-2xl overflow-hidden flex flex-col my-auto max-w-[92vw] max-h-[92vh]" style={{ width: '544px', height: '659px' }} onClick={e => e.stopPropagation()}>
-            <div className="p-6 border-b border-neutral-100 dark:border-neutral-800 flex items-center justify-between flex-shrink-0">
-              <div className="flex items-center gap-2.5">
-                <Settings className="h-5 w-5 text-brand-500" />
-                <h3 className="text-lg font-bold text-neutral-850 dark:text-neutral-100">
-                  Manage Sistem Konfigurasi
-                </h3>
-              </div>
-              <button
-                onClick={() => setIsManageConfigOpen(false)}
-                className="text-neutral-400 hover:text-neutral-305 hover:bg-neutral-50 dark:hover:bg-neutral-800 p-1.5 rounded-lg transition cursor-pointer"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            {/* Modal Tabs */}
-            <div className="flex overflow-x-auto scrollbar-none whitespace-nowrap border-b border-neutral-100 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950 animate-fadeIn flex-shrink-0">
-              <button
-                onClick={() => {
-                  setManageActiveTab('channel');
-                  setConfigInputVal('');
-                  setEditingConfigId(null);
-                }}
-                className={`flex-shrink-0 px-4 py-3 text-center text-sm font-bold border-b-2 transition select-none cursor-pointer ${manageActiveTab === 'channel'
-                  ? 'border-brand-500 text-brand-600 dark:text-brand-400'
-                  : 'border-transparent text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-350'
-                  }`}
-              >
-                Channel
-              </button>
-              <button
-                onClick={() => {
-                  setManageActiveTab('platform');
-                  setConfigInputVal('');
-                  setEditingConfigId(null);
-                }}
-                className={`flex-shrink-0 px-4 py-3 text-center text-sm font-bold border-b-2 transition select-none cursor-pointer ${manageActiveTab === 'platform'
-                  ? 'border-brand-500 text-brand-600 dark:text-brand-400'
-                  : 'border-transparent text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-350'
-                  }`}
-              >
-                Platform Order
-              </button>
-              <button
-                onClick={() => {
-                  setManageActiveTab('type');
-                  setConfigInputVal('');
-                  setEditingConfigId(null);
-                }}
-                className={`flex-shrink-0 px-4 py-3 text-center text-sm font-bold border-b-2 transition select-none cursor-pointer ${manageActiveTab === 'type'
-                  ? 'border-brand-500 text-brand-600 dark:text-brand-400'
-                  : 'border-transparent text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-350'
-                  }`}
-              >
-                Sumber Campaign
-              </button>
-              <button
-                onClick={() => {
-                  setManageActiveTab('logistik');
-                  setConfigInputVal('');
-                  setEditingConfigId(null);
-                }}
-                className={`flex-shrink-0 px-4 py-3 text-center text-sm font-bold border-b-2 transition select-none cursor-pointer ${manageActiveTab === 'logistik'
-                  ? 'border-brand-500 text-brand-600 dark:text-brand-400'
-                  : 'border-transparent text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-350'
-                  }`}
-              >
-                Opsi Pengiriman
-              </button>
-            </div>
-
-            <div className="p-6 space-y-6 flex-1 overflow-y-auto">
-              {/* Add Input field */}
-              <div className="space-y-1.5">
-                <label className="block text-xs capitalize font-bold text-neutral-500">
-                  TAMBAH BARU ({activeTabLabel})
-                </label>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    placeholder={activeTabPlaceholder}
-                    value={configInputVal}
-                    onChange={(e) => setConfigInputVal(e.target.value)}
-                    className={`flex-1 px-3.5 py-2 border rounded-lg text-sm bg-white dark:bg-neutral-950 text-neutral-800 dark:text-white focus:outline-none focus:ring-1 focus:ring-brand-500 transition-all ${shakeFields['configInput']
-                      ? 'border-red-500 ring-1 ring-red-500 animate-shake bg-red-50/20 dark:bg-red-950/20'
-                      : 'border-neutral-300 dark:border-neutral-700'
-                      }`}
-                  />
-
-                  {manageActiveTab === 'platform' && (
-                    <div className="flex items-center gap-2 shrink-0 bg-white dark:bg-neutral-950 px-3 py-1.5 border border-neutral-200 dark:border-neutral-800 rounded-lg">
-                      <span className="text-xs font-bold text-neutral-600 dark:text-neutral-400">Ongkos Kirim:</span>
-                      <button
-                        type="button"
-                        onClick={() => setNewPlatformOngkosKirim(!newPlatformOngkosKirim)}
-                        className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${newPlatformOngkosKirim ? 'bg-emerald-600' : 'bg-neutral-300 dark:bg-neutral-700'
-                          }`}
-                        title={`Toggle Ongkos Kirim: ${newPlatformOngkosKirim ? 'ON' : 'OFF'}`}
-                      >
-                        <span
-                          className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-lg ring-0 transition duration-200 ease-in-out ${newPlatformOngkosKirim ? 'translate-x-4' : 'translate-x-0'
-                            }`}
-                        />
-                      </button>
-                      <span className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded ${newPlatformOngkosKirim
-                        ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
-                        : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-500 border border-neutral-200 dark:border-neutral-700'
-                        }`}>
-                        {newPlatformOngkosKirim ? 'ON' : 'OFF'}
-                      </span>
-                    </div>
-                  )}
-
-                  <button
-                    onClick={() => handleAddConfig(manageActiveTab, configInputVal)}
-                    className="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white font-bold text-sm rounded-lg shadow-xs transition cursor-pointer select-none"
-                  >
-                    Tambah
-                  </button>
-                </div>
-              </div>
-
-              {/* List Container */}
-              <div className="space-y-2 flex flex-col flex-1">
-                <div className="flex items-center justify-between flex-shrink-0">
-                  <span className="block text-xs capitalize font-bold text-neutral-500">
-                    LIST AKTIF / TERDAFTAR
-                  </span>
-                  <div className="flex items-center gap-2">
-                    {currentManageList.length > 0 && (
-                      <button
-                        onClick={() => {
-                          setDeleteConfigState({
-                            type: 'all',
-                            tab: manageActiveTab
-                          });
-                        }}
-                        className="text-xs font-semibold text-rose-600 hover:text-rose-700 dark:text-rose-450 dark:hover:text-rose-400 hover:underline transition select-none cursor-pointer flex items-center gap-1 bg-transparent border-0"
-                        title={`Hapus semua list ${activeTabLabel}`}
-                      >
-                        <Trash2 className="h-3.5 w-3.5 text-rose-500" />
-                        Hapus Semua
-                      </button>
-                    )}
-                    <span className="text-[10px] bg-neutral-100 dark:bg-neutral-800 px-2 py-0.5 rounded font-bold text-neutral-500">
-                      {currentManageList.length} item
-                    </span>
-                  </div>
-                </div>
-
-                <div className="border border-neutral-150 dark:border-neutral-800 rounded-xl divide-y divide-neutral-100 dark:divide-neutral-800 flex-1 overflow-y-auto bg-neutral-50 dark:bg-neutral-950 min-h-[220px]">
-                  {currentManageList.length === 0 ? (
-                    <div className="p-6 text-center text-xs text-neutral-400">
-                      Belum ada konfigurasi terdaftar.
-                    </div>
-                  ) : (
-                    currentManageList.map((item, index) => (
-                      <div
-                        key={`${item.id || item.name}-${index}`}
-                        draggable
-                        onDragStart={(e) => handleDragStart(e, index)}
-                        onDragOver={(e) => handleDragOver(e, index)}
-                        onDragEnd={handleDragEnd}
-                        className={`p-3 flex items-center justify-between gap-3 text-sm transition-all select-none ${draggedIndex === index
-                          ? 'opacity-40 bg-neutral-100 dark:bg-neutral-800 border-2 border-dashed border-brand-300'
-                          : 'hover:bg-neutral-100/50 dark:hover:bg-neutral-800/30'
-                          }`}
-                      >
-                        {editingConfigId === item.id ? (
-                          <div className="flex items-center gap-1.5 w-full">
-                            <input
-                              type="text"
-                              className={`flex-1 px-2.5 py-1 text-xs border bg-white dark:bg-neutral-900 text-neutral-800 dark:text-white rounded focus:outline-none focus:ring-1 focus:ring-brand-500 ${shakeFields[`editConfig_${item.id}`]
-                                ? 'border-red-500 ring-1 ring-red-500 animate-shake'
-                                : 'border-neutral-300 dark:border-neutral-700'
-                                }`}
-                              value={editingConfigVal}
-                              onChange={(e) => setEditingConfigVal(e.target.value)}
-                            />
-                            <button
-                              onClick={() => handleEditConfig(manageActiveTab, item.id, item.name, editingConfigVal)}
-                              className="p-1.5 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/25 rounded cursor-pointer transition"
-                              title="Simpan"
-                            >
-                              <Check className="h-4 w-4" />
-                            </button>
-                            <button
-                              onClick={() => { setEditingConfigId(null); setEditingConfigVal(''); }}
-                              className="p-1.5 text-neutral-400 hover:text-neutral-505 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded cursor-pointer transition"
-                              title="Batal"
-                            >
-                              <X className="h-4 w-4" />
-                            </button>
-                          </div>
-                        ) : (
-                          <>
-                            <div className="flex items-center gap-2.5 flex-1 overflow-hidden">
-                              <div
-                                className="text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-300 transition cursor-grab active:cursor-grabbing p-1"
-                                title="Tarik untuk mengurutkan"
-                              >
-                                <Menu className="h-4 w-4" />
-                              </div>
-                              <span className="font-semibold text-neutral-750 dark:text-neutral-250 truncate">
-                                {item.name}
-                              </span>
-                            </div>
-
-                            {manageActiveTab === 'platform' && (() => {
-                              const isOngkirEnabled = item.ongkosKirim ?? platformAutoConfig[item.name]?.enabled ?? false;
-                              return (
-                                <div className="flex items-center gap-2 shrink-0 mr-2">
-                                  <span className="text-[11px] font-bold text-neutral-500 dark:text-neutral-400">
-                                    Ongkos Kirim:
-                                  </span>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleTogglePlatformOngkosKirim(item)}
-                                    className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${isOngkirEnabled ? 'bg-emerald-600' : 'bg-neutral-300 dark:bg-neutral-700'
-                                      }`}
-                                    title={`Ongkos Kirim untuk ${item.name}: ${isOngkirEnabled ? 'ON' : 'OFF'}`}
-                                  >
-                                    <span
-                                      className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-lg ring-0 transition duration-200 ease-in-out ${isOngkirEnabled ? 'translate-x-4' : 'translate-x-0'
-                                        }`}
-                                    />
-                                  </button>
-                                  <span className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded ${isOngkirEnabled
-                                    ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
-                                    : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-500 border border-neutral-200 dark:border-neutral-700'
-                                    }`}>
-                                    {isOngkirEnabled ? 'ON' : 'OFF'}
-                                  </span>
-                                </div>
-                              );
-                            })()}
-
-                            <div className="flex items-center gap-1 flex-shrink-0">
-                              <button
-                                onClick={() => {
-                                  setEditingConfigId(item.id);
-                                  setEditingConfigVal(item.name);
-                                }}
-                                className="p-1.5 text-neutral-500 hover:text-brand-600 dark:hover:text-brand-400 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded-lg cursor-pointer transition"
-                                title="Ubah Nama"
-                              >
-                                <Edit className="h-3.5 w-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={(e) => handleDeleteItem(e, item.id)}
-                                className="z-50 relative p-2 text-red-650 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded-lg cursor-pointer transition"
-                                title="Hapus"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          </>
-                        )}
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-            </div>
-
-            <div className="p-4 bg-neutral-50 dark:bg-neutral-950 border-t border-neutral-100 dark:border-neutral-800 flex justify-end gap-2 flex-shrink-0">
-              <button
-                onClick={() => setIsManageConfigOpen(false)}
-                className="px-4 py-2 bg-neutral-200 dark:bg-neutral-800 hover:bg-neutral-300 dark:hover:bg-neutral-700 text-neutral-700 dark:text-neutral-200 font-bold text-sm rounded-lg shadow-xs transition select-none cursor-pointer"
-              >
-                Selesai
               </button>
             </div>
           </div>
@@ -9235,7 +8445,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
             </div>
             <div className="kbi-msheet__body">
               {[
-                { icon: Settings, label: 'Manage Konfigurasi', hint: 'Channel, platform, logistik', run: () => setIsManageConfigOpen(true), show: true },
+                { icon: Settings, label: 'Manage Konfigurasi', hint: 'Channel, platform, logistik', run: openManage, show: true },
                 { icon: Check, label: 'Checklist Packing', hint: 'Daftar pesanan untuk dikemas', run: () => setIsChecklistOpen(true), show: true },
                 { icon: SlidersHorizontal, label: 'Proses Massal', hint: 'Input resi banyak sekaligus', run: () => setIsBulkProcessOpen(true), show: hasPerm('sales.prosesMassal') },
                 { icon: Upload, label: 'Import Excel / CSV', hint: 'Unggah orderan dari berkas', run: () => setIsImportModalOpen(true), show: true },

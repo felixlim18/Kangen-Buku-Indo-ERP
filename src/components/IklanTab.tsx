@@ -1,3 +1,5 @@
+import { itemProblem } from '../lib/settings-lists';
+import { countUsage, explainError, removeItem, saveItem } from '../lib/settings-store';
 import { getNextJournalId, resolveLinkedJournalId } from '../lib/journalUtils';
 import { formatDate } from '../lib/date-utils';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
@@ -238,7 +240,7 @@ export const IklanTab: React.FC = () => {
         if (item.id === 'config_initialized') {
           isInitializedDocPresent = true;
         } else if (item.id.startsWith('config_type_')) {
-          typesList.push({ id: item.id, name: item.name, createdAt: item.createdAt } as OrderTypeConfig);
+          typesList.push({ ...item, name: item.name || '' } as OrderTypeConfig);
         }
       });
 
@@ -266,6 +268,9 @@ export const IklanTab: React.FC = () => {
     // Ensure we filter out internal types if necessary, but matching "Tipe Order" exactly is requested
     return list;
   }, [orderTypes, isConfigInitialized]);
+
+  /** Yang disembunyikan di Pengaturan tidak bisa dipilih untuk belanja iklan baru */
+  const formPlatforms = resolvedPlatforms.filter(name => !orderTypes.find(t => t.name === name)?.hidden);
 
   // Helpers for Month navigation
   const formatMonthYear = (date: Date) => {
@@ -443,7 +448,7 @@ export const IklanTab: React.FC = () => {
     
     setSelectedAdForEdit(null);
     setFormDate(`${y}-${m}-${d}`);
-    setFormPlatform(resolvedPlatforms[0] || 'Meta Ads');
+    setFormPlatform(formPlatforms[0] || 'Meta Ads');
     setFormCurrency('NTD');
     setFormAmountRaw('');
     // Use the default exchange rate IDR per 1 NTD (which is roughly 1 / 0.0017801 = 561.7, let's round to 561)
@@ -719,36 +724,42 @@ export const IklanTab: React.FC = () => {
     }
   };
 
-  const handleEditPlatform = async (platformId: string) => {
-    if (!editingPlatformName.trim()) return;
+  // Aturannya sama dengan Pengaturan: ganti nama ikut memperbarui order dan belanja iklan, yang masih dipakai tidak dihapus
+  const typeLists = { channel: [], marketplace: [], platform: [], logistik: [], campaign: orderTypes, belanja: [] };
 
+  const handleEditPlatform = async (platformId: string) => {
+    const before = orderTypes.find(t => t.id === platformId);
+    if (!before || !editingPlatformName.trim()) return;
+    const after = { ...before, name: editingPlatformName.trim() };
+    const problem = itemProblem('campaign', before, after, orderTypes);
+    if (problem) {
+      triggerToast(problem, 'error');
+      return;
+    }
     try {
-      await updateDoc(doc(db, 'categories', platformId), {
-        name: editingPlatformName.trim()
-      });
+      await saveItem('campaign', before, after, typeLists, {});
       setEditingPlatformId(null);
       setEditingPlatformName('');
       triggerToast(`Nama platform berhasil diperbarui!`, 'success');
-    } catch (err: any) {
+    } catch (err) {
       console.error(err);
-      triggerToast(`Gagal mengedit platform: ${err.message}`, 'error');
+      triggerToast(`Gagal mengedit platform: ${explainError(err)}`, 'error');
     }
   };
 
   const handleDeletePlatform = async (platformId: string, name: string) => {
-    // Check if platform is currently used by any ad entries
-    const isUsedInAds = entries.some(e => e.platform === name);
-    if (isUsedInAds) {
-      triggerToast(`Platform "${name}" masih digunakan dalam transaksi belanja iklan dan tidak bisa dihapus!`, 'error');
-      return;
-    }
-
+    const item = orderTypes.find(t => t.id === platformId);
+    if (!item) return;
     try {
-      await deleteDoc(doc(db, 'categories', platformId));
+      if (await countUsage('campaign', item, typeLists)) {
+        triggerToast(`"${name}" masih dipakai order atau belanja iklan. Sembunyikan lewat Pengaturan > Sumber campaign.`, 'error');
+        return;
+      }
+      await removeItem('campaign', item);
       triggerToast(`Platform "${name}" berhasil dihapus dari daftar Tipe Order!`, 'success');
-    } catch (err: any) {
+    } catch (err) {
       console.error(err);
-      triggerToast(`Gagal menghapus platform: ${err.message}`, 'error');
+      triggerToast(`Gagal menghapus platform: ${explainError(err)}`, 'error');
     }
   };
 
@@ -1097,9 +1108,10 @@ export const IklanTab: React.FC = () => {
                   required
                 >
                   <option value="" disabled>-- Pilih Platform --</option>
-                  {resolvedPlatforms.map(plat => (
+                  {formPlatforms.map(plat => (
                     <option key={plat} value={plat}>{plat}</option>
                   ))}
+                  {formPlatform && !formPlatforms.includes(formPlatform) && <option value={formPlatform}>{formPlatform}</option>}
                 </select>
               </div>
 

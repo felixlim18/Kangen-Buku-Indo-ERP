@@ -59,12 +59,14 @@ export interface SalesOrderItem {
 export interface OrderTypeConfig {
   id: string;
   name: string;
+  hidden?: boolean;
   createdAt?: any;
 }
 
 export interface ChannelConfig {
   id: string;
   name: string;
+  hidden?: boolean;
   color?: string;
   orderCategory?: 'Marketplace' | 'Direct Order' | 'Reseller';
   createdAt?: any;
@@ -73,6 +75,7 @@ export interface ChannelConfig {
 export interface PlatformOrderConfig {
   id: string;
   name: string;
+  hidden?: boolean;
   ongkosKirim?: boolean;
   adminFee?: number;
   createdAt?: any;
@@ -81,6 +84,7 @@ export interface PlatformOrderConfig {
 export interface LogisticsConfig {
   id: string;
   name: string;
+  hidden?: boolean;
   createdAt?: any;
 }
 
