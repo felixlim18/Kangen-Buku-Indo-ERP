@@ -115,6 +115,8 @@ export interface SalesOrder {
   isUnpaid?: boolean;
   amountPaid?: number; // cents
   paymentTermsDays?: 30 | 60 | 90; // Umur piutang, hanya relevan untuk paymentMethod COD
+  /** Nominal yang diubah dari Piutang Usaha; selisihnya sudah masuk `discount` dan `totalPrice` */
+  nominalChanges?: { id: string; date: string; from: number; to: number; note: string; by: string; at?: any }[];
   dueDate?: string; // YYYY-MM-DD, dihitung dari completedAt + paymentTermsDays saat SO diselesaikan
   customerNote?: string;
   orderNumber?: string;

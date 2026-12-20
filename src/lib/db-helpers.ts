@@ -1222,8 +1222,8 @@ export async function revertCompletedSalesOrderToShipped(
         collection(db, 'journalEntries'),
         where('refId', '==', orderId),
         // Jurnal "Tidak jadi dikirim" ikut dihapus: total order sudah dikurangi, jadi saat diselesaikan ulang
-        // jurnal pendapatannya sudah memakai nilai yang dikurangi.
-        where('refType', 'in', ['sales_order_completed', 'sales_order_tertinggal_cancel'])
+        // jurnal pendapatannya sudah memakai nilai yang dikurangi. Sama untuk nominal yang diubah dari Piutang Usaha.
+        where('refType', 'in', ['sales_order_completed', 'sales_order_tertinggal_cancel', 'sales_order_nominal'])
       )
     );
     const journalDocs = journalSnap.docs;

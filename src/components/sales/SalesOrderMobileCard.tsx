@@ -17,7 +17,7 @@ import {
   AlertCircle
 } from 'lucide-react';
 import { SalesOrder, Book } from '../../types';
-import { formatNTD } from '../../lib/decimal-utils';
+import { formatDiscount, formatNTD } from '../../lib/decimal-utils';
 import { getEffectiveOrderLogistics } from '../../lib/sales-logistics-utils';
 
 interface SalesOrderMobileCardProps {
@@ -309,11 +309,11 @@ export const SalesOrderMobileCard: React.FC<SalesOrderMobileCardProps> = React.m
               <span>
                 Qty: <b className="text-neutral-800 dark:text-neutral-200">{orderQty} Pcs</b>
               </span>
-              {!!order.discount && order.discount > 0 && (
+              {!!order.discount && (
                 <>
                   <span className="text-neutral-300 dark:text-neutral-700">•</span>
                   <span>
-                    Diskon: <b className="text-rose-500">−{formatNTD(order.discount)}</b>
+                    Diskon: <b className="text-rose-500">{formatDiscount(order.discount)}</b>
                   </span>
                 </>
               )}

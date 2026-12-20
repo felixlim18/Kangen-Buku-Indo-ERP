@@ -47,6 +47,7 @@ const MODULES = [
   },
   { key: 'income', label: 'Penerimaan Transfer', sub: [] },
   { key: 'piutang', label: 'Piutang Usaha (A/R)', sub: [
+      { key: 'piutang.adjust', label: 'Ubah nominal (Sales Order ikut berubah)', sensitive: true },
       { key: 'piutang.reverse', label: 'Tombol "Reverse"', sensitive: true }
     ]
   },

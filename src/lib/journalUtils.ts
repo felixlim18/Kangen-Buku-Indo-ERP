@@ -2,6 +2,12 @@ import { doc, runTransaction, getDoc, getDocs, collection, query, where } from '
 import { db } from './firebase';
 
 export async function getNextJournalId(selectedDateIso: string): Promise<string> {
+  return (await getNextJournalIds(selectedDateIso, 1))[0];
+}
+
+/** Pesan `count` nomor jurnal berurutan sekaligus, untuk satu simpanan yang membuat banyak jurnal. */
+export async function getNextJournalIds(selectedDateIso: string, count: number): Promise<string[]> {
+  if (count <= 0) return [];
   // Tanggal tidak valid -> nomor urut hari ini. JANGAN kembali ke ID tetap: dulu fallback ini selalu
   // menghasilkan JU2606210001, sehingga setiap pemanggil dengan tanggal rusak menimpa jurnal yang sama
   // (insiden Amortisasi 18/10/2026: jurnal perolehan tertimpa jurnal amortisasi bulanan).
@@ -12,22 +18,20 @@ export async function getNextJournalId(selectedDateIso: string): Promise<string>
   const dd = String(d.getDate()).padStart(2, '0');
   const dateStr = `${yy}${mm}${dd}`;
   const counterId = `JURNAL_${dateStr}`;
-  let nextValue = 1;
+  let last = 0;
   const counterRef = doc(db, 'counters', counterId);
   try {
     await runTransaction(db, async (transaction) => {
       const snap = await transaction.get(counterRef);
-      if (snap.exists()) {
-        nextValue = snap.data().value + 1;
-      }
-      transaction.set(counterRef, { value: nextValue }, { merge: true });
+      last = snap.exists() ? snap.data().value : 0;
+      transaction.set(counterRef, { value: last + count }, { merge: true });
     });
   } catch (e) {
     // Nomor acak bisa bentrok dengan jurnal yang sudah ada dan menimpanya -> gagalkan saja
     console.error(e);
     throw new Error('Gagal mengambil nomor jurnal berikutnya. Coba lagi.');
   }
-  return `JU${dateStr}${String(nextValue).padStart(4, '0')}`;
+  return Array.from({ length: count }, (_, i) => `JU${dateStr}${String(last + 1 + i).padStart(4, '0')}`);
 }
 
 /**
