@@ -1,3 +1,4 @@
+import { brandLines, getStoredBranding } from '../lib/use-settings';
 import { getNextJournalId } from '../lib/journalUtils';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
@@ -586,7 +587,7 @@ export const BusinessPartnerTab: React.FC = () => {
     docPDF.setFont("helvetica", "normal");
     docPDF.setFontSize(9.5);
     docPDF.setTextColor(114, 108, 130);
-    docPDF.text("KangenBukuIndo", pageW / 2, y, { align: "center" });
+    docPDF.text([getStoredBranding().namaUsaha, ...brandLines(getStoredBranding())].join(", "), pageW / 2, y, { align: "center" });
     y += 10;
 
     docPDF.setDrawColor(228, 225, 236);

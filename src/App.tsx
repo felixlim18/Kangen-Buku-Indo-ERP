@@ -7,6 +7,8 @@ import { initMobilePresentation } from './lib/mobile-presentation';
 import { Lock, Sparkles, BookOpen } from 'lucide-react';
 import { IopenAutoOrderWatcher } from './components/IopenAutoOrderWatcher';
 import { LabelBooksResponder } from './components/LabelBooksResponder';
+import { useMediaQuery } from './lib/use-media-query';
+import type { ThemePref } from './components/SettingsTab';
 
 // Setiap tab dimuat on-demand. Tanpa ini seluruh modul (termasuk library berat
 // seperti xlsx/exceljs/jspdf/recharts yang cuma dipakai beberapa tab) ikut masuk
@@ -94,21 +96,20 @@ const MainAppContent: React.FC = () => {
     }
   }, [profile, activeTab]);
 
-  const [theme, setTheme]
- = useState<'light' | 'dark'>(() => {
-    if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('theme');
-      if (saved === 'dark' || saved === 'light') return saved;
-      return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-    }
-    return 'light';
+  // Pilihan tampilan di perangkat ini; tanpa simpanan = ikut perangkat.
+  const [themePref, setThemePref] = useState<ThemePref>(() => {
+    const saved = localStorage.getItem('theme');
+    return saved === 'dark' || saved === 'light' ? saved : 'system';
   });
+  const deviceDark = useMediaQuery('(prefers-color-scheme: dark)');
+  const theme: 'light' | 'dark' = themePref === 'system' ? (deviceDark ? 'dark' : 'light') : themePref;
 
-  const toggleTheme = () => {
-    const newTheme = theme === 'dark' ? 'light' : 'dark';
-    setTheme(newTheme);
-    localStorage.setItem('theme', newTheme);
+  const pickTheme = (next: ThemePref) => {
+    setThemePref(next);
+    if (next === 'system') localStorage.removeItem('theme');
+    else localStorage.setItem('theme', next);
   };
+  const toggleTheme = () => pickTheme(theme === 'dark' ? 'light' : 'dark');
 
   // Re-presents desktop tables/dialogs as mobile-native cards and sheets.
   // Presentational only — inert above 768px. See lib/mobile-presentation.ts.
@@ -319,7 +320,7 @@ const MainAppContent: React.FC = () => {
             {activeTab === 'daily-report' && <DailyReportTab />}
             {activeTab === 'user-management' && <UserManagementTab />}
             {activeTab === 'cs-ai' && <CsAiTab />}
-            {activeTab === 'settings' && <SettingsTab />}
+            {activeTab === 'settings' && <SettingsTab setTab={setActiveTab} theme={themePref} setTheme={pickTheme} />}
           </Suspense>
         ) : (
           <div className="flex flex-col items-center justify-center h-full text-center">

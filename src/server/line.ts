@@ -67,6 +67,17 @@ export async function sendLinePushMessage(
   return await response.json().catch(() => ({ success: true }));
 }
 
+/** Nama profil LINE, supaya penerima di Pengaturan bisa dipilih dari nama. Hanya ada untuk yang berteman dengan akun ini. */
+async function fetchLineName(token: string, userId: string): Promise<string> {
+  if (!token) return '';
+  try {
+    const res = await fetch(`https://api.line.me/v2/bot/profile/${encodeURIComponent(userId)}`, { headers: { Authorization: `Bearer ${token.trim()}` } });
+    return res.ok ? String((await res.json()).displayName || '') : '';
+  } catch {
+    return '';
+  }
+}
+
 // Helper to send reply message to LINE
 export async function sendLineReplyMessage(
   channelAccessToken: string,
@@ -148,8 +159,10 @@ export async function lineWebhookHandler(req: Request, res: Response) {
         // Persist to Firestore lineUsers collection
         if (db) {
           try {
+            const displayName = await fetchLineName(accessToken, userId);
             await setDoc(doc(db, 'lineUsers', userId), {
               userId,
+              ...(displayName ? { displayName } : {}),
               timestamp: nowIso,
               eventType: event.type,
               messageText: messageText || '',
@@ -206,7 +219,7 @@ export async function lineWebhookHandler(req: Request, res: Response) {
 
         // Auto reply on follow or message
         if ((event.type === 'follow' || event.type === 'message') && event.replyToken && accessToken) {
-          const autoReplyText = `📚 *KangenBukuIndo ERP Bot*\n\nHalo! Terima kasih telah terhubung.\n\n🆔 *ID LINE Anda:*\n\`${userId}\`\n\nSilakan salin ID LINE di atas dan tempel pada Pengaturan ERP KangenBukuIndo (Pengaturan -> Integrasi LINE) untuk mengaktifkan notifikasi orderan otomatis.`;
+          const autoReplyText = `📚 *KangenBukuIndo ERP Bot*\n\nHalo! Terima kasih telah terhubung.\n\n🆔 *ID LINE Anda:*\n\`${userId}\`\n\nSekarang namamu sudah muncul di ERP: Pengaturan > Notifikasi LINE > Pilih penerima.`;
           await sendLineReplyMessage(accessToken, event.replyToken, [
             { type: 'text', text: autoReplyText }
           ]);
@@ -250,7 +263,7 @@ export async function lineNotifyOrderEndpoint(req: Request, res: Response) {
     }
 
     const {
-      orderCode = 'SO-000',
+      orderCode: rawOrderCode = 'SO-000',
       customerName = 'Pelanggan',
       buyerType = 'Retail',
       partnerName = '',
@@ -260,6 +273,8 @@ export async function lineNotifyOrderEndpoint(req: Request, res: Response) {
       paymentMethod = '-',
       status = 'draft'
     } = orderData;
+
+    const orderCode = String(rawOrderCode).replace(/^#/, ''); // pesannya menambahkan # sendiri
 
     // Check if this order is for a Reseller
     const isResellerOrder = buyerType?.toLowerCase() === 'reseller' || 
@@ -395,7 +410,7 @@ Waktu Tes: ${new Date().toLocaleString('id-ID')}`;
 // Endpoint to fetch recent webhook detected users
 export async function lineGetRecentUsersEndpoint(_req: Request, res: Response) {
   try {
-    const userMap = new Map<string, { userId: string; timestamp: string; eventType: string; messageText?: string }>();
+    const userMap = new Map<string, { userId: string; timestamp: string; eventType: string; messageText?: string; displayName?: string }>();
 
     // Put memory users first
     recentLineUsers.forEach(u => userMap.set(u.userId, u));
@@ -404,6 +419,16 @@ export async function lineGetRecentUsersEndpoint(_req: Request, res: Response) {
     if (db) {
       try {
         const snap = await getDocs(collection(db, 'lineUsers'));
+        // Lengkapi nama yang belum tersimpan (pengguna lama dicatat tanpa nama)
+        const nameless: string[] = [];
+        snap.forEach(docSnap => { if (docSnap.data().userId && !docSnap.data().displayName) nameless.push(docSnap.id); });
+        if (nameless.length) {
+          const token = await resolveLineAccessToken();
+          await Promise.all(nameless.slice(0, 20).map(async (id) => {
+            const displayName = await fetchLineName(token, id);
+            if (displayName) await setDoc(doc(db, 'lineUsers', id), { displayName }, { merge: true });
+          }));
+        }
         snap.forEach(docSnap => {
           const d = docSnap.data();
           if (d.userId && !userMap.has(d.userId)) {
@@ -411,7 +436,8 @@ export async function lineGetRecentUsersEndpoint(_req: Request, res: Response) {
               userId: d.userId,
               timestamp: d.timestamp || new Date().toISOString(),
               eventType: d.eventType || 'message',
-              messageText: d.messageText || ''
+              messageText: d.messageText || '',
+              displayName: d.displayName || ''
             });
           }
         });

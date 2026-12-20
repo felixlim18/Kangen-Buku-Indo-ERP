@@ -114,7 +114,7 @@ const storeField = (courier: string): { label: string; hint: string; address?: b
 const showPhone = (v: string) => v.replace(/^(\d{4})(\d)/, '$1-$2').replace(/^(\d{4}-\d{3})(\d)/, '$1-$2');
 const plain = (cents: number) => formatNTDShort(cents).replace('NT$ ', '');
 const numeric = (v: string) => v.replace(/[^\d.,-]/g, '');
-/** Pilihan sekarang tetap terlihat walau sudah dihapus dari Manage */
+/** Pilihan sekarang tetap terlihat walau sudah dihapus atau disembunyikan di Pengaturan */
 // Satu nama satu pilihan: nama yang sama bisa terdaftar dua kali di pengaturan (Shopee untuk Direct dan untuk Marketplace),
 // dan key kembar membuat tombol lama tertinggal saat jenis order diganti.
 const withCurrent = (list: string[], current: string) => [...new Set(current ? [...list, current] : list)];
@@ -212,7 +212,7 @@ export const OrderForm: React.FC<OrderFormProps> = (props) => {
     if (code) props.onSaved(fixed ? `Data order ${code} disimpan` : `Order ${code} tersimpan, ${place}`);
   };
 
-  // Yang diketik sendiri. Platform dan kanal tidak ikut: keduanya bisa berubah sendiri mengikuti daftar di Manage.
+  // Yang diketik sendiri. Platform dan kanal tidak ikut: keduanya bisa berubah sendiri mengikuti daftar di Pengaturan.
   const typed = JSON.stringify([v.date, v.buyerType, v.customerName, v.customerPlatformName, v.phone, v.partnerId, v.courier, v.payment, v.store, v.photo.length, v.orderNumber, v.askedDate, v.campaign, v.note, v.confirmFirst, money.discountInput, v.items.map((it) => [it.bookId, it.qty, it.isFree])]);
   const atStart = useRef(typed);
   const hasContent = !!(v.customerName || v.customerPlatformName || v.phone || v.store || v.photo || v.orderNumber || v.note || v.items.length);

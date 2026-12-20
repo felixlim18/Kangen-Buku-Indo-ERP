@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { doc, onSnapshot, setDoc } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './firebase';
+import { requireOnline } from './settings-store';
 
 export interface BrandingSettings {
   logoUrl: string;
@@ -12,53 +13,12 @@ export interface BrandingSettings {
   rekeningPribadi?: string;
 }
 
-export interface DataMasterItem {
-  id: string;
-  name: string;
-  currency?: 'IDR' | 'NTD';
-}
-
-export interface DataMasterSettings {
-  platforms: DataMasterItem[];
-  shippingOptions: DataMasterItem[];
-  paymentMethods: DataMasterItem[];
-  orderChannels: DataMasterItem[];
-}
-
 export const DEFAULT_BRANDING: BrandingSettings = {
   logoUrl: '',
   iconUrl: '',
   namaUsaha: 'KangenBukuIndo',
-  alamat: 'Taoyuan, Taiwan',
-  kontak: '+886 9xx xxx xxx'
-};
-
-export const DEFAULT_DATA_MASTER: DataMasterSettings = {
-  platforms: [
-    { id: 'p1', name: 'Shopee Indonesia', currency: 'IDR' },
-    { id: 'p2', name: '博客來', currency: 'NTD' },
-    { id: 'p3', name: 'Tokopedia', currency: 'IDR' },
-    { id: 'p4', name: 'IopenMall', currency: 'NTD' },
-  ],
-  shippingOptions: [
-    { id: 's1', name: '7-Eleven' },
-    { id: 's2', name: 'FamilyMart' },
-    { id: 's3', name: 'Hi-Life' },
-    { id: 's4', name: 'OK Mart' },
-    { id: 's5', name: 'Home Delivery (T-Cat)' },
-  ],
-  paymentMethods: [
-    { id: 'm1', name: 'Transfer Bank (BCA/Mandiri)' },
-    { id: 'm2', name: 'COD (Bayar di Tempat)' },
-    { id: 'm3', name: 'ShopeePay / E-Wallet' },
-    { id: 'm4', name: 'Tunai / Cash' },
-  ],
-  orderChannels: [
-    { id: 'c1', name: 'Direct WhatsApp' },
-    { id: 'c2', name: 'Marketplace Shopee' },
-    { id: 'c3', name: 'Marketplace Tokopedia' },
-    { id: 'c4', name: 'Instagram DM' },
-  ]
+  alamat: '',
+  kontak: ''
 };
 
 export interface LineSettings {
@@ -70,6 +30,7 @@ export interface LineSettings {
   notifyResellerNewOrder: boolean;
   notifyReadyToShip?: boolean; // card "SO siap dikirim" ke owner (Cloud Function notifyReadyToShip)
   notifyReturn?: boolean; // card "SO dikembalikan" saat SO jadi Return (Cloud Function notifyReturnOnWrite)
+  notifyIopenAutoOrder?: boolean; // hasil Auto Order iOPEN (Cloud Function notifyIopenAutoOrderOnWrite)
   notifyDailyOrderReport?: boolean; // laporan jumlah orderan kemarin jam 08:00 (Cloud Function dailyOrderReport)
   enabled: boolean;
 }
@@ -85,7 +46,6 @@ export const DEFAULT_LINE_SETTINGS: LineSettings = {
 };
 
 const LOCAL_BRANDING_KEY = 'kbi_branding_settings_v1';
-const LOCAL_DATA_MASTER_KEY = 'kbi_datamaster_settings_v1';
 const LOCAL_LINE_SETTINGS_KEY = 'kbi_line_settings_v1';
 
 // Token & secret LINE tidak pernah disimpan di localStorage (dulu tersalin ke
@@ -123,35 +83,26 @@ export function getStoredBranding(): BrandingSettings {
   return DEFAULT_BRANDING;
 }
 
-export function getStoredDataMaster(): DataMasterSettings {
-  if (typeof window === 'undefined') return DEFAULT_DATA_MASTER;
-  try {
-    const raw = localStorage.getItem(LOCAL_DATA_MASTER_KEY);
-    if (raw) {
-      return { ...DEFAULT_DATA_MASTER, ...JSON.parse(raw) };
-    }
-  } catch (e) {
-    console.warn('Failed to parse local datamaster settings:', e);
-  }
-  return DEFAULT_DATA_MASTER;
-}
+/** Alamat dan kontak untuk invoice dan laporan. Contoh isian lama ("09xx-xxx") tidak ikut dicetak. */
+export const brandLines = (b: BrandingSettings): string[] =>
+  [b.alamat, b.kontak].map((v) => (v || '').trim()).filter((v) => v && !/x{3}/i.test(v));
 
 export function useSettings() {
   const [branding, setBranding] = useState<BrandingSettings>(getStoredBranding);
-  const [dataMaster, setDataMaster] = useState<DataMasterSettings>(getStoredDataMaster);
   const [lineSettings, setLineSettings] = useState<LineSettings>(getStoredLineSettings);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     // Listen to Firestore branding
     const unsubBranding = onSnapshot(doc(db, 'settings', 'branding'), (snap) => {
+      const cached = snap.metadata.fromCache;
       if (snap.exists()) {
         const data = snap.data() as BrandingSettings;
         const merged = { ...DEFAULT_BRANDING, ...data };
         setBranding(merged);
         localStorage.setItem(LOCAL_BRANDING_KEY, JSON.stringify(merged));
-      } else {
-        // First initialization
+      } else if (!cached) {
+        // Belum pernah diisi. Jawaban dari cache tidak dipercaya: saat offline, isian asli bisa tertimpa.
         setDoc(doc(db, 'settings', 'branding'), DEFAULT_BRANDING).catch(() => {});
       }
       setLoading(false);
@@ -160,33 +111,15 @@ export function useSettings() {
       setLoading(false);
     });
 
-    // Listen to Firestore data_master
-    const unsubDataMaster = onSnapshot(doc(db, 'settings', 'data_master'), (snap) => {
-      if (snap.exists()) {
-        const data = snap.data() as DataMasterSettings;
-        const merged = {
-          platforms: data.platforms || DEFAULT_DATA_MASTER.platforms,
-          shippingOptions: data.shippingOptions || DEFAULT_DATA_MASTER.shippingOptions,
-          paymentMethods: data.paymentMethods || DEFAULT_DATA_MASTER.paymentMethods,
-          orderChannels: data.orderChannels || DEFAULT_DATA_MASTER.orderChannels,
-        };
-        setDataMaster(merged);
-        localStorage.setItem(LOCAL_DATA_MASTER_KEY, JSON.stringify(merged));
-      } else {
-        setDoc(doc(db, 'settings', 'data_master'), DEFAULT_DATA_MASTER).catch(() => {});
-      }
-    }, (err) => {
-      handleFirestoreError(err, OperationType.GET, 'settings/data_master');
-    });
-
     // Listen to Firestore line_settings
     const unsubLine = onSnapshot(doc(db, 'settings', 'line'), (snap) => {
+      const cached = snap.metadata.fromCache;
       if (snap.exists()) {
         const data = snap.data() as LineSettings;
         const merged = { ...DEFAULT_LINE_SETTINGS, ...data };
         setLineSettings(merged);
         localStorage.setItem(LOCAL_LINE_SETTINGS_KEY, JSON.stringify(withoutLineSecrets(merged)));
-      } else {
+      } else if (!cached) {
         setDoc(doc(db, 'settings', 'line'), DEFAULT_LINE_SETTINGS).catch(() => {});
       }
     }, (err: any) => {
@@ -197,7 +130,6 @@ export function useSettings() {
 
     return () => {
       unsubBranding();
-      unsubDataMaster();
       unsubLine();
     };
   }, []);
@@ -216,43 +148,13 @@ export function useSettings() {
     }
   }, [branding.iconUrl, branding.logoUrl]);
 
-  const saveBranding = async (newBranding: BrandingSettings) => {
-    setBranding(newBranding);
-    localStorage.setItem(LOCAL_BRANDING_KEY, JSON.stringify(newBranding));
-    try {
-      await setDoc(doc(db, 'settings', 'branding'), newBranding, { merge: true });
-    } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, 'settings/branding');
-    }
+  // Keduanya hanya menulis kolom yang berubah dan melempar error kalau gagal; layar ikut berubah lewat onSnapshot di atas.
+  const save = async (id: 'branding' | 'line', changes: object) => {
+    requireOnline();
+    await setDoc(doc(db, 'settings', id), changes, { merge: true });
   };
+  const saveBranding = (changes: Partial<BrandingSettings>) => save('branding', changes);
+  const saveLineSettings = (changes: Partial<LineSettings>) => save('line', changes);
 
-  const saveDataMaster = async (newDataMaster: DataMasterSettings) => {
-    setDataMaster(newDataMaster);
-    localStorage.setItem(LOCAL_DATA_MASTER_KEY, JSON.stringify(newDataMaster));
-    try {
-      await setDoc(doc(db, 'settings', 'data_master'), newDataMaster, { merge: true });
-    } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, 'settings/data_master');
-    }
-  };
-
-  const saveLineSettings = async (newLineSettings: LineSettings) => {
-    setLineSettings(newLineSettings);
-    localStorage.setItem(LOCAL_LINE_SETTINGS_KEY, JSON.stringify(newLineSettings));
-    try {
-      await setDoc(doc(db, 'settings', 'line'), newLineSettings, { merge: true });
-    } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, 'settings/line');
-    }
-  };
-
-  return {
-    branding,
-    dataMaster,
-    lineSettings,
-    loading,
-    saveBranding,
-    saveDataMaster,
-    saveLineSettings,
-  };
+  return { branding, lineSettings, loading, saveBranding, saveLineSettings };
 }
