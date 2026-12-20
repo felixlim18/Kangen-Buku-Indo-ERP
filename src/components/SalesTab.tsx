@@ -58,7 +58,9 @@ import { useModalEsc, getModalOverlayClass, MODAL_TIERS } from '../lib/use-modal
 import { SalesOrderDetailDrawer } from './sales/SalesOrderDetailDrawer';
 import { SalesOrderMobileCard } from './sales/SalesOrderMobileCard';
 import { SalesOrderMobileFilter } from './sales/SalesOrderMobileFilter';
-import { SalesDesktop, type OrderWindow } from './sales/desktop/SalesDesktop';
+import { SalesDesktop, type OrderWindow, type SalesDesktopProps } from './sales/desktop/SalesDesktop';
+import { phoneDigits } from '../lib/order-buyers';
+import { displayCode } from '../lib/sales-row-view';
 import {
   Plus,
   Search,
@@ -564,6 +566,10 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
   const [isChecklistOpen, setIsChecklistOpen] = useState(false);
   const [editingOrder, setEditingOrder] = useState<SalesOrder | null>(null);
 
+  const isDesktopTier = useMediaQuery('(min-width: 1024px)');
+  const isDesktopRef = useRef(isDesktopTier);
+  isDesktopRef.current = isDesktopTier;
+
   const isLockedOrder = editingOrder && editingOrder.status && editingOrder.status !== 'draft' && !editingOrder.isDraft;
   const isOwner = profile?.role === 'owner';
   const canEditMetadata = isLockedOrder && isOwner;
@@ -611,7 +617,8 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
 
   // Esc key listeners for modals
   useModalEsc(isChecklistOpen, () => setIsChecklistOpen(false));
-  useModalEsc(!!editingOrder, () => setEditingOrder(null));
+  // Di desktop form menutup dirinya sendiri (OrderForm), bertanya dulu kalau sudah ada isian
+  useModalEsc(!!editingOrder && !isDesktopTier, () => setEditingOrder(null));
   useModalEsc(isImportModalOpen, () => setIsImportModalOpen(false));
   useModalEsc(isBulkProcessOpen, () => setIsBulkProcessOpen(false));
   useModalEsc(!!printInvoiceOrder, () => setPrintInvoiceOrder(null));
@@ -929,9 +936,14 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setIsNewOrderOpen(false);
-        setEditingOrder(null);
-        setViewingOrderDetail(null);
+        // Form dan rincian desktop menutup dirinya sendiri lewat modal-stack, satu jendela per Esc
+        if (!isDesktopRef.current) {
+          setIsNewOrderOpen(false);
+          setEditingOrder(null);
+          setViewingOrderDetail(null);
+        } else {
+          setCategoryChangeConfirm(null);
+        }
         setPreviewImage(null);
         setIsChecklistOpen(false);
         setIsBulkProcessOpen(false);
@@ -1083,12 +1095,6 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
   const [appliedDetails, setAppliedDetails] = useState('');
 
   const [viewingOrderDetail, setViewingOrderDetail] = useState<SalesOrder | null>(null);
-
-  // On tablet the order detail is a permanent pane beside the list, so the
-  // modal must not also mount. This is the only layout decision made in JS —
-  // everything else is CSS, so there is no flash of the wrong shell.
-  const isTabletTier = useMediaQuery('(min-width: 768px) and (max-width: 1023.98px)');
-  const isDesktopTier = useMediaQuery('(min-width: 1024px)');
 
   // Overflow sheet holding the masthead's secondary actions on mobile, where
   // six buttons will not fit on one row.
@@ -1961,7 +1967,8 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
       }
 
       // E. "Orderan baru" form modal (isNewOrderOpen)
-      if (isNewOrderOpen) {
+      // Form desktop mengurus Enter-nya sendiri: di daftar pembeli dan buku Enter berarti memilih
+      if (isNewOrderOpen && !isDesktopTier) {
         e.preventDefault();
         e.stopPropagation();
         handleOrderSubmit();
@@ -1975,6 +1982,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
     };
   }, [
     isNewOrderOpen,
+    isDesktopTier,
     isProsesConfirmOpen,
     isProsesSubmitting,
     selectedOrderForProses,
@@ -2114,16 +2122,17 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
     if (e && typeof e.preventDefault === 'function') {
       e.preventDefault();
     }
-    if (isOrderSubmitting || orderSubmitLockRef.current) return;
+    if (isOrderSubmitting || orderSubmitLockRef.current) return null;
     orderSubmitLockRef.current = true;
     try {
-      await submitOrder(options);
+      return await submitOrder(options);
     } finally {
       orderSubmitLockRef.current = false;
     }
   };
 
-  const submitOrder = async (options: { isDraft?: boolean } = {}) => {
+  /** Hasilnya kode order yang tersimpan, atau null kalau tidak jadi tersimpan. */
+  const submitOrder = async (options: { isDraft?: boolean } = {}): Promise<string | null> => {
 
     let hasValidationError = false;
     const cleanPhone = phoneNumber.trim();
@@ -2155,18 +2164,18 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
     }
 
     if (hasValidationError) {
-      return;
+      return null;
     }
 
     if (cartItems.length === 0) {
       safeAlert("Peringatan: Keranjang orderan masih kosong. Silakan cari dan tambahkan buku terlebih dahulu.");
-      return;
+      return null;
     }
 
     const unmatched = cartItems.filter(it => it.bookId === 'unknown');
     if (unmatched.length && !options.isDraft) {
       safeAlert(`Ada ${unmatched.length} buku yang belum cocok dengan katalog:\n${unmatched.map(it => `• ${it.bookName}`).join('\n')}\n\nTekan "Cocokkan" untuk memilih buku di katalog, atau "Tambah ke katalog" kalau bukunya belum ada. Order belum bisa dikonfirmasi sebelum semua buku cocok.`);
-      return;
+      return null;
     }
 
     try {
@@ -2193,9 +2202,9 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
         if (isLockedOrder) {
           if (!isOwner) {
             safeAlert("Anda tidak memiliki akses untuk mengedit order yang sudah diproses.");
-            return;
+            return null;
           }
-          if (!(await promptDoubleConfirmation("Menyimpan Perubahan Metadata Orderan (Tanpa merubah harga & stok)"))) return;
+          if (!(await promptDoubleConfirmation("Menyimpan Perubahan Metadata Orderan (Tanpa merubah harga & stok)"))) return null;
           const orderRef = doc(db, 'salesOrders', editingOrder.id);
           let resolvedAddressPhotoUrl = addressPhotoUrl;
           if (addressPhotoUrl && addressPhotoUrl.startsWith('data:')) {
@@ -2228,18 +2237,19 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
             setIsNewOrderOpen(false);
             setEditingOrder(null);
             resetOrderForm();
+            return displayCode(editingOrder);
           } catch (err: any) {
             console.error("Failed updating metadata", err);
             safeAlert(`Gagal update: ${err.message}`);
           } finally {
             setIsOrderSubmitting(false);
           }
-          return;
+          return null;
         }
 
         if (!(await promptDoubleConfirmation("Menyimpan Perubahan Orderan"))) {
           setIsOrderSubmitting(false);
-          return;
+          return null;
         }
         const orderRef = doc(db, 'salesOrders', editingOrder.id);
 
@@ -2287,9 +2297,10 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
         setIsNewOrderOpen(false);
         setEditingOrder(null);
         resetOrderForm();
+        return displayCode(editingOrder);
       } else {
         // Create mode
-        if (!(await promptDoubleConfirmation("Mencatat Orderan Baru"))) return;
+        if (!(await promptDoubleConfirmation("Mencatat Orderan Baru"))) return null;
         const orderCode = await generateOrderCode('S');
         const orderId = doc(collection(db, 'salesOrders')).id;
         const orderRef = doc(db, 'salesOrders', orderId);
@@ -2364,10 +2375,12 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
           }
         }
         resetOrderForm();
+        return displayCode(orderPayload);
       }
     } catch (err: any) {
       console.error("Error saving sales order", err);
       safeAlert(`Gagal menyimpan orderan: ${err.message || err}`);
+      return null;
     } finally {
       setIsOrderSubmitting(false);
     }
@@ -2375,6 +2388,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
 
   const resetOrderForm = () => {
     setMatchingCartIdx(null);
+    setBookSearch('');
     setOrderDateInput(toLocalDateStr());
     setCustomerName('');
     setCustomerPlatformName('');
@@ -4476,10 +4490,11 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
     setPlatformOrder(order.platformOrder || 'Shopee');
     setOrderType(order.orderType || '');
     setPaymentMethod(order.paymentMethod || 'COD');
-    setPhoneNumber((order.phoneNumber || '').replace(/\D/g, '').slice(0, 10));
+    setPhoneNumber(phoneDigits(order.phoneNumber).slice(0, 10));
     setPickupLogistics(order.pickupLogistics || resolvedLogistics[0]?.name || '');
     setPickupDetails(order.pickupDetails || '');
-    setCartItems(resolveUnknownByShopeeId(order.items || []));
+    // Disalin dulu: mengubah jumlah di form tidak boleh ikut mengubah order di daftar sebelum disimpan
+    setCartItems(resolveUnknownByShopeeId((order.items || []).map(it => ({ ...it }))));
     setDiscountInput(String((order.discount || 0) / 100));
     setPlatformFeeInput(String((order.platformFee || 0) / 100));
     setGrandTotalInput('');
@@ -5448,6 +5463,9 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
       case 'invoice': return setPrintInvoiceOrder(order);
       case 'reco': return openRecommendation(order);
       case 'iopen': return handleIopenOrder(order, false);
+      case 'iopenTry': return handleIopenOrder(order, true);
+      case 'refund': return setRefundConfirmOrder(order);
+      case 'dropLeft': return handleCancelTertinggal(order);
       case 'remove': return handleDeleteOrder(order);
       case 'detail': return setViewingOrderDetail(order);
       case 'transfer': // dibaca IncomeTab
@@ -5456,9 +5474,101 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
     }
   };
   // Jendela yang menutup lewat pendengar Esc lama, jadi tidak tercatat di modal-stack
-  const isUnlistedWindowOpen = isNewOrderOpen || isProsesConfirmOpen || !!(
-    viewingOrderDetail || confirmingKemasOrder || confirmingCustomerPreKemasOrder || confirmingSelesaiOrderId || confirmingDiambilOrder || revertConfirmState
+  const isLegacyWindowOpen = isProsesConfirmOpen || isScanning || !!(
+    confirmingKemasOrder || confirmingCustomerPreKemasOrder || confirmingSelesaiOrderId || confirmingDiambilOrder || revertConfirmState
+    || categoryChangeConfirm || recoOrderData
   );
+
+  /** Isi dan tindakan form order desktop. Hitungan dan penyimpanannya sama dengan form HP di bawah. */
+  const desktopForm = (): SalesDesktopProps['form'] => {
+    if (!isNewOrderOpen) return null;
+    const platforms = buyerType === 'marketplace' ? resolvedMarketplaces : filteredPlatformsByPayment;
+    const setText = {
+      date: setOrderDateInput, customerName: setCustomerName, customerPlatformName: setCustomerPlatformName, phone: setPhoneNumber,
+      channel: setPlatformChannel, courier: setPickupLogistics, store: setPickupDetails, photo: setAddressPhotoUrl,
+      orderNumber: setOrderNumber, askedDate: setEstimatedShippingDate, campaign: setOrderType, note: setCustomerNote,
+    };
+    const changeItem = (idx: number, change: (it: SalesOrderItem) => SalesOrderItem | null) =>
+      setCartItems(cartItems.flatMap((it, i) => (i === idx ? change(it) || [] : it)));
+    const pickPartner = (id: string) => {
+      const p = partners.find(x => x.id === id);
+      setSelectedPartner(p ? { id: p.id, name: p.name, profitSharePercent: p.profitSharePercent } : null);
+    };
+    return {
+      values: {
+        buyerType, date: orderDateInput, customerName, customerPlatformName, phone: phoneNumber, channel: platformChannel,
+        partnerId: selectedPartner?.id || '', courier: pickupLogistics, payment: paymentMethod, store: pickupDetails, photo: addressPhotoUrl,
+        platform: platformOrder, orderNumber, askedDate: estimatedShippingDate, campaign: orderType, note: customerNote,
+        confirmFirst: perluKonfirmasiSebelumKirim, items: cartItems,
+      },
+      onChange: {
+        buyerType: handleSelectBuyerType,
+        payment: handlePaymentMethodChange,
+        partner: pickPartner,
+        confirmFirst: setPerluKonfirmasiSebelumKirim,
+        text: (key, value) => setText[key](value),
+        platform: (name) => {
+          setPlatformOrder(name);
+          if (!isLockedOrder) setPlatformFeeInput(String(platforms.find((p: any) => p.name === name)?.adminFee ?? 0));
+        },
+        buyer: (last) => {
+          setCustomerName(last.customerName || '');
+          setCustomerPlatformName(last.customerPlatformName || '');
+          setPhoneNumber(phoneDigits(last.phoneNumber).slice(0, 10));
+          setPickupDetails(last.pickupDetails || '');
+          // Alamatnya hanya ada di foto: fotonya ikut diisi
+          setAddressPhotoUrl(last.pickupDetails ? '' : last.addressPhotoUrl || '');
+          if (filteredChannels.some(c => c.name === last.platformChannel)) setPlatformChannel(last.platformChannel!);
+          if (availableLogistics.some(l => l.name === last.pickupLogistics)) setPickupLogistics(last.pickupLogistics);
+          if (last.paymentMethod) setPaymentMethod(last.paymentMethod);
+          if (buyerType === 'reseller' && last.partnerId) pickPartner(last.partnerId);
+        },
+      },
+      cart: {
+        query: bookSearch, setQuery: setBookSearch, hits: matchingBooks,
+        matching: matchingCartIdx,
+        setMatching: (idx) => {
+          setMatchingCartIdx(idx);
+          setBookSearch(idx === null ? '' : normalizeTitle(cartItems[idx].bookName).split(' ').slice(0, 3).join(' '));
+        },
+        addToCatalog: handleAddUnknownToCatalog,
+        add: (book) => handleAddBookToCart(book),
+        qty: handleCartQtyChange,
+        toggleFree: (idx) => changeItem(idx, it => ({ ...it, isFree: !it.isFree, lineTotal: it.isFree ? it.qty * it.unitPrice : 0 })),
+        remove: (idx) => { changeItem(idx, () => null); setMatchingCartIdx(null); },
+        priceOf: (b) => (buyerType === 'marketplace' ? b.shopeePrice
+          : buyerType === 'reseller' ? b.resellerPrice
+            : platformChannel === 'Shopee' ? b.shopeePrice : 0) || b.generalPrice || 0,
+      },
+      money: {
+        subtotal: cartSubtotal, fee: platformFeeCents, total: cartTotalPrice,
+        discountInput, setDiscount: setDiscountInput,
+        feeInput: isIopenMallOrder ? platformFeeInput : null, setFee: setPlatformFeeInput,
+        setTotal: (text) => {
+          const total = parseFloat(cleanCommas(text) || '0');
+          // Total = subtotal - diskon - biaya platform, jadi biaya platform tidak ikut jadi diskon
+          if (!isNaN(total)) setDiscountInput(String(Math.round(Math.max(0, (cartSubtotal - platformFeeCents) / 100 - total) * 100) / 100));
+        },
+      },
+      lists: {
+        channels: filteredChannels.map(c => c.name),
+        couriers: availableLogistics.map(l => l.name),
+        platforms: platforms.map(p => p.name),
+        campaigns: resolvedOrderTypes.map(t => t.name),
+        partners,
+      },
+      editing: editingOrder,
+      lock: !isLockedOrder ? 'none' : isOwner ? 'price' : 'all',
+      controlOf: (bookId) => getCurrentKontrolStokForBook(bookId, inventories, ledgerEntries, purchaseOrders, orders, damagedRecords),
+      autoIopen: !!iopenAutoSettings?.enabled,
+      saving: isOrderSubmitting,
+      onSubmit: (isDraft) => handleOrderSubmit(undefined, { isDraft }),
+      onClose: () => { setIsNewOrderOpen(false); setEditingOrder(null); resetOrderForm(); },
+    };
+  };
+  /** Akun lain tidak bisa dibaca namanya, jadi hanya order buatan sendiri dan buatan sistem yang diberi nama. */
+  const authorOf = (o: SalesOrder): string => (o as any).createdByName
+    || (o.createdBy && o.createdBy === user?.uid ? profile?.displayName || '' : o.createdBy === 'cs-ai' ? 'CS AI' : o.createdBy === 'import' ? 'Import Excel' : '');
   const desktopTools = [
     ...(isOwner ? [{ label: 'Auto iOPEN', on: !!iopenAutoSettings?.enabled, run: handleToggleIopenAuto }] : []),
     { label: 'Checklist packing', run: () => setIsChecklistOpen(true) },
@@ -5538,7 +5648,15 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
           onWindow={openOrderWindow}
           working={iopenBusy || (printingResiOrderId ? { id: printingResiOrderId, text: 'Mencetak resi' } : null)}
           bulkOpen={isBulkProcessOpen}
-          windowOpen={isUnlistedWindowOpen}
+          windowOpen={isLegacyWindowOpen}
+          form={desktopForm()}
+          detail={viewingOrderDetail}
+          onCloseDetail={() => setViewingOrderDetail(null)}
+          purchaseOrders={purchaseOrders}
+          isOwner={isOwner}
+          authorOf={authorOf}
+          bankAccount={branding.rekeningPribadi || ''}
+          onPreview={setPreviewImage}
         />
       )}
 
@@ -6943,7 +7061,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
           layers, and a layered `!important` outranks the unlayered `!important` in
           mobile.css, so the mobile full-bleed reset could never win. */}
       <NewOrderModalWrapper
-        isOpen={isNewOrderOpen}
+        isOpen={isNewOrderOpen && !isDesktopTier}
         isSuspended={!!categoryChangeConfirm || isScanning}
         onClose={() => {
           setIsNewOrderOpen(false);
@@ -8281,22 +8399,6 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
           onOpenRecommendations={(reco) => setRecoOrderData(reco)}
           onPrintInvoice={(ord) => setPrintInvoiceOrder(ord)}
         />
-      )}
-
-      {viewingOrderDetail && !isMobileScreen && !isTabletTier && createPortal(
-        <div
-          onClick={(e) => {
-            if (e.target === e.currentTarget) {
-              setViewingOrderDetail(null);
-            }
-          }}
-          className={getModalOverlayClass(sidebarHidden, MODAL_TIERS.DIALOG)}
-        >
-          <div className="kbi-rincian-modal animate-scaleIn" onClick={(e) => e.stopPropagation()}>
-            {renderOrderDetail(viewingOrderDetail)}
-          </div>
-        </div>,
-        document.body
       )}
 
       {isChecklistOpen && <PackingChecklist onClose={() => setIsChecklistOpen(false)} salesOrders={orders} books={books} />}
