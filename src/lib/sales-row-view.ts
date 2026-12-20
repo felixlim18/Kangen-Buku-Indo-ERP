@@ -14,7 +14,9 @@ export type Tone = 'ink' | 'soft' | 'amber' | 'red';
 export type ActionKey =
   | 'confirm' | 'edit' | 'pack' | 'packNow' | 'transfer' | 'setDate' | 'agreed' | 'pin' | 'unpin'
   | 'ship' | 'getResi' | 'fillResi' | 'print' | 'complete' | 'return' | 'pickedUp' | 'copyResi'
-  | 'revert' | 'split' | 'invoice' | 'reco' | 'iopen' | 'remove';
+  | 'revert' | 'split' | 'invoice' | 'reco' | 'iopen' | 'remove'
+  // Hanya di rincian lengkap (order-detail.ts)
+  | 'iopenTry' | 'refund' | 'dropLeft';
 
 export interface RowAction {
   key: ActionKey;

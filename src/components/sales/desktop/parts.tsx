@@ -1,5 +1,5 @@
 // Potongan kecil yang dipakai bersama di daftar kerja Sales Orders desktop: cover, menu, dialog, dan pesan bawah.
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { BookOpen, X } from 'lucide-react';
 import { useModalEsc } from '../../../lib/use-modal-esc';
@@ -41,6 +41,10 @@ export interface Ask {
   title: string;
   body: string;
   yes: string;
+  /** Tulisan tombol batal */
+  no?: string;
+  /** Yang dibuang tidak bisa kembali: tombol utamanya jadi yang membatalkan */
+  danger?: boolean;
   field?: { label: string; type: 'text' | 'date'; value: string; required?: boolean };
   run: (value: string) => void;
 }
@@ -67,10 +71,54 @@ export const AskDialog: React.FC<{ ask: Ask; onClose: () => void }> = ({ ask, on
           </label>
         )}
         <div className="kbi-sd-ask__foot">
-          <button type="button" className="kbi-sd-btn" onClick={onClose}>Batal</button>
-          <button type="submit" className="kbi-sd-btn kbi-sd-btn--solid" autoFocus={!ask.field}>{ask.yes}</button>
+          {ask.danger ? (
+            <>
+              <button type="submit" className="kbi-sd-btn kbi-sd-btn--danger">{ask.yes}</button>
+              <button type="button" className="kbi-sd-btn kbi-sd-btn--solid" autoFocus onClick={onClose}>{ask.no || 'Batal'}</button>
+            </>
+          ) : (
+            <>
+              <button type="button" className="kbi-sd-btn" onClick={onClose}>{ask.no || 'Batal'}</button>
+              <button type="submit" className="kbi-sd-btn kbi-sd-btn--solid" autoFocus={!ask.field}>{ask.yes}</button>
+            </>
+          )}
         </div>
       </form>
+    </div>,
+    document.body
+  );
+};
+
+/**
+ * Jendela besar di tengah layar (form order, rincian lengkap). Esc dan klik di luar memanggil `onClose`; selama
+ * `covered` jendela lama sedang di depannya, jadi Esc itu bukan miliknya.
+ */
+export const BigWindow: React.FC<{
+  className: string;
+  labelledBy: string;
+  covered?: boolean;
+  busy?: boolean;
+  onClose: () => void;
+  onPaste?: (e: React.ClipboardEvent) => void;
+  onKeyDown?: (e: React.KeyboardEvent) => void;
+  children: React.ReactNode;
+}> = ({ className, labelledBy, covered, busy, onClose, onPaste, onKeyDown, children }) => {
+  const latest = useRef({ covered, busy, onClose });
+  latest.current = { covered, busy, onClose };
+  // Harus tetap sama antar render: useModalEsc mendaftar ulang ke urutan paling depan kalau fungsinya berganti
+  const close = useCallback(() => { if (!latest.current.covered && !latest.current.busy) latest.current.onClose(); }, []);
+  useModalEsc(true, close);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    if (!box.current!.contains(before)) box.current!.focus();
+    return () => before?.focus?.();
+  }, []);
+  return createPortal(
+    <div className="kbi-sd-theme kbi-sd-big" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
+      <div ref={box} className={className} role="dialog" aria-modal="true" aria-labelledby={labelledBy} tabIndex={-1} onPaste={onPaste} onKeyDown={onKeyDown}>
+        {children}
+      </div>
     </div>,
     document.body
   );
@@ -84,8 +132,9 @@ export interface ToastState {
   undo?: () => void;
 }
 
-export const Toast: React.FC<{ toast: ToastState; onClose: () => void }> = ({ toast, onClose }) => createPortal(
-  <div className="kbi-sd-theme kbi-sd-toast" role={toast.error ? 'alert' : 'status'}>
+/** `above` = tampil di atas layar dan di depan jendela yang sedang terbuka. */
+export const Toast: React.FC<{ toast: ToastState; above?: boolean; onClose: () => void }> = ({ toast, above, onClose }) => createPortal(
+  <div className="kbi-sd-theme kbi-sd-toast" data-above={above || undefined} role={toast.error ? 'alert' : 'status'}>
     <div className="kbi-sd-toast__text">
       {toast.text}
       {!!toast.details?.length && <ul>{toast.details.map((d) => <li key={d}>{d}</li>)}</ul>}

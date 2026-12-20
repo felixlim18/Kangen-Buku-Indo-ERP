@@ -20,15 +20,18 @@ import {
 } from '../../../lib/sales-queue';
 import { displayCode, displayName, shownItems, type ActionKey, type Row } from '../../../lib/sales-row-view';
 import { getResolvedPlatform } from '../../../lib/shipping-order';
+// Sebelum komponennya: OrderWindows.css menimpa sebagian aturan dasar di sini
+import './SalesDesktop.css';
+import { OrderDetail } from './OrderDetail';
+import { OrderForm, type OrderFormProps } from './OrderForm';
 import { OrderPanel } from './OrderPanel';
 import { OrderRow, type RowView } from './OrderRow';
 import { AskDialog, Menu, Toast, type Ask, type ToastState } from './parts';
-import './SalesDesktop.css';
 
 /** Tindakan yang membuka jendela lama di SalesTab. `ship` = order yang harus dicek dulu sebelum dikirim. */
 export type OrderWindow =
   | 'edit' | 'packNow' | 'transfer' | 'ship' | 'print' | 'complete' | 'return' | 'pickedUp' | 'revert' | 'split' | 'invoice'
-  | 'reco' | 'iopen' | 'remove' | 'detail';
+  | 'reco' | 'iopen' | 'remove' | 'iopenTry' | 'refund' | 'dropLeft' | 'detail';
 
 export interface SalesDesktopProps {
   /** Semua order: dipakai membagi stok, jadi tidak boleh yang sudah difilter */
@@ -57,8 +60,19 @@ export interface SalesDesktopProps {
   working: { id: string; text: string } | null;
   /** Proses Massal terbuka: urutan label dipegang jendela itu */
   bulkOpen: boolean;
-  /** Jendela SalesTab yang tidak tercatat di modal-stack sedang terbuka: Esc berikutnya miliknya */
+  /** Jendela lama di SalesTab yang tidak tercatat di modal-stack sedang terbuka (selalu paling depan): Esc berikutnya miliknya */
   windowOpen: boolean;
+  /** Form Orderan Baru atau Edit order yang sedang terbuka */
+  form: Omit<OrderFormProps, 'orders' | 'books' | 'channelColor' | 'stockReady' | 'stockOf' | 'covered' | 'onSaved' | 'onOpenOrder' | 'onPreview'> | null;
+  /** Order yang rincian lengkapnya sedang terbuka */
+  detail: SalesOrder | null;
+  onCloseDetail: () => void;
+  purchaseOrders: any[];
+  isOwner: boolean;
+  authorOf: (order: SalesOrder) => string;
+  /** Rekening pribadi dari Pengaturan, untuk order Post Office */
+  bankAccount: string;
+  onPreview: (image: { url: string; title: string }) => void;
 }
 
 const PAGE = 50;
@@ -114,6 +128,15 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
   const find = useDeferredValue(query.trim());
   const found = useMemo(() => (find ? ALL_GROUPS.flatMap((g) => rows[g].filter((r) => matchesSearch(r.order, find))) : []), [rows, find]);
   const openRow = useMemo(() => (openId ? ALL_GROUPS.flatMap((g) => rows[g]).find((r) => r.order.id === openId) : undefined), [rows, openId]);
+
+  // Rincian lengkap bisa dibuka untuk order yang sedang tidak tampil karena Filter, jadi dicari di semua order.
+  const detailId = props.detail?.id || '';
+  const detailRow = useMemo((): Row | undefined => {
+    const order = detailId ? orders.find((o) => o.id === detailId) : undefined;
+    if (!order) return undefined;
+    const one = groupOrders([order], queue);
+    return { order, group: ALL_GROUPS.find((g) => one[g].length)!, entry: queue.find((e) => e.order.id === detailId) };
+  }, [detailId, orders, queue]);
 
   const keys = STAGE_GROUPS[stage].filter((g) => !(stage === 'pending' && g === 'draft' && !showDraft));
   const stockPending = stock !== 'ready' && !find && keys.some((g) => PENDING_QUEUE.includes(g));
@@ -277,6 +300,14 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
     if (!readOnly && (busyRef.current.has(o.id) || working?.id === o.id)) return toastBusy(o);
     /** Buka jendela lama hanya kalau antrian sedang diam */
     const openOld = (k: OrderWindow) => (readOnly || quiet() ? props.onWindow(k, o) : undefined);
+    if (key === 'edit' && detailRow) setToast(null); // pesan di atas layar akan menutupi kepala form
+    if (key === 'edit' && props.form) {
+      // Rincian dibuka dari form ("Buka order itu"): mengedit order ini memakai form yang sama
+      return setAsk({
+        title: 'Buang form yang sedang diisi?', body: `Order ${displayCode(o)} akan dibuka untuk diedit. Isian form yang belum tersimpan hilang.`,
+        yes: 'Buang dan edit', no: 'Kembali', danger: true, run: () => openOld('edit'),
+      });
+    }
     switch (key) {
       case 'pack': return pack([o]);
       case 'getResi': return getResi([o]);
@@ -352,6 +383,10 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [menu, openId, props.windowOpen]);
+
+  // Order yang rinciannya terbuka sudah dihapus
+  const detailGone = !!detailId && !props.loading && !detailRow;
+  useEffect(() => { if (detailGone) props.onCloseDetail(); }, [detailGone]);
 
   // Order yang sudah kembali ke Pending lewat jendela lain tidak lagi dihitung sebagai baru dikemas
   useEffect(() => {
@@ -517,7 +552,7 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
         {openRow && (
           <OrderPanel
             key={openRow.order.id} row={openRow} view={view} coverOfBook={(id) => covers.get(id) || ''} busy={busyOf(openRow.order.id)}
-            menuOpen={menu === 'panel'} onCopy={copy} onDetail={() => { if (quiet()) props.onWindow('detail', openRow.order); }} onClose={() => setOpenId('')}
+            menuOpen={menu === 'panel'} onCopy={copy} onDetail={() => { setMenu(''); props.onWindow('detail', openRow.order); }} onClose={() => setOpenId('')}
           />
         )}
       </div>
@@ -530,8 +565,27 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
         </p>
       )}
 
+      {detailRow && (
+        <OrderDetail
+          key={`rincian-${detailRow.order.id}`} row={detailRow} view={view} orders={orders} purchaseOrders={props.purchaseOrders}
+          stockReady={stock === 'ready'} canShip={stock === 'ready' && canShipNow(detailRow.order, stockOf)} isOwner={props.isOwner} author={props.authorOf(detailRow.order)}
+          bankAccount={props.bankAccount} coverOfBook={(id) => covers.get(id) || ''} busy={busyOf(detailRow.order.id)} menuOpen={menu === 'detail'} covered={props.windowOpen}
+          onCopy={copy} onPreview={props.onPreview} onClose={() => { setMenu(''); props.onCloseDetail(); }}
+          onOpenCode={(code) => {
+            const other = orders.find((o) => displayCode(o) === `#${code.replace(/^#+/, '')}`);
+            if (other) props.onWindow('detail', other); else setToast({ text: `Order ${code} tidak ditemukan`, error: true });
+          }}
+        />
+      )}
+      {props.form && (
+        <OrderForm
+          key={`form-${props.form.editing?.id || 'baru'}`} {...props.form} orders={orders} books={books} channelColor={channelColor}
+          stockReady={stock === 'ready'} stockOf={stockOf} covered={props.windowOpen} onPreview={props.onPreview}
+          onOpenOrder={(o) => props.onWindow('detail', o)} onSaved={(text) => setToast({ text })}
+        />
+      )}
       {ask && <AskDialog key={ask.title} ask={ask} onClose={() => setAsk(null)} />}
-      {toast && <Toast toast={toast} onClose={() => setToast(null)} />}
+      {toast && <Toast toast={toast} above={!!detailRow || props.windowOpen} onClose={() => setToast(null)} />}
     </div>
   );
 };
