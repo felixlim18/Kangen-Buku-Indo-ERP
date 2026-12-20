@@ -291,7 +291,7 @@ const MainAppContent: React.FC = () => {
             {activeTab === 'dashboard' && <DashboardTab setTab={setActiveTab} />}
             {activeTab === 'catalog' && <CatalogTab />}
             {activeTab === 'sales' && <SalesTab setTab={setActiveTab} />}
-            {activeTab === 'purchases' && <PurchasesTab />}
+            {activeTab === 'purchases' && <PurchasesTab setTab={setActiveTab} />}
             {activeTab === 'freight-in' && <FreightInTab />}
             {activeTab === 'inventory' && <InventoryTab />}
             {activeTab === 'bank-kas' && <BankKasTab setTab={setActiveTab} />}
