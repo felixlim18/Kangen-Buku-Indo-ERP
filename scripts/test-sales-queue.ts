@@ -1,7 +1,10 @@
 // Uji aturan antrian Sales Orders (src/lib/sales-queue.ts).
 // Jalankan: npx tsx scripts/test-sales-queue.ts
 import assert from 'node:assert/strict';
-import { autoKemasSkipReason, buildPendingQueue, canShipNow, countStage, getShipBlockers, groupOrders, matchesSearch } from '../src/lib/sales-queue';
+import {
+  autoKemasSkipReason, buildPendingQueue, canShipNow, countStage, getShipBlockers, groupOrders, isLateShipped, LATE_SHIPPED_DAYS,
+  matchesSearch, shippedAge,
+} from '../src/lib/sales-queue';
 
 let failed = 0;
 const test = (name: string, fn: () => void) => {
@@ -19,6 +22,9 @@ const so = (code: string, date: string, items: [string, number][], extra: any = 
   id: code, orderCode: code, orderDate: at(date), status: 'draft',
   items: items.map(([bookId, qty]) => ({ bookId, bookName: `Buku ${bookId}`, qty })), ...extra,
 });
+const sent = (code: string, shipped: string, extra: any = {}) =>
+  so(code, '2026-10-01', [['a', 1]], { status: 'shipped', shippedAt: at(shipped), ...extra });
+const today = new Date('2026-12-22T09:00:00').getTime();
 const queueOf = (orders: any[], stock: Record<string, number>) => buildPendingQueue(orders, {
   stockOf: (id) => stock[id] || 0,
   isUnpaidTransfer: (o) => o.paymentMethod === 'Transfer' && o.paymentStatus !== 'paid',
@@ -90,6 +96,26 @@ test('kirim: tanggal belum tiba dan stok gudang minus menghalangi', () => {
   assert.equal(canShipNow(packed(), () => -1), false);
   assert.equal(canShipNow(packed({ estimatedShippingDate: '2999-01-02' }), () => 0), false);
   assert.equal(getShipBlockers(packed({ estimatedShippingDate: '2999-01-02' }), () => 0, new Date('2999-01-03')).early, false);
+});
+
+test('lewat 30 hari: 30 hari belum, 31 hari sudah', () => {
+  assert.equal(LATE_SHIPPED_DAYS, 30);
+  assert.equal(shippedAge(sent('#1', '2026-11-22'), today), 30);
+  assert.equal(isLateShipped(sent('#1', '2026-11-22'), today), false);
+  assert.equal(isLateShipped(sent('#2', '2026-11-21'), today), true);
+});
+test('lewat 30 hari: confirmed ikut, selesai dan return tidak', () => {
+  assert.equal(isLateShipped(sent('#1', '2026-11-01', { status: 'confirmed' }), today), true);
+  assert.equal(isLateShipped(sent('#2', '2026-11-01', { status: 'completed' }), today), false);
+  assert.equal(isLateShipped(sent('#3', '2026-11-01', { status: 'returned' }), today), false);
+});
+test('lewat 30 hari: tanpa tanggal kirim memakai tanggal order', () => {
+  const o = so('#1', '2026-10-01', [['a', 1]], { status: 'shipped' });
+  assert.equal(isLateShipped(o, today), true);
+});
+test('Dikirim: paling lama di atas', () => {
+  const g = groupOrders([sent('#B', '2026-12-15'), sent('#A', '2026-11-05'), sent('#C', '2026-12-01')], []);
+  assert.deepEqual(g.shipped.map((o) => o.orderCode), ['#A', '#C', '#B']);
 });
 
 if (failed) { console.log(`\n${failed} gagal`); process.exit(1); }

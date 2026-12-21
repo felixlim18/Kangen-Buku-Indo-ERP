@@ -7,7 +7,9 @@ import {
   ageDays, getCancelledDateMs, getCompletedDateMs, getOrderDateMs, getPackedDateMs, getReturnedDateMs, getShippedDateMs,
   getTimestampMs, isShippingDateFuture, parseShippingDate, shortDate,
 } from './order-dates';
-import { getKemasItems, getOrderResi, getResiSource, hasUnmatchedBook, type GroupKey, type MissingBook, type QueueEntry } from './sales-queue';
+import {
+  getKemasItems, getOrderResi, getResiSource, hasUnmatchedBook, isLateShipped, shippedAge, type GroupKey, type MissingBook, type QueueEntry,
+} from './sales-queue';
 
 export type Tone = 'ink' | 'soft' | 'amber' | 'red';
 
@@ -195,7 +197,9 @@ export const rowText = ({ order: o, group, entry }: Row, { courier, unpaidTransf
       if (isShippingDateFuture(o.estimatedShippingDate)) { sub = `minta dikirim ${askedDate(o, now)}`; subTone = 'amber'; }
       break;
     case 'shipped':
-      info = resi; infoIsResi = true; sub = `dikirim ${shortDate(getShippedDateMs(o), now)}`;
+      info = resi; infoIsResi = true;
+      sub = `dikirim ${shortDate(getShippedDateMs(o), now)} · ${shippedAge(o, now)} hari`;
+      if (isLateShipped(o, now)) subTone = 'red';
       break;
     case 'done':
       info = resi; infoIsResi = true; sub = `selesai ${shortDate(getCompletedDateMs(o), now)}`;
