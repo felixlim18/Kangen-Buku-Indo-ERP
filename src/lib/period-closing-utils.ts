@@ -201,7 +201,8 @@ export function calculateFxRevaluations(
     if (!entry.lines) return;
     // Revaluasi sebelumnya (tutup periode / Revaluasi Kurs Bank & Kas) sudah mengubah nilai NT$ porsi Rupiah. Ikut
     // dihitung supaya penyesuaian bulan berikutnya hanya selisih baru, bukan dihitung ulang dari kurs historis (dobel).
-    const isRevaluation = entry.isFxRevaluation === true || entry.refType === 'Revaluasi Kurs';
+    // Pembalik otomatis dari Bank & Kas (tanggal 1 bulan berikutnya) juga, kalau tidak penyesuaiannya terhitung dua kali.
+    const isRevaluation = entry.isFxRevaluation === true || entry.refType === 'Revaluasi Kurs' || entry.refType === 'Auto-Reversal Kurs';
     entry.lines.forEach((line: any) => {
       const code = String(line.accountCode || '');
       if (!monetaryCodes.includes(code)) return;
