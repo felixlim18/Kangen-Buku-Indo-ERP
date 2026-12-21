@@ -33,13 +33,8 @@
 }
 .kbi-sd-pill:hover { background: var(--sd-tint); }
 .kbi-sd-pill[aria-pressed='true'] { border: 1.5px solid var(--sd-solid); background: var(--sd-tint); color: var(--sd-tint-ink); font-weight: 600; }
-.kbi-sd-datepill > div { display: block; }
-.kbi-sd-datepill #date-picker-trigger-btn { height: 34px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--sd-line); background: transparent; box-shadow: none; gap: 6px; width: auto; }
-.kbi-sd-datepill #date-picker-trigger-btn > svg { width: 14px; height: 14px; }
-.kbi-sd-datepill #date-picker-trigger-btn > div { min-width: 0; }
-.kbi-sd-datepill #date-picker-trigger-btn > div > span:first-child { display: none; }
-.kbi-sd-datepill #date-picker-trigger-btn > div > span:last-child { margin-top: 0; font-size: 13px; }
-.kbi-sd-datepill[data-on] #date-picker-trigger-btn { border: 1.5px solid var(--sd-solid); background: var(--sd-tint); color: var(--sd-tint-ink); }
+.kbi-sd-filter-date { margin-top: 10px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; font-size: 12px; color: var(--sd-ink-2); }
+.kbi-sd-filter-scroll { max-height: calc(100vh - 340px); overflow-y: auto; }
 .kbi-sd-filter-input { width: 100%; height: 40px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--sd-line); background: transparent; color: var(--sd-ink); font-size: 14px; }
 .kbi-sd-filter-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 14px; border-top: 1px solid var(--sd-line); font-size: 13px; color: var(--sd-ink-2); }
 

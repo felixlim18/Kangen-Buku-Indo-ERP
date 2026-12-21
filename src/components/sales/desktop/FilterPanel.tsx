@@ -38,9 +38,6 @@ export const FilterPanel: React.FC<Props> = ({ model, count, onClose }) => {
     return () => document.removeEventListener('pointerdown', onDown);
   }, [close]);
 
-  const isQuick = QUICK_DATES.some((q) => q.label === model.date.label);
-  // Tanggal kustom aktif kalau ada tanggal terisi yang bukan salah satu pil cepat
-  const customOn = !isQuick && (!!model.date.start || !!model.date.end);
 
   return (
     <div className="kbi-sd-filter" ref={ref} role="dialog" aria-label="Filter">
@@ -58,13 +55,15 @@ export const FilterPanel: React.FC<Props> = ({ model, count, onClose }) => {
               {model.date.label === q.label && '✓ '}{q.label}
             </button>
           ))}
-          {/* Pemicu kalender menggantikan pil "Pilih tanggal…": satu klik langsung membuka kalender */}
-          <span className="kbi-sd-datepill" data-on={customOn || undefined}>
-            <DateRangePicker startDate={model.date.start} endDate={model.date.end} presetLabel={model.date.label} onChange={model.date.set} />
-          </span>
+        </div>
+        <div className="kbi-sd-filter-date">
+          <span>Atau pilih rentang</span>
+          <DateRangePicker startDate={model.date.start} endDate={model.date.end} presetLabel={model.date.label} onChange={model.date.set} />
         </div>
       </section>
 
+      {/* Bagian di bawah tanggal bisa digulir; tanggal (dengan kalender) tetap di luar supaya tidak terpotong */}
+      <div className="kbi-sd-filter-scroll">
       {model.lists.map((list) => (
         <section key={list.key}>
           <h3>{list.label}</h3>
@@ -92,6 +91,7 @@ export const FilterPanel: React.FC<Props> = ({ model, count, onClose }) => {
         <input id="kbi-sd-filter-alamat" type="text" className="kbi-sd-filter-input" placeholder="Ketik sebagian alamat atau catatan"
           value={model.details.value} onChange={(e) => model.details.set(e.target.value)} />
       </section>
+      </div>
 
       <div className="kbi-sd-filter-foot">
         <span>Langsung berlaku saat dipilih</span>
