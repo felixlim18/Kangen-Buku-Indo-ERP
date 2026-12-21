@@ -1237,7 +1237,12 @@ export const CatalogTab: React.FC = () => {
         // Edit existing book
         const bookRef = doc(db, 'catalog', editingBook.id);
         await updateDoc(bookRef, bookPayload);
-        logUserActivity(user?.email || '', profile?.name || '', profile?.role || '', 'UPDATE', 'CATALOG', editingBook.id, `Buku ${capitalizedName} diperbarui`);
+        // Harga jual yang berubah dicatat sebelum-sesudah dan ditandai perlu dicek owner
+        const priceText = (b: { shopeePrice?: number; generalPrice?: number }) => `Shopee NT$ ${((b.shopeePrice || 0) / 100).toLocaleString('en-US')} · Umum NT$ ${((b.generalPrice || 0) / 100).toLocaleString('en-US')}`;
+        const priceMoved = (editingBook.shopeePrice || 0) !== shopeeCents || (editingBook.generalPrice || 0) !== generalCents;
+        logUserActivity(user?.email || '', profile?.displayName || '', profile?.role || '', 'UPDATE', 'CATALOG', editingBook.id,
+          priceMoved ? `Harga jual ${capitalizedName} diubah` : `Buku ${capitalizedName} diperbarui`,
+          priceMoved ? { before: priceText(editingBook), after: priceText(bookPayload), sensitive: true } : {});
         if (editingBook.bookName !== capitalizedName) {
           await propagateBookNameChange(editingBook.id, capitalizedName);
         }
@@ -1245,7 +1250,7 @@ export const CatalogTab: React.FC = () => {
         // Create new book (+ record inventory awal)
         const { id: bookId } = await createCatalogBook(bookPayload, books);
 
-        logUserActivity(user?.email || '', profile?.name || '', profile?.role || '', 'CREATE', 'CATALOG', bookId, `Buku ${capitalizedName} dibuat`);
+        logUserActivity(user?.email || '', profile?.displayName || '', profile?.role || '', 'CREATE', 'CATALOG', bookId, `Buku ${capitalizedName} dibuat`);
       }
 
       setIsBookModalOpen(false);
@@ -1327,7 +1332,7 @@ export const CatalogTab: React.FC = () => {
 
       await deleteDoc(doc(db, 'catalog', bookId));
       await deleteDoc(doc(db, 'inventory', bookId));
-      logUserActivity(user?.email || '', profile?.name || '', profile?.role || '', 'DELETE', 'CATALOG', bookId, `Buku ID ${bookId} dihapus`);
+      logUserActivity(user?.email || '', profile?.displayName || '', profile?.role || '', 'DELETE', 'CATALOG', bookId, `Buku ${books.find((b) => b.id === bookId)?.bookName || bookId} dihapus`, { sensitive: true });
     } catch (err) {
       console.error("Error deleting book", err);
       window.alert('Gagal menghapus buku. Coba lagi.');

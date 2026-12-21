@@ -2345,7 +2345,7 @@ export const PurchasesTab = ({ setTab }: { setTab?: (tab: string) => void }) => 
 
       await batch.commit();
 
-      logUserActivity(user?.email || '', profile?.name || '', profile?.role || '', editingPoId ? 'UPDATE' : 'CREATE', 'PURCHASE_ORDER', poId, `PO ${sysPoCode} ${editingPoId ? 'diperbarui' : 'dibuat'}`);
+      logUserActivity(user?.email || '', profile?.displayName || '', profile?.role || '', editingPoId ? 'UPDATE' : 'CREATE', 'PURCHASE_ORDER', poId, `PO ${sysPoCode} ${editingPoId ? 'diperbarui' : 'dibuat'}`);
 
       return poCode({ purchaseCode: sysPoCode });
     } catch (err: any) {
@@ -3167,7 +3167,7 @@ export const PurchasesTab = ({ setTab }: { setTab?: (tab: string) => void }) => 
     });
     await batch.commit();
 
-    logUserActivity(user?.email || '', profile?.name || '', profile?.role || '', 'DELETE', 'PURCHASE_ORDER', poId, `PO ${po.purchaseCode} dihapus`);
+    logUserActivity(user?.email || '', profile?.displayName || '', profile?.role || '', 'DELETE', 'PURCHASE_ORDER', poId, `PO ${po.purchaseCode} dihapus`, { code: poCode(po), sensitive: true });
 
     setToast({ text: `${poCode(po)} dihapus` });
   };

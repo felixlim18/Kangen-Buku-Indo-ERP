@@ -6,6 +6,7 @@ import { db } from './firebase';
 import { AUTO_ACCOUNTS, ensureAutoAccountExists } from './journalAuto';
 import { getNextJournalId, getNextJournalIds } from './journalUtils';
 import { isPeriodClosed } from './period-closing-utils';
+import { logActivity } from './activity-logger';
 import { afterUndo, amt, applyEntry, credit1110, fromManual, fromOrder, NOMINAL_REF, ntd, ROUNDING, type Entry, type PlatformPayment, type Receivable } from './receivables';
 
 const PIUTANG = AUTO_ACCOUNTS.PIUTANG_USAHA;
@@ -102,6 +103,14 @@ export async function postEntries(list: { r: Receivable; entry: Entry }[], o: Po
       });
     });
   });
+  // Catatan kegiatan: ubah nominal dan hapus piutang perlu dicek owner
+  for (const { r, entry } of list) {
+    const base = { entityType: 'PIUTANG' as const, entityId: r.id, code: r.source === 'manual' ? r.code : `#${r.code}` };
+    const note = o.note?.trim() ? ` (${o.note.trim()})` : '';
+    if (entry.nominal !== undefined) logActivity({ ...base, action: 'UPDATE', details: `Nominal piutang diubah · ${r.name}${note}`, before: ntd(r.total), after: ntd(entry.nominal), sensitive: true });
+    if (entry.off) logActivity({ ...base, action: 'UPDATE', details: `Piutang dihapus (tidak akan dibayar) · ${r.name}${note}`, after: ntd(entry.off), sensitive: true });
+    if (entry.pay) logActivity({ ...base, action: 'UPDATE', details: `Pembayaran piutang dicatat · ${r.name}`, after: ntd(entry.pay) });
+  }
   // Yang terakhir dicatat dibatalkan duluan
   return list.map(({ r }, i) => ({ r, journals: [ids[i].pay, ids[i].off, ids[i].nominal].filter(Boolean) }));
 }
@@ -147,6 +156,7 @@ export async function undoEntry(r: Receivable, journalId: string, closedPeriods:
       ...(kind === 'nominal' ? { totalPrice: next.total, discount: next.discount, nominalChanges: (snap.data().nominalChanges || []).filter((c: any) => c.id !== journalId) } : {}),
     });
   });
+  logActivity({ action: 'DELETE', entityType: 'PIUTANG', entityId: r.id, code: r.source === 'manual' ? r.code : `#${r.code}`, details: `Catatan piutang dibatalkan (${journalId || 'pembayaran lama'}) · ${r.name}`, sensitive: true });
 }
 
 export const undoPosted = async (posted: Posted[], closedPeriods: string[]): Promise<void> => {

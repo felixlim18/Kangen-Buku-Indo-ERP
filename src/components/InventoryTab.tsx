@@ -1,18 +1,18 @@
 // Stok & Value: memuat data, menyimpan stok dan jurnal, dan memilih bagian yang tampil. Tampilannya di ./inventory.
 import React, { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
-import { collection, doc, getDocs, query, Timestamp, updateDoc, where, writeBatch } from 'firebase/firestore';
+import { doc, Timestamp, updateDoc, writeBatch } from 'firebase/firestore';
 import { Download, Plus, RotateCw, Search, X } from 'lucide-react';
 import { logUserActivity } from '../lib/activity-logger';
 import { useAuth } from '../lib/auth-context';
 import { toLocalDateStr } from '../lib/date-utils';
 import { db } from '../lib/firebase';
-import { cacheKey, getCached, invalidateCollections } from '../lib/firestore-cache';
+import { cachedCollection } from '../lib/collection-fetch';
+import { invalidateCollections } from '../lib/firestore-cache';
 import { getAllBooksStockData, getCurrentKontrolStokForBook } from '../lib/inventory-utils';
 import { getNextJournalId } from '../lib/journalUtils';
 import { shortDate } from '../lib/order-dates';
 import { buildPerpetualIndex, buildReportRows, type PerpetualData } from '../lib/perpetual-inventory';
 import { purchaseNav, type BuyLine } from '../lib/purchase-nav';
-import { BOUNDS } from '../lib/query-bounds';
 import { deleteStockAdjustment, postStockAdjustment, updateAdjustmentNotes, updateStockAdjustment, type AdjustmentValues } from '../lib/stock-adjustment';
 import { printSheet, saveExcel, type Sheet } from '../lib/stock-export';
 import { byShort, soldCounts, stockRows, type CountRow, type StockRow } from '../lib/stock-list';
@@ -55,26 +55,6 @@ const EMPTY_INVENTORY_DATA: InventoryData = Object.freeze({
   journals: [], closedPeriods: [], purchaseOrders: [], freightIn: [], salesOrders: [],
 }) as InventoryData;
 
-/**
- * Bentuk tiap koleksi: inventory/inventoryLedger/damagedStock disimpan tanpa `id` dari dokumen,
- * closedPeriods hanya id-nya, sisanya `{ id, ...data }`.
- */
-async function fetchInventoryCollection(name: string): Promise<any[]> {
-  const bound = BOUNDS[name];
-  const ref = collection(db, name);
-  const snap = await getDocs(
-    bound ? query(ref, where(bound.field, '>=', Timestamp.fromDate(bound.value))) : ref
-  );
-  const out: any[] = [];
-  if (name === 'closedPeriods') {
-    snap.forEach((d) => out.push(d.id));
-  } else if (name === 'inventory' || name === 'inventoryLedger' || name === 'damagedStock') {
-    snap.forEach((d) => out.push(d.data()));
-  } else {
-    snap.forEach((d) => out.push({ id: d.id, ...d.data() }));
-  }
-  return out;
-}
 
 type Part = 'stok' | 'nilai' | 'sesuaikan' | 'opname';
 const HINT: Record<Part, string> = { stok: 'Cari judul buku', nilai: 'Cari judul buku', sesuaikan: 'Cari buku, nomor, atau alasan', opname: 'Cari judul buku yang dihitung' };
@@ -121,7 +101,7 @@ export const InventoryTab: React.FC<{ setTab?: (tab: string) => void }> = ({ set
     try {
       if (force) invalidateCollections(...INVENTORY_COLLECTIONS);
       const [books, inventoryList, ledgerEntries, damagedRecords, journals, closedPeriods, purchaseOrders, freightIn, salesOrders] = await Promise.all(
-        INVENTORY_COLLECTIONS.map((name) => getCached(cacheKey(name, BOUNDS[name]?.describe), () => fetchInventoryCollection(name)))
+        INVENTORY_COLLECTIONS.map((name) => cachedCollection(name))
       );
       setData({ books, inventoryList, ledgerEntries, damagedRecords, journals, closedPeriods, purchaseOrders, freightIn, salesOrders });
       setFetchedAt(Date.now());

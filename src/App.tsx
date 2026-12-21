@@ -33,7 +33,6 @@ const LedgerSummaryTab = lazyNamed(() => import('./components/LedgerSummaryTab')
 const TrialBalanceTab = lazyNamed(() => import('./components/TrialBalanceTab'), 'TrialBalanceTab');
 const FixedAssetsTab = lazyNamed(() => import('./components/FixedAssetsTab'), 'FixedAssetsTab');
 const AmortisasiTab = lazyNamed(() => import('./components/AmortisasiTab'), 'AmortisasiTab');
-const ReportSalesDetailTab = lazyNamed(() => import('./components/ReportSalesDetailTab'), 'ReportSalesDetailTab');
 const PerlengkapanTab = lazyNamed(() => import('./components/PerlengkapanTab'), 'PerlengkapanTab');
 const IklanTab = lazyNamed(() => import('./components/IklanTab'), 'IklanTab');
 const BebanLainnyaTab = lazy(() => import('./components/BebanLainnyaTab'));
@@ -45,8 +44,7 @@ const CsAiTab = lazyNamed(() => import('./components/CsAiTab'), 'CsAiTab');
 const BusinessPartnerTab = lazyNamed(() => import('./components/BusinessPartnerTab'), 'BusinessPartnerTab');
 const BankKasTab = lazyNamed(() => import('./components/BankKasTab'), 'BankKasTab');
 const SettingsTab = lazyNamed(() => import('./components/SettingsTab'), 'SettingsTab');
-const DailyReportTab = lazy(() => import('./components/DailyReportTab'));
-const UserActivityTab = lazy(() => import('./components/UserActivityTab').then(m => ({ default: m.UserActivityTab })));
+const LaporanTab = lazyNamed(() => import('./components/laporan/LaporanTab'), 'LaporanTab');
 
 const TabLoader: React.FC = () => (
   <div className="flex flex-col items-center justify-center py-24" role="status" aria-label="Memuat modul">
@@ -315,9 +313,9 @@ const MainAppContent: React.FC = () => {
             {activeTab === 'beban-lainnya' && <BebanLainnyaTab />}
             {activeTab === 'ongkir' && <OngkosKirimTab setTab={setActiveTab} />}
             {activeTab === 'partners' && <BusinessPartnerTab />}
-            {activeTab === 'report-sales-detail' && <ReportSalesDetailTab />}
-            {activeTab === 'report-user-activity' && <UserActivityTab />}
-            {activeTab === 'daily-report' && <DailyReportTab />}
+            {(activeTab === 'daily-report' || activeTab === 'report-sales-detail' || activeTab === 'report-user-activity') && (
+              <LaporanTab tab={activeTab} setTab={setActiveTab} hasPerm={hasPerm} />
+            )}
             {activeTab === 'user-management' && <UserManagementTab />}
             {activeTab === 'cs-ai' && <CsAiTab />}
             {activeTab === 'settings' && <SettingsTab setTab={setActiveTab} theme={themePref} setTheme={pickTheme} />}

@@ -79,7 +79,7 @@ const Preview: React.FC<{ b: BrandingSettings; show: Show }> = ({ b, show }) => 
   if (show === 'menu') return (
     <>
       <div className="kbi-set-paper__side">{(b.iconUrl || b.logoUrl) && <img src={b.iconUrl || b.logoUrl} alt="" />}<b>{name}</b></div>
-      <ul className="kbi-set-paper__menu"><li>Dashboard</li><li>Laporan Harian</li><li>Katalog Buku</li><li>Sales Orders</li></ul>
+      <ul className="kbi-set-paper__menu"><li>Dashboard</li><li>Laporan</li><li>Katalog Buku</li><li>Sales Orders</li></ul>
     </>
   );
   return (

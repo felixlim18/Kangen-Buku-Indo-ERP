@@ -30,3 +30,19 @@ table{width:100%;border-collapse:collapse}th,td{padding:4px 6px;border-bottom:1p
   win.addEventListener('afterprint', () => setTimeout(() => frame.remove(), 500));
   setTimeout(() => { win.focus(); win.print(); }, 100);
 };
+
+/** Beberapa lembar dalam satu file Excel (menu Laporan) */
+export const saveBook = async (file: string, sheets: Omit<Sheet, 'file'>[]): Promise<void> => {
+  const XLSX = await loadXLSX();
+  const wb = XLSX.utils.book_new();
+  const used = new Set<string>();
+  for (const { title, head, rows } of sheets) {
+    const ws = XLSX.utils.aoa_to_sheet([head, ...rows]);
+    ws['!cols'] = head.map((h, i) => ({ wch: Math.min(60, Math.max(h.length, ...rows.slice(0, 500).map((r) => String(r[i] ?? '').length)) + 2) }));
+    let name = title.replace(/[\\/?*[\]:]/g, ' ').slice(0, 31), n = 2;
+    while (used.has(name)) name = `${title.slice(0, 28)} ${n++}`;
+    used.add(name);
+    XLSX.utils.book_append_sheet(wb, ws, name);
+  }
+  XLSX.writeFile(wb, `${file}.xlsx`);
+};

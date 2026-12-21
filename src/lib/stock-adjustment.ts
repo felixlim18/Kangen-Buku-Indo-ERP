@@ -1,5 +1,6 @@
 import { collection, doc, Timestamp, writeBatch } from 'firebase/firestore';
 import { db } from './firebase';
+import { logActivity } from './activity-logger';
 import { getNextJournalId } from './journalUtils';
 import { ensureAutoAccountExists } from './journalAuto';
 import { DamagedStock, InventoryLedgerEntry, JournalEntry } from '../types';
@@ -149,6 +150,7 @@ export async function postStockAdjustment(p: PostStockAdjustmentParams): Promise
   } as JournalEntry);
 
   await batch.commit();
+  logActivity({ action: 'CREATE', entityType: 'STOK', entityId: damagedId, details: `${p.source === 'opname' ? 'Stock opname' : 'Penyesuaian stok'}: ${p.adjustmentType} ${p.qty} · ${p.bookName}${p.notes ? ` (${p.notes})` : ''}` });
   return { id: damagedId, journalId };
 }
 
@@ -260,6 +262,8 @@ export async function updateStockAdjustment(record: DamagedStock, next: Adjustme
     createdAt: Timestamp.now()
   } as JournalEntry);
   await batch.commit();
+  logActivity({ action: 'UPDATE', entityType: 'STOK', entityId: record.id, details: `Penyesuaian stok diubah · ${next.book.bookName}`,
+    before: `${record.adjustmentType || 'Barang Rusak'} ${record.qty} · ${record.bookName}`, after: `${next.type} ${next.qty} · ${next.book.bookName}`, sensitive: true });
 }
 
 /** Batalkan penyesuaian: stok kembali, catatan, ledger, dan jurnalnya dihapus. */
@@ -279,4 +283,5 @@ export async function deleteStockAdjustment(record: DamagedStock, stock: Pick<Ad
   batch.delete(doc(db, 'inventoryLedger', `LEDGER-${record.id}`));
   if (record.journalId) batch.delete(doc(db, 'journalEntries', record.journalId));
   await batch.commit();
+  logActivity({ action: 'DELETE', entityType: 'STOK', entityId: record.id, details: `Penyesuaian stok dihapus · ${record.bookName}`, before: `${record.adjustmentType || 'Barang Rusak'} ${record.qty}`, sensitive: true });
 }
