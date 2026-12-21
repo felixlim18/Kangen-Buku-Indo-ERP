@@ -7520,7 +7520,7 @@ createPortal(
         return st.kind === 'return' ? (
           <ReturnWindow order={st.order!} cover={coverOfOrder(st.order!)} courier={orderCourier(st.order!)} busy={revertBusy} onClose={() => setRevertConfirmState(null)} onConfirm={confirmRevert} />
         ) : (
-          <RevertWindow order={st.order!} cover={coverOfOrder(st.order!)} target={st.target || ''} busy={revertBusy} onClose={() => setRevertConfirmState(null)} onConfirm={confirmRevert} />
+          <RevertWindow order={st.order!} cover={coverOfOrder(st.order!)} courier={orderCourier(st.order!)} target={st.target || ''} busy={revertBusy} onClose={() => setRevertConfirmState(null)} onConfirm={confirmRevert} />
         );
       })() : (
 createPortal(
