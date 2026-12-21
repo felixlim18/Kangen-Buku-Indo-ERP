@@ -23,7 +23,6 @@ interface Props { model: FilterModel; count: number; onClose: () => void }
 
 export const FilterPanel: React.FC<Props> = ({ model, count, onClose }) => {
   const ref = useRef<HTMLDivElement>(null);
-  const [custom, setCustom] = React.useState(false);
   const close = useCallback(() => onClose(), [onClose]);
   useModalEsc(true, close);
 
@@ -40,13 +39,14 @@ export const FilterPanel: React.FC<Props> = ({ model, count, onClose }) => {
   }, [close]);
 
   const isQuick = QUICK_DATES.some((q) => q.label === model.date.label);
-  const customOn = custom || (!isQuick && (!!model.date.start || !!model.date.end));
+  // Tanggal kustom aktif kalau ada tanggal terisi yang bukan salah satu pil cepat
+  const customOn = !isQuick && (!!model.date.start || !!model.date.end);
 
   return (
     <div className="kbi-sd-filter" ref={ref} role="dialog" aria-label="Filter">
       <div className="kbi-sd-filter-head">
         <h2>Filter</h2>
-        <button type="button" className="kbi-sd-filter-reset" onClick={() => { setCustom(false); model.reset(); }}>Reset</button>
+        <button type="button" className="kbi-sd-filter-reset" onClick={() => { model.reset(); }}>Reset</button>
       </div>
 
       <section>
@@ -54,17 +54,15 @@ export const FilterPanel: React.FC<Props> = ({ model, count, onClose }) => {
         <div className="kbi-sd-pills">
           {QUICK_DATES.map((q) => (
             <button key={q.label} type="button" className="kbi-sd-pill" aria-pressed={model.date.label === q.label}
-              onClick={() => { const [s, e] = q.range(new Date()); setCustom(false); model.date.set(s, e, q.label); }}>
+              onClick={() => { const [s, e] = q.range(new Date()); model.date.set(s, e, q.label); }}>
               {model.date.label === q.label && '✓ '}{q.label}
             </button>
           ))}
-          <button type="button" className="kbi-sd-pill" aria-pressed={customOn} onClick={() => setCustom(!custom)}>Pilih tanggal…</button>
-        </div>
-        {customOn && (
-          <div className="kbi-sd-filter-date">
+          {/* Pemicu kalender menggantikan pil "Pilih tanggal…": satu klik langsung membuka kalender */}
+          <span className="kbi-sd-datepill" data-on={customOn || undefined}>
             <DateRangePicker startDate={model.date.start} endDate={model.date.end} presetLabel={model.date.label} onChange={model.date.set} />
-          </div>
-        )}
+          </span>
+        </div>
       </section>
 
       {model.lists.map((list) => (
