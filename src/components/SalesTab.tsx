@@ -5159,7 +5159,6 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
   const desktopTools = [
     ...(isOwner ? [{ label: 'Auto iOPEN', on: !!iopenAutoSettings?.enabled, run: handleToggleIopenAuto }] : []),
     { label: 'Checklist packing', run: () => setIsChecklistOpen(true) },
-    ...(hasPerm('sales.prosesMassal') ? [{ label: 'Proses Massal', run: () => setIsBulkProcessOpen(true) }] : []),
     { label: 'Import Excel', run: () => setIsImportModalOpen(true) },
     { label: 'Export CSV', run: exportSalesToCSV },
     { label: 'Manage', run: openManage },
@@ -5213,6 +5212,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
             cancel: isPullingShopee && !shopeePullProgress.startsWith('Menyimpan') ? cancelPullShopee : undefined,
           }}
           tools={desktopTools}
+          bulk={hasPerm('sales.prosesMassal') ? { count: orders.filter(o => o.status === 'packed').length, open: () => setIsBulkProcessOpen(true) } : undefined}
           onNewOrder={openNewOrder}
           onWindow={openOrderWindow}
           working={iopenBusy || (printingResiOrderId ? { id: printingResiOrderId, text: 'Mencetak resi' } : null)}

@@ -6,3 +6,7 @@
 .kbi-sd-card__head > i[data-tone='late'] { background: var(--sd-red); }
 .kbi-sd-card:has(> .kbi-sd-card__head > i[data-tone='late']) > .kbi-sd-card__head { background: #fdf3f1; border-radius: 14px 14px 0 0; }
 .dark .kbi-sd-card:has(> .kbi-sd-card__head > i[data-tone='late']) > .kbi-sd-card__head { background: rgba(180, 35, 24, .14); }
+
+/* Tombol Proses Massal di deretan atas */
+.kbi-sd-btn--tint { border-color: var(--sd-tint-line); background: var(--sd-tint); color: var(--sd-tint-ink); }
+.kbi-sd-count { margin-left: 2px; padding: 1px 7px; border-radius: 999px; background: var(--sd-tint-ink); color: #fff; font-size: 11px; font-variant-numeric: tabular-nums; }

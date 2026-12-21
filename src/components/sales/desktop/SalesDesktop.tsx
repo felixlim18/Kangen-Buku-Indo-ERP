@@ -1,7 +1,7 @@
 // Sales Orders di layar 1024px ke atas: antrian kerja (Pending -> Dikemas -> Dikirim) dengan panel rincian di samping.
 // SalesTab memegang data dan jendela lama; komponen ini memegang tampilan dan tindakan cepat.
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronRight, Inbox, MoreHorizontal, Plus, Search, ShoppingBag, SlidersHorizontal, X } from 'lucide-react';
+import { ChevronRight, Inbox, LayoutList, MoreHorizontal, Plus, Search, ShoppingBag, SlidersHorizontal, X } from 'lucide-react';
 import type { Book, SalesOrder } from '../../../types';
 import { useAuth } from '../../../lib/auth-context';
 import { formatPrintResult, getLabelBooks, getPrintSection, publishShipOrder, requestPrintLabels } from '../../../lib/auto-ship';
@@ -56,6 +56,8 @@ export interface SalesDesktopProps {
   /** Isi menu ⋯ atas; `run` menerima order yang sedang tampil (untuk Export CSV) */
   tools: { label: string; on?: boolean; run: (shown: SalesOrder[]) => void }[];
   onNewOrder: () => void;
+  /** Proses Massal untuk order Dikemas; tidak ada = pengguna tidak punya izin sales.prosesMassal */
+  bulk?: { count: number; open: () => void };
   onWindow: (key: OrderWindow, order: SalesOrder) => void;
   /** Order yang sedang dicetak atau dibuatkan order iOPEN dari SalesTab */
   working: { id: string; text: string } | null;
@@ -470,6 +472,11 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
               <ShoppingBag size={16} />{pull.busy ? pull.text || 'Menarik…' : 'Tarik Shopee'}
             </button>
             {pull.cancel && <button type="button" className="kbi-sd-btn kbi-sd-btn--big kbi-sd-btn--danger" onClick={pull.cancel}>Batal</button>}
+            {props.bulk && (
+              <button type="button" className="kbi-sd-btn kbi-sd-btn--big kbi-sd-btn--tint" onClick={() => { if (quiet()) props.bulk!.open(); }}>
+                <LayoutList size={16} />Proses Massal{props.bulk.count > 0 && <span className="kbi-sd-count">{props.bulk.count}</span>}
+              </button>
+            )}
             <button type="button" className="kbi-sd-btn kbi-sd-btn--big kbi-sd-btn--solid" onClick={props.onNewOrder}><Plus size={16} />Orderan Baru</button>
             <span className="kbi-sd-more" data-kbi-sd-menu>
               <button type="button" className="kbi-sd-btn kbi-sd-btn--big kbi-sd-btn--icon" aria-label="Menu lain" aria-expanded={menu === 'top'} onClick={() => setMenu(menu === 'top' ? '' : 'top')}><MoreHorizontal size={18} /></button>
