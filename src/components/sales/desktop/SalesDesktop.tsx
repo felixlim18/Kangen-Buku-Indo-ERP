@@ -16,12 +16,13 @@ import {
 import { getEffectiveOrderLogistics, sanitizeResiNumber } from '../../../lib/sales-logistics-utils';
 import {
   ALL_GROUPS, STAGE_GROUPS, buildPendingQueue, canShipNow, countStage, getKemasItems, getOrderResi, getResiSource, groupOrders,
-  hasUnmatchedBook, isPendingOrder, matchesSearch, type GroupKey, type QueueEntry, type StageKey,
+  hasUnmatchedBook, isLateShipped, isPendingOrder, LATE_SHIPPED_DAYS, matchesSearch, type GroupKey, type QueueEntry, type StageKey,
 } from '../../../lib/sales-queue';
 import { displayCode, displayName, shownItems, type ActionKey, type Row } from '../../../lib/sales-row-view';
 import { getResolvedPlatform } from '../../../lib/shipping-order';
 // Sebelum komponennya: OrderWindows.css menimpa sebagian aturan dasar di sini
 import './SalesDesktop.css';
+import './ActionWindows.css';
 import { OrderDetail } from './OrderDetail';
 import { OrderForm, type OrderFormProps } from './OrderForm';
 import { OrderPanel } from './OrderPanel';
@@ -125,6 +126,9 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
     ) as Record<GroupKey, Row[]>;
   }, [groups, queue]);
 
+  // Order Dikirim lewat LATE_SHIPPED_DAYS hari: naik ke kotak sendiri, baris mendapat tombol Tandai return
+  const late = useMemo(() => rows.shipped.filter((r) => isLateShipped(r.order)).map((r): Row => ({ ...r, late: true })), [rows]);
+
   const find = useDeferredValue(query.trim());
   const found = useMemo(() => (find ? ALL_GROUPS.flatMap((g) => rows[g].filter((r) => matchesSearch(r.order, find))) : []), [rows, find]);
   const openRow = useMemo(() => (openId ? ALL_GROUPS.flatMap((g) => rows[g]).find((r) => r.order.id === openId) : undefined), [rows, openId]);
@@ -140,15 +144,24 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
 
   const keys = STAGE_GROUPS[stage].filter((g) => !(stage === 'pending' && g === 'draft' && !showDraft));
   const stockPending = stock !== 'ready' && !find && keys.some((g) => PENDING_QUEUE.includes(g));
-  const sections = find
+  const sections: { key: string; tone: string; title: string; hint: string; rows: Row[]; empty: string }[] = find
     ? [{ key: 'search', tone: 'search', title: 'Hasil pencarian', hint: 'Dicari di semua status, termasuk yang sudah selesai.', rows: found, empty: filterCount ? 'Tidak ada order yang cocok. Filter sedang aktif, jadi sebagian order disembunyikan.' : 'Tidak ada order yang cocok. Coba nama lain, nomor order, resi, atau judul buku.' }]
-    : keys
-        .filter((g) => !(stockPending && PENDING_QUEUE.includes(g)))
-        .filter((g) => rows[g].length || keys.length === 1 || (stage !== 'semua' && GROUPS[g].empty))
-        .map((g) => ({
-          key: g, tone: g, title: GROUPS[g].title, hint: GROUPS[g].hint, rows: rows[g],
-          empty: filterCount ? 'Tidak ada order yang cocok dengan Filter.' : GROUPS[g].empty || 'Tidak ada order di sini sekarang.',
-        }));
+    : [
+        ...(stage === 'dikirim' && late.length ? [{
+          key: 'late', tone: 'late', title: `Lewat ${LATE_SHIPPED_DAYS} hari, belum selesai`,
+          hint: `Sudah dikirim lebih dari ${LATE_SHIPPED_DAYS} hari. Cek ke pembeli atau kurir, lalu tandai Selesai atau Return.`,
+          rows: late, empty: '',
+        }] : []),
+        ...keys
+          .filter((g) => !(stockPending && PENDING_QUEUE.includes(g)))
+          .map((g) => ({ g, list: g === 'shipped' && stage === 'dikirim' ? rows.shipped.filter((r) => !isLateShipped(r.order)) : rows[g] }))
+          .filter(({ g, list }) => list.length || keys.length === 1 || (stage !== 'semua' && GROUPS[g].empty))
+          .map(({ g, list }) => ({
+            key: g, tone: g, title: g === 'shipped' && stage === 'dikirim' ? 'Menunggu diambil' : GROUPS[g].title,
+            hint: g === 'shipped' && stage === 'dikirim' ? 'Paling lama di atas.' : GROUPS[g].hint, rows: list,
+            empty: filterCount ? 'Tidak ada order yang cocok dengan Filter.' : GROUPS[g].empty || 'Tidak ada order di sini sekarang.',
+          })),
+      ];
   const shown = find ? found : STAGE_GROUPS[stage].flatMap((g) => rows[g]);
   const limitOf = (key: string) => limits[key] || PAGE;
 
@@ -404,6 +417,11 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
   // ===== Tampilan =====
   const goStage = (next: StageKey) => { setStage(next); setQuery(''); setOpenId(''); setMenu(''); setShowDraft(false); setLimits({}); };
   const bulkOf = (key: string): { label: string; run: () => void; solid?: boolean }[] => {
+    if (key === 'late') {
+      if (find) return [];
+      const list = late.map((r) => getOrderResi(r.order)).filter(Boolean);
+      return list.length ? [{ label: 'Salin daftar resi', run: () => copy(list.join('\n'), `${list.length} resi`) }] : [];
+    }
     if (!canEdit || find) return [];
     if (key === 'ready') return groups.ready.length ? [{ label: `Kemas semua (${groups.ready.length})`, run: () => pack(groups.ready), solid: true }] : [];
     if (key === 'resi') {
@@ -421,10 +439,10 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
     return [];
   };
   const countOf = (key: StageKey) => (props.loading ? '–' : countStage(groups, key));
-  const stages: { key: StageKey; label: string; note: string; hot?: boolean }[] = [
+  const stages: { key: StageKey; label: string; note: string; hot?: boolean; alert?: boolean }[] = [
     { key: 'pending', label: 'Pending', note: props.loading ? 'memuat order' : stock === 'ready' ? `${groups.ready.length} siap dikemas` : 'mengecek stok', hot: stock === 'ready' && groups.ready.length > 0 },
     { key: 'dikemas', label: 'Dikemas', note: props.loading ? 'memuat order' : `${groups.resi.length} siap dikirim`, hot: groups.resi.length > 0 },
-    { key: 'dikirim', label: 'Dikirim', note: 'menunggu diambil' },
+    { key: 'dikirim', label: 'Dikirim', note: late.length ? `${late.length} lewat ${LATE_SHIPPED_DAYS} hari` : 'menunggu diambil', alert: late.length > 0 },
   ];
   const unmatched = groups.draft.filter(hasUnmatchedBook).length;
   const fromShopee = groups.draft.every((o) => o.platformChannel === 'Shopee') ? ' baru dari Shopee' : '';
@@ -468,7 +486,7 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
           {stages.map((s, i) => (
             <button key={s.key} type="button" aria-pressed={!find && stage === s.key} onClick={() => goStage(s.key)}>
               <b className="kbi-sd-num">{countOf(s.key)}</b>
-              <span><strong>{s.label}</strong><span data-tone={s.hot ? 'green' : undefined}>{s.note}</span></span>
+              <span><strong>{s.label}</strong><span data-tone={s.alert ? 'red' : s.hot ? 'green' : undefined}>{s.note}</span></span>
               {i < 2 && <ChevronRight size={20} aria-hidden="true" />}
             </button>
           ))}

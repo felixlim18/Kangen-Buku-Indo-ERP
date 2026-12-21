@@ -1,0 +1,8 @@
+/* Jendela tindakan Sales Orders desktop (konfirmasi, kirim, proses massal, rak, checklist) dan kotak lewat 30 hari.
+   Warna dan tombol dari SalesDesktop.css. */
+
+/* Kotak order Dikirim lewat 30 hari */
+.kbi-sd-card:has(> .kbi-sd-card__head > i[data-tone='late']) { border-color: #f1c9c4; }
+.kbi-sd-card__head > i[data-tone='late'] { background: var(--sd-red); }
+.kbi-sd-card:has(> .kbi-sd-card__head > i[data-tone='late']) > .kbi-sd-card__head { background: #fdf3f1; border-radius: 14px 14px 0 0; }
+.dark .kbi-sd-card:has(> .kbi-sd-card__head > i[data-tone='late']) > .kbi-sd-card__head { background: rgba(180, 35, 24, .14); }

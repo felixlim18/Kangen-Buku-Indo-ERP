@@ -33,6 +33,8 @@ export interface Row {
   order: SalesOrder;
   group: GroupKey;
   entry?: QueueEntry;
+  /** Dikirim lebih dari LATE_SHIPPED_DAYS hari dan belum Selesai/Return: baris mendapat tombol Tandai return */
+  late?: boolean;
 }
 
 export interface RowText {

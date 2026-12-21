@@ -74,6 +74,9 @@ export const OrderRow: React.FC<OrderRowProps> = React.memo(({ row, view, search
       <td className="c-total kbi-sd-num">{view.canViewAmount && <><small>NT$</small> {formatNTDShort(order.totalPrice || 0).replace('NT$ ', '')}</>}</td>
       <td className="c-aksi">
         <div className="kbi-sd-acts">
+          {row.late && view.canEdit && (
+            <button type="button" className="kbi-sd-btn" disabled={!!busy} onClick={stop(() => view.act('return', row))}>Tandai return</button>
+          )}
           {row.group === 'resi' && view.canEdit && (
             <button type="button" className="kbi-sd-btn kbi-sd-btn--icon" aria-label={`Cetak resi ${t.buyer}`} title="Cetak resi" disabled={!!busy} onClick={stop(() => view.act('print', row))}>
               <Printer size={16} />
