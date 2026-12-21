@@ -44,3 +44,59 @@
 .kbi-sd-chip button { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; }
 .kbi-sd-chip button:hover { background: var(--sd-tint-line); }
 .kbi-sd-chips-clear { background: none; border: 0; color: var(--sd-red); font-weight: 600; font-size: 13px; cursor: pointer; }
+
+/* ===== Bingkai jendela tindakan dan lima konfirmasi ===== */
+.kbi-sd-act {
+  display: flex; flex-direction: column; max-width: 100%; max-height: calc(100vh - 40px);
+  border-radius: 16px; background: var(--sd-card); color: var(--sd-ink);
+  box-shadow: 0 22px 60px rgba(28, 24, 14, .28);
+}
+.kbi-sd-act__head { display: flex; align-items: flex-start; gap: 12px; padding: 20px 22px 0; }
+.kbi-sd-act__head h2 { font-size: 18px; font-weight: 700; letter-spacing: -.01em; }
+.kbi-sd-act__head p { margin-top: 2px; color: var(--sd-soft); font-size: 13.5px; }
+.kbi-sd-act__icon { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 10px; }
+.kbi-sd-act__icon[data-tone='green'] { background: #e6f4ec; color: var(--sd-green); }
+.kbi-sd-act__icon[data-tone='amber'] { background: var(--sd-warn-bg); color: var(--sd-amber); }
+.kbi-sd-act__icon[data-tone='blue'] { background: var(--sd-tint); color: var(--sd-tint-ink); }
+.kbi-sd-act__icon[data-tone='red'] { background: #fdecea; color: var(--sd-red); }
+.dark .kbi-sd-act__icon[data-tone='green'] { background: rgba(111, 207, 159, .14); }
+.dark .kbi-sd-act__icon[data-tone='red'] { background: rgba(247, 141, 131, .14); }
+.kbi-sd-act__body { padding: 16px 22px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; font-size: 13.5px; }
+.kbi-sd-act__body:empty { display: none; }
+.kbi-sd-act__foot { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 22px; border-top: 1px solid var(--sd-edge); }
+.kbi-sd-act__foot .kbi-sd-btn { height: 40px; padding: 0 18px; border-radius: 10px; font-size: 14px; }
+.kbi-sd-act__label { font-size: 13px; font-weight: 600; color: var(--sd-ink-2); }
+.kbi-sd-act__hint { color: var(--sd-soft); font-size: 13px; }
+.kbi-sd-act__list { display: flex; flex-direction: column; gap: 6px; }
+.kbi-sd-act__list li { position: relative; padding-left: 16px; color: var(--sd-ink-2); }
+.kbi-sd-act__list li::before { content: ''; position: absolute; left: 3px; top: .6em; width: 5px; height: 5px; border-radius: 50%; background: var(--sd-pile); }
+.kbi-sd-act__books { display: flex; flex-direction: column; gap: 8px; }
+.kbi-sd-act__books li { display: flex; align-items: center; gap: 10px; }
+.kbi-sd-act__books li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.kbi-sd-act__books li > b { flex: none; font-variant-numeric: tabular-nums; }
+.kbi-sd-act__choices { display: flex; flex-direction: column; gap: 8px; }
+
+.kbi-sd-ordercard { display: flex; align-items: center; gap: 10px; margin: 16px 22px 0; padding: 10px; border-radius: 10px; background: var(--sd-row); }
+.kbi-sd-ordercard__text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.kbi-sd-ordercard__text b { font-weight: 600; }
+.kbi-sd-ordercard__text span { color: var(--sd-soft); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kbi-sd-ordercard__amount { flex: none; font-variant-numeric: tabular-nums; }
+
+.kbi-sd-choice { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--sd-line); border-radius: 10px; cursor: pointer; }
+.kbi-sd-choice[data-on] { border: 1.5px solid var(--sd-solid); padding: 9.5px 11.5px; background: var(--sd-tint); }
+.kbi-sd-choice input { margin-top: 3px; accent-color: var(--sd-solid); }
+.kbi-sd-choice b { display: block; font-weight: 600; }
+.kbi-sd-choice small { color: var(--sd-soft); font-size: 12.5px; }
+
+.kbi-sd-act .kbi-sd-note { display: block; color: var(--sd-amber); }
+.kbi-sd-btn--green { border-color: transparent; background: var(--sd-green); color: #fff; }
+.kbi-sd-btn--green:not(:disabled):hover { filter: brightness(.92); }
+.dark .kbi-sd-btn--green { color: #0b1f16; }
+.kbi-sd-btn--amber { border-color: transparent; background: var(--sd-amber); color: #fff; }
+.kbi-sd-btn--amber:not(:disabled):hover { filter: brightness(.92); }
+.dark .kbi-sd-btn--amber { color: #1f1405; }
+.kbi-sd-act__foot .kbi-sd-btn--danger { border-color: transparent; background: var(--sd-red); color: #fff; }
+.kbi-sd-act__foot .kbi-sd-btn--danger:not(:disabled):hover { background: var(--sd-red); filter: brightness(.92); }
+.dark .kbi-sd-act__foot .kbi-sd-btn--danger { color: #1f0a08; }
+.kbi-sd-spin { animation: kbi-sd-spin .8s linear infinite; }
+@keyframes kbi-sd-spin { to { transform: rotate(360deg); } }

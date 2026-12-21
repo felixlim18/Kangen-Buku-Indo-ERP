@@ -62,6 +62,7 @@ import type { FilterModel } from './sales/desktop/FilterPanel';
 import { SalesDesktop, type OrderWindow, type SalesDesktopProps } from './sales/desktop/SalesDesktop';
 import { phoneDigits } from '../lib/order-buyers';
 import { displayCode } from '../lib/sales-row-view';
+import { CompleteWindow, DeleteWindow, PickedUpWindow, RevertWindow, ReturnWindow } from './sales/desktop/ConfirmWindows';
 import { logSoWith, soSummary } from '../lib/so-activity';
 import {
   Plus,
@@ -1120,7 +1121,10 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
   const [isProsesSubmitting, setIsProsesSubmitting] = useState(false);
   const [confirmingDiambilOrder, setConfirmingDiambilOrder] = useState<SalesOrder | null>(null);
   const [selectedReturnMode, setSelectedReturnMode] = useState<'stock' | 'writeoff'>('stock');
-  const [revertConfirmState, setRevertConfirmState] = useState<{ message: string; onConfirm: () => void } | null>(null);
+  const [revertConfirmState, setRevertConfirmState] = useState<{ message: string; onConfirm: () => void; kind?: 'return' | 'revert'; order?: SalesOrder; target?: string } | null>(null);
+  const [revertBusy, setRevertBusy] = useState(false);
+  // Jurnal order yang akan dihapus (desktop): null = masih diperiksa
+  const [deleteJournals, setDeleteJournals] = useState<string[] | null>(null);
   // Konfirmasi ganda (klik dua kali, Enter dua kali) tidak boleh menjalankan aksinya dua kali: stok dan jurnal akan dobel.
   const confirmBusyRef = useRef(false);
   const runRevertConfirm = async (state: { onConfirm: () => void }) => {
@@ -2829,6 +2833,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
     const target = revertTarget(order);
     if (!target) return;
     setRevertConfirmState({
+      kind: 'revert', order, target,
       message: `Apakah kamu yakin ingin kembali ke status '${target}'?`,
       onConfirm: async () => {
         try {
@@ -2845,6 +2850,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
 
   const handleTransitionToReturned = async (orderId: string) => {
     setRevertConfirmState({
+      kind: 'return', order: orders.find(o => o.id === orderId),
       message: "Apakah kamu yakin ingin menandai orderan ini sebagai 'Return'?",
       onConfirm: async () => {
         try {
@@ -2876,6 +2882,38 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
   const handleDeleteOrder = (order: SalesOrder) => {
     setSelectedOrderForDelete(order);
   };
+
+  // Isi tombol "Ya, Selesai & Berhasil", dipakai jendela lama dan jendela desktop
+  const handleConfirmSelesai = async (blockedByUnpaidTransfer: boolean) => {
+
+    if (isSelesaiSubmitting || blockedByUnpaidTransfer) return;
+    if (!(await promptDoubleConfirmation("Menyelesaikan Pembayaran dan Status Orderan"))) return;
+    try {
+      setIsSelesaiSubmitting(true);
+      await completeSalesOrderTransaction(confirmingSelesaiOrderId!, user?.uid || 'anonymous', selesaiTermsDays);
+      setConfirmingSelesaiOrderId(null);
+    } catch (err: any) {
+      console.error("Error setting order completed", err);
+      alert(err?.message || 'Gagal menyelesaikan order.');
+    } finally {
+      setIsSelesaiSubmitting(false);
+    }
+  };
+
+  // Cover order untuk jendela tindakan desktop: cover yang tersimpan di order, lalu cover di data buku
+  const coverOfOrder = (o: SalesOrder): string =>
+    o.items?.[0]?.bookCover || books.find(b => b.id === o.items?.[0]?.bookId)?.cover || '';
+
+  // Jendela Hapus desktop: periksa dulu apakah order sudah punya jurnal
+  useEffect(() => {
+    if (!selectedOrderForDelete) return;
+    setDeleteJournals(null);
+    let live = true;
+    getDocs(query(collection(db, 'journalEntries'), where('refId', '==', selectedOrderForDelete.id)))
+      .then((snap) => { if (live) setDeleteJournals(snap.docs.map((d) => d.id)); })
+      .catch(() => { if (live) setDeleteJournals([]); }); // gagal membaca: pemeriksaan di handleConfirmDeleteOrder tetap jalan
+    return () => { live = false; };
+  }, [selectedOrderForDelete]);
 
   const handleProcessConfirmingDiambilOrder = async () => {
     if (!confirmingDiambilOrder || confirmBusyRef.current) return;
@@ -6472,6 +6510,15 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
         const isTransfer = targetOrder?.paymentMethod === 'Transfer';
         const transferAlreadyPaid = targetOrder?.paymentStatus === 'paid' || (targetOrder?.amountPaid || 0) >= (targetOrder?.totalPrice || 0) - 5;
         const blockedByUnpaidTransfer = isTransfer && !transferAlreadyPaid;
+        if (isDesktopTier && targetOrder) {
+          return (
+            <CompleteWindow
+              order={targetOrder} cover={coverOfOrder(targetOrder)} days={selesaiTermsDays} setDays={setSelesaiTermsDays}
+              blockedByUnpaidTransfer={blockedByUnpaidTransfer} busy={isSelesaiSubmitting}
+              onClose={() => setConfirmingSelesaiOrderId(null)} onConfirm={() => handleConfirmSelesai(blockedByUnpaidTransfer)}
+            />
+          );
+        }
         return createPortal(
           <div
             onClick={(e) => {
@@ -6524,20 +6571,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
                 </button>
                 <button
                   disabled={isSelesaiSubmitting || blockedByUnpaidTransfer}
-                  onClick={async () => {
-                    if (isSelesaiSubmitting || blockedByUnpaidTransfer) return;
-                    if (!(await promptDoubleConfirmation("Menyelesaikan Pembayaran dan Status Orderan"))) return;
-                    try {
-                      setIsSelesaiSubmitting(true);
-                      await completeSalesOrderTransaction(confirmingSelesaiOrderId!, user?.uid || 'anonymous', selesaiTermsDays);
-                      setConfirmingSelesaiOrderId(null);
-                    } catch (err: any) {
-                      console.error("Error setting order completed", err);
-                      alert(err?.message || 'Gagal menyelesaikan order.');
-                    } finally {
-                      setIsSelesaiSubmitting(false);
-                    }
-                  }}
+                  onClick={() => handleConfirmSelesai(blockedByUnpaidTransfer)}
                   className={`px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 rounded text-white font-bold cursor-pointer ${(isSelesaiSubmitting || blockedByUnpaidTransfer) ? 'opacity-50 cursor-not-allowed' : ''}`}
                 >
                   {isSelesaiSubmitting ? 'Memproses...' : 'Ya, Selesai & Berhasil'}
@@ -6550,7 +6584,14 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
       })()}
 
       {/* 3. Return "Diambil" Confirmation Modal */}
-      {confirmingDiambilOrder && createPortal(
+      {confirmingDiambilOrder && (isDesktopTier ? (
+        <PickedUpWindow
+          order={confirmingDiambilOrder} cover={coverOfOrder(confirmingDiambilOrder)}
+          mode={selectedReturnMode} setMode={setSelectedReturnMode} busy={false}
+          onClose={() => setConfirmingDiambilOrder(null)} onConfirm={handleProcessConfirmingDiambilOrder}
+        />
+      ) : (
+createPortal(
         <div
           onClick={(e) => {
             if (e.target === e.currentTarget) {
@@ -6629,7 +6670,8 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
           </div>
         </div>,
         document.body
-      )}
+      )
+      ))}
 
       {/* Portalled to <body> for the same reason as the FAB above: `.kbi-main > *`
           carries a transform entrance animation, and Chromium keeps such an element
@@ -7469,7 +7511,19 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
       )}
 
       {/* Revert Status Confirmation Overlay */}
-      {revertConfirmState && createPortal(
+      {revertConfirmState && (isDesktopTier && revertConfirmState.kind && revertConfirmState.order ? (() => {
+        const st = revertConfirmState;
+        const confirmRevert = async () => {
+          setRevertBusy(true);
+          try { await runRevertConfirm(st); } finally { setRevertBusy(false); }
+        };
+        return st.kind === 'return' ? (
+          <ReturnWindow order={st.order!} cover={coverOfOrder(st.order!)} busy={revertBusy} onClose={() => setRevertConfirmState(null)} onConfirm={confirmRevert} />
+        ) : (
+          <RevertWindow order={st.order!} cover={coverOfOrder(st.order!)} target={st.target || ''} busy={revertBusy} onClose={() => setRevertConfirmState(null)} onConfirm={confirmRevert} />
+        );
+      })() : (
+createPortal(
         <div
           onClick={(e) => {
             if (e.target === e.currentTarget) {
@@ -7503,7 +7557,8 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
           </div>
         </div>,
         document.body
-      )}
+      )
+      ))}
 
       {/* Import Modal */}
       {isImportModalOpen && createPortal(
@@ -8051,7 +8106,13 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
       })()}
 
       {/* ================= MODAL: Konfirmasi Hapus Orderan ================= */}
-      {selectedOrderForDelete && createPortal(
+      {selectedOrderForDelete && (isDesktopTier ? (
+        <DeleteWindow
+          order={selectedOrderForDelete} cover={coverOfOrder(selectedOrderForDelete)} journals={deleteJournals}
+          busy={isDeleteOrderSubmitting} onClose={() => setSelectedOrderForDelete(null)} onConfirm={handleConfirmDeleteOrder}
+        />
+      ) : (
+createPortal(
         <div
           onClick={(e) => {
             if (e.target === e.currentTarget && !isDeleteOrderSubmitting) {
@@ -8097,7 +8158,8 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
           </div>
         </div>,
         document.body
-      )}
+      )
+      ))}
 
       {/* ================= MODAL: 2D QR Code Nomor Resi ================= */}
       {qrCodeModalOrder && (() => {
