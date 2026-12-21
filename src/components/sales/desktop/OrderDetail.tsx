@@ -4,6 +4,7 @@ import { Loader2, X } from 'lucide-react';
 import type { SalesOrder } from '../../../types';
 import { isUnpaidTransferOrder } from '../../../lib/db-helpers';
 import { formatDiscount, formatNTDShort } from '../../../lib/decimal-utils';
+import { nominalNote } from '../../../lib/receivables';
 import { buyerHistory } from '../../../lib/order-buyers';
 import { getOrderDateMs, getTimestampMs, shortDate } from '../../../lib/order-dates';
 import { detailActions, detailFacts, detailSteps, isMarketplaceOrder, orderReason } from '../../../lib/order-detail';
@@ -130,6 +131,7 @@ export const OrderDetail: React.FC<OrderDetailProps> = (props) => {
                   </>
                 )}
                 <div className="is-total"><span>{o.platformFee ? 'Masuk ke rekening' : !market && o.paymentMethod === 'COD' ? 'Total COD' : 'Total'}</span><span>{formatNTDShort(o.totalPrice || 0)}</span></div>
+                {nominalNote(o) && <p className="kbi-sd-sub">{nominalNote(o)}</p>}
               </div>
             )}
             {past && <div className="kbi-sd-detail__past"><h3>Riwayat pembeli</h3><p>{past}</p></div>}

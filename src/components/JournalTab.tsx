@@ -18,6 +18,10 @@ import { db, handleFirestoreError, OperationType, auth } from '../lib/firebase';
 import { fetchCurrentExchangeRate } from '../lib/period-closing-utils';
 import { FALLBACK_IDR_PER_NTD } from '../lib/exchangeRateConstants';
 import { useAuth } from '../lib/auth-context';
+import { logActivityIn } from '../lib/activity-logger';
+
+/** Total debit jurnal, untuk catatan kegiatan */
+const journalSum = (j?: { lines?: { debit?: number }[] } | null) => `NT$ ${(((j?.lines || []).reduce((n, l) => n + (l.debit || 0), 0)) / 100).toLocaleString('en-US')}`;
 import { JournalEntry, CoaAccount, JournalEntryLine, AuditLogEntry } from '../types';
 import { DateRangePicker } from './ui/DateRangePicker';
 import { 
@@ -1079,6 +1083,7 @@ export const JournalTab: React.FC<JournalTabProps> = ({ setTab }) => {
             after: null
           };
           batch.set(auditRef, auditEntry);
+          logActivityIn(batch, { action: 'DELETE', entityType: 'JURNAL', entityId: id, code: id, details: `Jurnal dihapus: ${entry?.description || ''}`, before: journalSum(entry), sensitive: true });
           await batch.commit();
 
           showJournalAlert(
@@ -1283,6 +1288,14 @@ export const JournalTab: React.FC<JournalTabProps> = ({ setTab }) => {
           };
           batch.set(auditRef, auditEntry);
         }
+      }
+      {
+        const old = editingId ? journals.find(j => j.id === editingId) : null;
+        logActivityIn(batch, {
+          action: editingId ? 'UPDATE' : 'CREATE', entityType: 'JURNAL', entityId: newId, code: newId,
+          details: `${editingId ? 'Jurnal diubah' : 'Jurnal manual dibuat'}: ${entryPayload.description}`,
+          before: old ? journalSum(old) : undefined, after: journalSum(entryPayload), sensitive: true,
+        });
       }
 
       await batch.commit();

@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { useAuth } from '../lib/auth-context';
 import { useSettings } from '../lib/use-settings';
 import { motion, AnimatePresence } from 'motion/react';
+
+const LAPORAN_IDS = ['daily-report', 'report-sales-detail', 'report-user-activity'];
 import { 
   BookOpen, 
   ShoppingCart, 
@@ -22,7 +24,6 @@ import {
   Scale,
   Truck,
   Building,
-  BarChart3,
   LineChart,
   Receipt,
   TrendingUp,
@@ -55,7 +56,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const { branding } = useSettings();
   const [isAccountingOpen, setIsAccountingOpen] = useState(currentTab === 'financial');
   const [isDoubleEntryOpen, setIsDoubleEntryOpen] = useState(currentTab === 'coa' || currentTab === 'journal' || currentTab === 'closing' || currentTab === 'ledger-summary' || currentTab === 'trial-balance' || currentTab === 'audit-log');
-  const [isReportOpen, setIsReportOpen] = useState(currentTab === 'report-sales-detail' || currentTab === 'report-user-activity');
   const [isExpensesOpen, setIsExpensesOpen] = useState(currentTab === 'perlengkapan' || currentTab === 'iklan' || currentTab === 'partners' || currentTab === 'beban-lainnya');
   const [isOnline, setIsOnline] = useState(() => typeof window !== 'undefined' ? window.navigator.onLine : true);
 
@@ -89,11 +89,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
     }
   }, [currentTab]);
 
-  useEffect(() => {
-    if (currentTab === 'report-sales-detail' || currentTab === 'report-user-activity') {
-      setIsReportOpen(true);
-    }
-  }, [currentTab]);
 
   const hasPerm = (key: string) => {
     if (key === 'settings') return true;
@@ -113,7 +108,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const menuItems = [
     { id: 'dashboard', label: 'Dashboard', icon: Grid },
-    { id: 'daily-report', label: 'Laporan Harian', icon: LineChart },
+    // Satu menu Laporan; isinya tiga tab dengan izin masing-masing (lihat laporan/LaporanTab.tsx)
+    { id: LAPORAN_IDS.find((id) => hasPerm(id)) || 'daily-report', label: 'Laporan', icon: LineChart },
     { id: 'catalog', label: 'Katalog Buku', icon: BookOpen },
     { id: 'sales', label: 'Sales Orders', icon: ShoppingCart },
     { id: 'purchases', label: 'Purchase Orders', icon: Package },
@@ -210,7 +206,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <nav className={`flex-1 p-3 ${sidebarHidden ? 'flex flex-col items-center space-y-3' : 'space-y-1'} overflow-y-auto`}>
         {menuItems.map((item) => {
           const Icon = item.icon;
-          const isActive = currentTab === item.id;
+          const isActive = currentTab === item.id || (item.label === 'Laporan' && LAPORAN_IDS.includes(currentTab));
           return (
             <button
               id={`nav-${item.id}`}
@@ -601,86 +597,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </button>
         )}
 
-        {/* Accordion Report section */}
-        {(hasPerm('report-sales-detail') || hasPerm('report-user-activity')) && (
-        <div className="flex flex-col space-y-1">
-          <button
-            id="nav-reports"
-            onClick={() => setIsReportOpen(!isReportOpen)}
-            className={sidebarHidden
-              ? `h-10 w-10 flex items-center justify-center rounded-lg transition duration-200 select-text relative mt-1 ${
-                  (currentTab === 'report-sales-detail' || currentTab === 'report-user-activity')
-                    ? 'bg-indigo-50/50 dark:bg-indigo-950/15 text-indigo-600 dark:text-indigo-400 border border-indigo-200/55 dark:border-indigo-900/30 shadow-xs' 
-                    : 'text-neutral-550 dark:text-neutral-400 hover:bg-neutral-100/50 dark:hover:bg-neutral-850/45 hover:text-neutral-900 dark:hover:text-white'
-                }`
-              : `relative w-full flex items-center justify-between py-2.5 rounded-r-full text-sm transition duration-200 select-text mt-1 ${
-                  (currentTab === 'report-sales-detail' || currentTab === 'report-user-activity')
-                    ? 'pl-6 pr-3 font-semibold text-indigo-600 dark:text-indigo-400 bg-indigo-50/50 dark:bg-indigo-950/15' 
-                    : 'px-3 font-medium text-neutral-500 dark:text-neutral-400 hover:bg-neutral-100/50 dark:hover:bg-neutral-850/40 hover:text-neutral-950 dark:hover:text-white'
-                }`
-            }
-            title={sidebarHidden ? 'Report' : undefined}
-          >
-            {!sidebarHidden && (currentTab === 'report-sales-detail' || currentTab === 'report-user-activity') && (
-              <div className="absolute left-0 top-1.5 bottom-1.5 w-1 bg-indigo-550 rounded-r" style={{ width: '4px' }} />
-            )}
-            <div className="flex items-center gap-3 min-w-0">
-              <BarChart3 className={`h-4.5 w-4.5 transition duration-150 ${(currentTab === 'report-sales-detail' || currentTab === 'report-user-activity') ? 'text-indigo-500 dark:text-indigo-400' : 'text-neutral-400 group-hover:text-neutral-905'}`} />
-              {!sidebarHidden && <span className="truncate">Report</span>}
-            </div>
-            {!sidebarHidden && (
-              <ChevronDown className={`h-4 w-4 text-neutral-400 transition-transform duration-200 shrink-0 ${isReportOpen ? 'rotate-180' : ''}`} />
-            )}
-          </button>
-
-          <AnimatePresence initial={false}>
-            {isReportOpen && (
-              <motion.div
-                initial={{ height: 0, opacity: 0 }}
-                animate={{ height: "auto", opacity: 1 }}
-                exit={{ height: 0, opacity: 0 }}
-                transition={{ duration: 0.25, ease: "easeInOut" }}
-                className={`flex flex-col space-y-1 overflow-hidden ${sidebarHidden ? 'items-center pt-1 pb-2' : 'pl-4 pb-2'}`}
-              >
-                {[
-                  { id: 'report-sales-detail', label: 'Laporan Rincian Penjualan', show: hasPerm('report-sales-detail') },
-                  { id: 'report-user-activity', label: 'Kegiatan User', show: hasPerm('report-user-activity') }
-                ].filter(sub => sub.show).map((sub) => {
-                  const isSubActive = currentTab === sub.id;
-                  return (
-                    <button
-                      key={sub.id}
-                      id={`nav-reports-${sub.id}`}
-                      onClick={() => {
-                        setTab(sub.id);
-                      }}
-                      className={sidebarHidden
-                        ? `h-9 w-9 flex items-center justify-center rounded-lg transition duration-200 text-sm select-text relative ${
-                            isSubActive
-                              ? 'bg-indigo-50/50 dark:bg-indigo-950/15 text-indigo-600 dark:text-indigo-400 border border-indigo-200/55 dark:border-indigo-900/30 table-cell-shadow'
-                              : 'text-neutral-550 dark:text-neutral-400 hover:bg-neutral-100/50 dark:hover:bg-neutral-850/45'
-                          }`
-                        : `relative w-full flex items-center gap-2.5 py-1.5 pl-6 pr-3 rounded-r-full text-xs transition duration-200 select-text ${
-                            isSubActive
-                              ? 'font-bold text-indigo-600 dark:text-indigo-400 bg-indigo-50/30 dark:bg-indigo-950/10'
-                              : 'font-medium text-neutral-500 dark:text-neutral-400 hover:bg-neutral-100/30 dark:hover:bg-neutral-850/30 hover:text-neutral-950 dark:hover:text-white'
-                          }`
-                      }
-                      title={sub.label}
-                    >
-                      {!sidebarHidden && isSubActive && (
-                        <div className="absolute left-0 top-1 bottom-1 w-0.5 rounded-r bg-indigo-500" style={{ width: '3px' }} />
-                      )}
-                      <div className={`w-1.5 h-1.5 rounded-full shrink-0 ${isSubActive ? 'bg-indigo-500' : 'bg-neutral-400 dark:bg-neutral-600'}`} />
-                      {!sidebarHidden && <span className="truncate">{sub.label}</span>}
-                    </button>
-                  );
-                })}
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
-        )}
 
         {/* CS AI (khusus owner): latih agent AI LINE CS */}
         {hasPerm('cs-ai') && (

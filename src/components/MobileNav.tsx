@@ -145,7 +145,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
   const getTabTitle = () => {
     switch (currentTab) {
       case 'dashboard': return branding.namaUsaha || 'KangenBukuIndo';
-      case 'daily-report': return 'Laporan Harian';
+      case 'daily-report': return 'Laporan';
       case 'catalog': return 'Katalog Buku';
       case 'sales': return 'Sales Orders';
       case 'purchases': return 'Purchase Orders';
@@ -175,8 +175,8 @@ export const MobileNav: React.FC<MobileNavProps> = ({
       case 'ongkir': return 'Ongkos Kirim';
       case 'beban-lainnya': return 'Beban Lainnya';
       case 'partners': return 'Business Partners / Reseller';
-      case 'report-sales-detail': return 'Laporan Rincian Penjualan';
-      case 'report-user-activity': return 'Kegiatan User';
+      case 'report-sales-detail': return 'Laporan';
+      case 'report-user-activity': return 'Laporan';
       case 'user-management': return 'Manajemen Pengguna';
       case 'cs-ai': return 'CS AI';
       case 'settings': return 'Pengaturan Usaha';
@@ -197,7 +197,6 @@ export const MobileNav: React.FC<MobileNavProps> = ({
 
   const operasional = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'daily-report', label: 'Laporan Harian', icon: LineChart },
     { id: 'sales', label: 'Sales Orders', icon: ShoppingCart },
     { id: 'purchases', label: 'Purchase Orders', icon: Package },
     { id: 'freight-in', label: 'Freight In', icon: Truck },
@@ -240,7 +239,9 @@ export const MobileNav: React.FC<MobileNavProps> = ({
 
   const heroCatalog = hasPerm('catalog') && matches('Katalog Buku');
   const heroFreight = hasPerm('freight-in') && matches('Freight In');
-  const showLaporan = (hasPerm('report-sales-detail') && matches('Laporan Rincian Penjualan')) || (hasPerm('report-user-activity') && matches('Kegiatan User'));
+  const laporan = ([['daily-report', 'Ringkasan usaha'], ['report-sales-detail', 'Penjualan'], ['report-user-activity', 'Kegiatan user']] as const)
+    .filter(([id, label]) => hasPerm(id) && (matches(label) || matches('Laporan')));
+  const showLaporan = laporan.length > 0;
   const showUsers = hasPerm('user-management') && matches('Manajemen User');
   const showCsAi = hasPerm('cs-ai') && matches('CS AI');
   const showSettings = matches('Pengaturan Usaha');
@@ -681,26 +682,17 @@ export const MobileNav: React.FC<MobileNavProps> = ({
                 <div style={{ ['--m-legend' as any]: 'var(--m-gold)' }}>
                   <div className="kbi-msheet__legend">Laporan</div>
                   <div className="kbi-msheet__grid">
-                    {hasPerm('report-sales-detail') && matches('Laporan Rincian Penjualan') && (
+                    {laporan.map(([id, label]) => (
                       <button
+                        key={id}
                         type="button"
-                        onClick={() => handleNavigate('report-sales-detail')}
-                        className={`kbi-mtile kbi-mtile--wide t-forest ${currentTab === 'report-sales-detail' ? 'is-active' : ''}`}
+                        onClick={() => handleNavigate(id)}
+                        className={`kbi-mtile t-forest ${currentTab === id ? 'is-active' : ''}`}
                       >
-                        <span className="kbi-mtile__glyph"><BarChart3 className="w-4 h-4" /></span>
-                        <span className="kbi-mtile__label">Laporan Rincian Penjualan</span>
+                        <span className="kbi-mtile__glyph">{id === 'report-user-activity' ? <BarChart3 className="w-4 h-4" /> : <LineChart className="w-4 h-4" />}</span>
+                        <span className="kbi-mtile__label">{label}</span>
                       </button>
-                    )}
-                    {hasPerm('report-user-activity') && matches('Kegiatan User') && (
-                      <button
-                        type="button"
-                        onClick={() => handleNavigate('report-user-activity')}
-                        className={`kbi-mtile kbi-mtile--wide t-forest ${currentTab === 'report-user-activity' ? 'is-active' : ''}`}
-                      >
-                        <span className="kbi-mtile__glyph"><BarChart3 className="w-4 h-4" /></span>
-                        <span className="kbi-mtile__label">Kegiatan User</span>
-                      </button>
-                    )}
+                    ))}
                   </div>
                 </div>
               )}

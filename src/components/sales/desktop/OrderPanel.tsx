@@ -2,6 +2,7 @@
 import React from 'react';
 import { Copy, Loader2, MoreHorizontal, X } from 'lucide-react';
 import { formatDiscount, formatNTD, formatNTDShort } from '../../../lib/decimal-utils';
+import { nominalNote } from '../../../lib/receivables';
 import { displayCode, displayName, mainAction, menuActions, missingText, orderFacts, orderSteps, rowText, type Row } from '../../../lib/sales-row-view';
 import { isUnpaidTransferOrder } from '../../../lib/db-helpers';
 import type { RowView } from './OrderRow';
@@ -84,6 +85,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({ row, view, coverOfBook, 
             </>
           )}
           <div className="is-total"><span>Total</span><span>{formatNTDShort(order.totalPrice || 0)}</span></div>
+          {nominalNote(order) && <p className="kbi-sd-sub">{nominalNote(order)}</p>}
         </div>
       )}
 

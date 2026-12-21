@@ -24,6 +24,7 @@ import {
 import { DateRangePicker } from './ui/DateRangePicker';
 import { formatIDR, formatNTD } from '../lib/decimal-utils';
 import { fetchCurrentExchangeRate, isPeriodClosed, getYearMonth } from '../lib/period-closing-utils';
+import { logActivity } from '../lib/activity-logger';
 import { ensureAutoAccountExists, AUTO_ACCOUNTS, getLiveAutoAccounts, AutoAccount } from '../lib/journalAuto';
 import { 
   Building2, 
@@ -578,6 +579,7 @@ export const BankKasTab: React.FC<BankKasTabProps> = ({ setTab }) => {
       };
 
       await setDoc(doc(db, 'bankReconciliations', id), recItem);
+      logActivity({ action: 'CREATE', entityType: 'BANK_KAS', entityId: id, details: `Rekonsiliasi ${recAccountCode === '1101' ? 'kas NT$' : 'kas Rupiah'}: ${isMatch ? 'seimbang' : 'ada selisih'}`, sensitive: !isMatch });
       setIsReconcileModalOpen(false);
       setRecStatementBalance('');
       setRecNotes('');
@@ -691,6 +693,7 @@ export const BankKasTab: React.FC<BankKasTabProps> = ({ setTab }) => {
       setAmountFromInput('');
       setAmountToInput('');
       setTransferNotes('');
+      logActivity({ action: 'CREATE', entityType: 'BANK_KAS', entityId: journalId, code: journalId, details: `Transfer kas: ${desc}` });
       alert('Transfer Kas/Valas Berhasil Diposting ke Jurnal!');
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, 'journalEntries');
@@ -1929,6 +1932,7 @@ export const BankKasTab: React.FC<BankKasTabProps> = ({ setTab }) => {
                   setDeletingBankConfirm(null);
                   try {
                     await deleteDoc(doc(db, 'bankAccounts', id));
+                    logActivity({ action: 'DELETE', entityType: 'BANK_KAS', entityId: id, details: 'Rekening bank dihapus', sensitive: true });
                     if (editingBankId === id) handleResetBankForm();
                   } catch (err) {
                     handleFirestoreError(err, OperationType.DELETE, 'bankAccounts');

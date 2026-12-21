@@ -9,6 +9,10 @@ import { formatInputWithCommas, cleanCommas } from '../lib/decimal-utils';
 import { isPeriodClosed, fetchCurrentExchangeRate } from '../lib/period-closing-utils';
 import { TrendingUp } from 'lucide-react';
 import './IncomeTab.css';
+import { logActivity } from '../lib/activity-logger';
+
+const soCode = (o: any) => `#${String(o?.orderCode || o?.id || '').replace(/^#+/, '')}`;
+const ntdText = (cents: number) => `NT$ ${((cents || 0) / 100).toLocaleString('en-US')}`;
 
 type Cell = { r: number; c: number };
 type GridRow = { code: string; amount: string; status?: 'success'|'partial'|'error'|null; msg?: string };
@@ -279,6 +283,7 @@ export const IncomeTab: React.FC = () => {
           updatedAt: Timestamp.now()
         });
       });
+      logActivity({ action: 'DELETE', entityType: 'BANK_KAS', entityId: order.id, code: soCode(order), details: `Penerimaan transfer dibatalkan · ${order.customerName || ''}`.replace(/ · $/, ''), before: ntdText(order.amountPaid || 0), sensitive: true });
       setReverseModalData(null);
     } catch (err: any) {
       console.error(err);
@@ -539,6 +544,7 @@ export const IncomeTab: React.FC = () => {
           refId: selectedItem.id
         });
       });
+      logActivity({ action: 'CREATE', entityType: 'BANK_KAS', entityId: selectedItem.id, code: soCode(selectedItem), details: `Transfer diterima · ${selectedItem.customerName || ''}`.replace(/ · $/, ''), after: ntdText(receivedCents) });
 
       setConfirmDiffData(null);
       handleClosePaymentModal();
@@ -805,6 +811,8 @@ export const IncomeTab: React.FC = () => {
           newGrid[op.r].status = 'success';
         }
       });
+      const okCount = newGrid.filter((g: any) => g.status === 'success').length;
+      if (okCount) logActivity({ action: 'CREATE', entityType: 'BANK_KAS', entityId: 'bulk', details: `Transfer diterima sekaligus: ${okCount} order` });
 
       setGrid(newGrid);
     } catch (err: any) {

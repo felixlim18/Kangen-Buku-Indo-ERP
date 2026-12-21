@@ -115,6 +115,8 @@ export interface SalesOrder {
   isUnpaid?: boolean;
   amountPaid?: number; // cents
   paymentTermsDays?: 30 | 60 | 90; // Umur piutang, hanya relevan untuk paymentMethod COD
+  /** Nominal yang diubah dari Piutang Usaha; selisihnya sudah masuk `discount` dan `totalPrice` */
+  nominalChanges?: { id: string; date: string; from: number; to: number; note: string; by: string; at?: any }[];
   dueDate?: string; // YYYY-MM-DD, dihitung dari completedAt + paymentTermsDays saat SO diselesaikan
   customerNote?: string;
   orderNumber?: string;
@@ -539,8 +541,18 @@ export interface UserActivityLog {
   userEmail: string;
   userDisplayName: string;
   userRole: string; // 'owner' | 'staff' | 'admin' | etc
-  action: 'CREATE' | 'UPDATE' | 'DELETE';
-  entityType: 'SALES_ORDER' | 'PURCHASE_ORDER' | 'CATALOG';
+  action: ActivityAction;
+  entityType: ActivityEntity;
   entityId: string;
   details?: string;
+  /** Kode yang dibaca orang, mis. #S2612001 */
+  code?: string;
+  before?: string;
+  after?: string;
+  /** Perlu dicek owner (hapus, ubah harga/nominal, jurnal manual) */
+  sensitive?: boolean;
 }
+
+/** STATUS = SO pindah tahap (dikemas, dikirim, batal, return, dikembalikan); COMPLETE = SO selesai */
+export type ActivityAction = 'CREATE' | 'UPDATE' | 'DELETE' | 'STATUS' | 'COMPLETE';
+export type ActivityEntity = 'SALES_ORDER' | 'PURCHASE_ORDER' | 'CATALOG' | 'STOK' | 'PIUTANG' | 'BANK_KAS' | 'JURNAL';

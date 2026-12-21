@@ -1,61 +1,91 @@
 import { db } from './firebase';
-import { collection, addDoc, serverTimestamp, writeBatch, doc } from 'firebase/firestore';
-import { UserActivityLog } from '../types';
+import { collection, addDoc, serverTimestamp, doc } from 'firebase/firestore';
+import type { ActivityAction, ActivityEntity, UserActivityLog } from '../types';
 
+/**
+ * Siapa yang sedang memakai aplikasi. Diisi AuthProvider, supaya fungsi di lib (selesaikan SO, kirim, ubah nominal)
+ * bisa mencatat kegiatan tanpa harus menerima data user satu per satu.
+ */
+interface Actor { email: string; name: string; role: string }
+let actor: Actor | null = null;
+export const setActivityActor = (a: Actor | null) => { actor = a; };
+
+export interface ActivityInput {
+  action: ActivityAction;
+  entityType: ActivityEntity;
+  entityId: string;
+  /** Kode yang dibaca orang, mis. #S2612001 */
+  code?: string;
+  details?: string;
+  before?: string;
+  after?: string;
+  /** Perlu dicek owner: hapus, ubah harga/nominal, jurnal manual */
+  sensitive?: boolean;
+}
+
+const clean = (o: Record<string, any>) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== ''));
+const build = (p: ActivityInput, who: Actor) => clean({
+  timestamp: serverTimestamp(),
+  userEmail: who.email,
+  userDisplayName: who.name || who.email,
+  userRole: who.role || 'staff',
+  action: p.action,
+  entityType: p.entityType,
+  entityId: p.entityId,
+  code: p.code,
+  details: p.details,
+  before: p.before,
+  after: p.after,
+  sensitive: p.sensitive || undefined,
+}) as UserActivityLog;
+
+/** Catat satu kegiatan. Tidak pernah melempar error: gagal mencatat tidak boleh menggagalkan pekerjaan aslinya. */
+export const logActivity = (p: ActivityInput): void => {
+  if (!actor?.email) return;
+  addDoc(collection(db, 'userActivities'), build(p, actor)).catch((e) => console.error('Gagal mencatat kegiatan:', e));
+};
+
+/** Sama, tapi ikut di dalam batch yang sudah ada */
+export const logActivityIn = (batch: { set: (ref: any, data: any) => any }, p: ActivityInput): void => {
+  if (!actor?.email) return;
+  batch.set(doc(collection(db, 'userActivities')), build(p, actor));
+};
+
+/** Cara lama (Katalog, PO, Stok minimum). Nama kosong diganti nama dari profil yang sedang masuk. */
 export const logUserActivity = async (
   userEmail: string,
   userDisplayName: string,
   userRole: string,
-  action: 'CREATE' | 'UPDATE' | 'DELETE',
-  entityType: 'SALES_ORDER' | 'PURCHASE_ORDER' | 'CATALOG',
+  action: ActivityAction,
+  entityType: ActivityEntity,
   entityId: string,
-  details?: string
+  details?: string,
+  extra: Pick<ActivityInput, 'code' | 'before' | 'after' | 'sensitive'> = {},
 ) => {
-  if (!userEmail) return;
-
+  const email = userEmail || actor?.email || '';
+  if (!email) return;
   try {
-    const newLog: UserActivityLog = {
-      timestamp: serverTimestamp(),
-      userEmail,
-      userDisplayName: userDisplayName || userEmail,
-      userRole: userRole || 'staff',
-      action,
-      entityType,
-      entityId,
-      details,
-    };
-    await addDoc(collection(db, 'userActivities'), newLog);
+    await addDoc(collection(db, 'userActivities'), build({ action, entityType, entityId, details, ...extra }, {
+      email, name: userDisplayName || (actor?.email === email ? actor.name : '') || email, role: userRole || actor?.role || 'staff',
+    }));
   } catch (error) {
-    console.error("Error logging user activity:", error);
+    console.error('Error logging user activity:', error);
   }
 };
 
-/**
- * Helper to log activity when part of a batch transaction
- */
 export const logUserActivityBatch = (
-  batch: any, // WriteBatch
+  batch: any,
   userEmail: string,
   userDisplayName: string,
   userRole: string,
-  action: 'CREATE' | 'UPDATE' | 'DELETE',
-  entityType: 'SALES_ORDER' | 'PURCHASE_ORDER' | 'CATALOG',
+  action: ActivityAction,
+  entityType: ActivityEntity,
   entityId: string,
-  details?: string
+  details?: string,
 ) => {
-  if (!userEmail) return;
-
-  const newLog: UserActivityLog = {
-    timestamp: serverTimestamp(),
-    userEmail,
-    userDisplayName: userDisplayName || userEmail,
-    userRole: userRole || 'staff',
-    action,
-    entityType,
-    entityId,
-    details,
-  };
-  
-  const activityRef = doc(collection(db, 'userActivities'));
-  batch.set(activityRef, newLog);
+  const email = userEmail || actor?.email || '';
+  if (!email) return;
+  batch.set(doc(collection(db, 'userActivities')), build({ action, entityType, entityId, details }, {
+    email, name: userDisplayName || (actor?.email === email ? actor.name : '') || email, role: userRole || actor?.role || 'staff',
+  }));
 };

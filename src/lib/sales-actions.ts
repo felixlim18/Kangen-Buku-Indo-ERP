@@ -10,6 +10,7 @@ import {
 import { db } from './firebase';
 import { sanitizeResiNumber } from './sales-logistics-utils';
 import { getKemasItems, getOrderResi, getResiSource } from './sales-queue';
+import { logSoWith } from './so-activity';
 
 const patchOrder = (id: string, data: Record<string, unknown>) =>
   updateDoc(doc(db, 'salesOrders', id), { ...data, updatedAt: Timestamp.now() });
@@ -46,6 +47,7 @@ export const shipOrder = async (o: SalesOrder, resi: string, shippingDate: Date,
       arrangedAt: Timestamp.now(),
     },
   });
+  logSoWith(o, 'STATUS', 'Dikirim');
 };
 
 /** Kembalikan order satu langkah: Dikemas ke Pending, Dikirim ke Dikemas, Selesai/Return ke Dikirim, Cancel ke asalnya. */

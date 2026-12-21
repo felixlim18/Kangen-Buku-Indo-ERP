@@ -38,7 +38,7 @@ export interface ListDef {
 }
 
 export const LISTS: Record<ListId, ListDef> = {
-  channel: { title: 'Sumber orderan', about: 'Dari mana pembeli memesan. Dipakai di form order dan Laporan Harian.', addLabel: 'Tambah sumber', one: 'sumber orderan', unit: 'order', prefix: 'config_channel_', field: 'platformChannel' },
+  channel: { title: 'Sumber orderan', about: 'Dari mana pembeli memesan. Dipakai di form order dan Laporan.', addLabel: 'Tambah sumber', one: 'sumber orderan', unit: 'order', prefix: 'config_channel_', field: 'platformChannel' },
   marketplace: { title: 'Marketplace', about: 'Pilihan platform di form order saat jenisnya Marketplace.', addLabel: 'Tambah marketplace', one: 'marketplace', unit: 'order', prefix: 'config_marketplace_', field: 'platformOrder' },
   platform: { title: 'Platform order', about: 'Tempat order dibuat, dengan cara bayar yang boleh dipilih.', addLabel: 'Tambah platform', one: 'platform order', unit: 'order', prefix: 'config_platform_', field: 'platformOrder' },
   logistik: { title: 'Opsi pengiriman', about: 'Kurir dan toko ambil, dengan platform yang boleh memakainya.', addLabel: 'Tambah pengiriman', one: 'opsi pengiriman', unit: 'order', prefix: 'config_logistik_', field: 'pickupLogistics' },

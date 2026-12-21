@@ -18,6 +18,7 @@ import {
   addDoc
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './firebase';
+import { logSo } from './so-activity';
 import { 
   Book, 
   Category, 
@@ -347,6 +348,7 @@ export async function packSalesOrderTransaction(
         updatedAt: Timestamp.now()
       });
     });
+    logSo(orderId, 'STATUS', 'Dikemas');
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
     throw error;
@@ -857,6 +859,7 @@ export async function completeSalesOrderTransaction(
         }
       }
     });
+    logSo(orderId, 'COMPLETE', 'Selesai');
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
     throw error;
@@ -871,6 +874,8 @@ export async function completeSalesOrderTransaction(
  */
 /** Jurnal penerimaan uang dari pembeli: tidak boleh ikut terhapus saat status order dibalik. */
 const PAYMENT_REF_TYPES = ['sales_order_payment', 'sales_order_transfer_payment'];
+
+const REVERSE_TEXT = { returned: 'Return', cancelled: 'Dibatalkan', draft: 'Dikembalikan ke Pending', packed: 'Dikembalikan ke Dikemas' } as const;
 
 export async function reverseSalesOrderTransaction(
   orderId: string, 
@@ -1030,6 +1035,7 @@ export async function reverseSalesOrderTransaction(
         }
       }
     });
+    logSo(orderId, 'STATUS', REVERSE_TEXT[targetStatus], { sensitive: targetStatus === 'cancelled' || targetStatus === 'returned' });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
     throw error;
@@ -1222,8 +1228,8 @@ export async function revertCompletedSalesOrderToShipped(
         collection(db, 'journalEntries'),
         where('refId', '==', orderId),
         // Jurnal "Tidak jadi dikirim" ikut dihapus: total order sudah dikurangi, jadi saat diselesaikan ulang
-        // jurnal pendapatannya sudah memakai nilai yang dikurangi.
-        where('refType', 'in', ['sales_order_completed', 'sales_order_tertinggal_cancel'])
+        // jurnal pendapatannya sudah memakai nilai yang dikurangi. Sama untuk nominal yang diubah dari Piutang Usaha.
+        where('refType', 'in', ['sales_order_completed', 'sales_order_tertinggal_cancel', 'sales_order_nominal'])
       )
     );
     const journalDocs = journalSnap.docs;
@@ -1336,6 +1342,7 @@ export async function revertCompletedSalesOrderToShipped(
         }
       }
     });
+    logSo(orderId, 'STATUS', 'Selesai dibatalkan, kembali ke Dikirim', { sensitive: true });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
     throw error;
@@ -1536,6 +1543,7 @@ export async function splitSalesOrderTransaction(
 
     await batch.commit();
 
+    logSo(parentOrderId, 'UPDATE', `Buku tertinggal dipisah ke ${childOrderCode}`);
     return { childOrderId, childOrderCode };
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
@@ -1740,6 +1748,7 @@ export async function processMarketplaceRefundTransaction(
     });
 
     await batch.commit();
+    logSo(orderId, 'STATUS', 'Refund marketplace, order dibatalkan', { sensitive: true });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
     throw error;
@@ -1890,6 +1899,7 @@ export async function revertDiambilToReturned(orderId: string, currentUserId: st
         updatedAt: Timestamp.now()
       });
     });
+    logSo(orderId, 'STATUS', 'Diambil dibatalkan, kembali ke Return');
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
     throw error;

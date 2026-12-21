@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import { User, signInWithPopup, signInWithRedirect, GoogleAuthProvider, signOut, onAuthStateChanged, signInWithEmailAndPassword } from 'firebase/auth';
 import { doc, getDoc, setDoc, onSnapshot } from 'firebase/firestore';
 import { auth, db, USE_EMULATOR } from './firebase';
+import { setActivityActor } from './activity-logger';
 
 interface AuthContextType {
   user: User | null;
@@ -28,6 +29,10 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<AuthContextType['profile']>(null);
+  // Pencatat kegiatan (activity-logger) perlu tahu siapa yang sedang bekerja.
+  useEffect(() => {
+    setActivityActor(profile ? { email: profile.email, name: profile.displayName, role: profile.role } : null);
+  }, [profile?.email, profile?.displayName, profile?.role]);
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
 

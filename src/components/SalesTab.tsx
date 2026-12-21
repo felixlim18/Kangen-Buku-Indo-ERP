@@ -61,6 +61,7 @@ import { SalesOrderMobileFilter } from './sales/SalesOrderMobileFilter';
 import { SalesDesktop, type OrderWindow, type SalesDesktopProps } from './sales/desktop/SalesDesktop';
 import { phoneDigits } from '../lib/order-buyers';
 import { displayCode } from '../lib/sales-row-view';
+import { logSoWith, soSummary } from '../lib/so-activity';
 import {
   Plus,
   Search,
@@ -2210,6 +2211,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
           // Explicitly NOT updating items, subtotal, discount, platformFee, totalPrice, partnerProfitShare
           try {
             await updateDoc(orderRef, metadataPayload);
+            logSoWith(editingOrder, 'UPDATE', 'Data order diubah');
             setIsNewOrderOpen(false);
             setEditingOrder(null);
             resetOrderForm();
@@ -2269,6 +2271,12 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
           if (latest?.orderNumber && latest.orderNumber === latest.iopenAutoOrder?.orderNo) updatePayload.orderNumber = latest.orderNumber;
         }
         await updateDoc(orderRef, updatePayload);
+        {
+          const next = { ...editingOrder, ...updatePayload } as SalesOrder;
+          const moved = soSummary(editingOrder) !== soSummary(next);
+          logSoWith(editingOrder, 'UPDATE', moved ? 'Isi order diubah' : 'Data order diubah',
+            moved ? { before: soSummary(editingOrder), after: soSummary(next), sensitive: (editingOrder.totalPrice || 0) !== (next.totalPrice || 0) } : {});
+        }
         rememberShopeeIds(cartItems);
         setIsNewOrderOpen(false);
         setEditingOrder(null);
@@ -2322,6 +2330,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
         };
 
         await setDoc(orderRef, orderPayload);
+        logSoWith({ ...(orderPayload as Partial<SalesOrder>), id: orderRef.id }, 'CREATE', options.isDraft ? 'Draft dibuat' : 'Dibuat', { after: soSummary(orderPayload as Partial<SalesOrder>) });
         rememberShopeeIds(cartItems);
 
         // Dispatch LINE notification asynchronously
@@ -2710,6 +2719,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
           createdBy: user?.uid || 'anonymous'
         });
         created++;
+        logSoWith({ id: orderId, orderCode, ...fields } as SalesOrder, 'CREATE', 'Ditarik dari Shopee');
         if (issues.length) needCheck.push(`${orderCode} (${o.sn}): ${issues.join('; ')}`);
       }
       const incomplete = res.expected != null && res.expected !== res.listed;
@@ -2985,6 +2995,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
         return;
       }
       await deleteDoc(doc(db, 'salesOrders', selectedOrderForDelete.id));
+      logSoWith(selectedOrderForDelete, 'DELETE', 'Dihapus', { before: soSummary(selectedOrderForDelete), sensitive: true });
       setSelectedOrderForDelete(null);
     } catch (err: any) {
       console.error("Error deleting order", err);

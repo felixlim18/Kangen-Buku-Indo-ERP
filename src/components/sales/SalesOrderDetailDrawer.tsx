@@ -23,7 +23,8 @@ import {
   FileText
 } from 'lucide-react';
 import { SalesOrder, Book } from '../../types';
-import { formatNTD } from '../../lib/decimal-utils';
+import { formatDiscount, formatNTD } from '../../lib/decimal-utils';
+import { nominalNote } from '../../lib/receivables';
 import { getEffectiveOrderLogistics } from '../../lib/sales-logistics-utils';
 
 interface SalesOrderDetailDrawerProps {
@@ -566,10 +567,10 @@ export const SalesOrderDetailDrawer: React.FC<SalesOrderDetailDrawerProps> = ({
                 </span>
               </div>
 
-              {!!order.discount && order.discount > 0 && (
+              {!!order.discount && (
                 <div className="flex items-center justify-between text-rose-500">
                   <span>Diskon Order</span>
-                  <span className="font-mono font-bold">−{formatNTD(order.discount)}</span>
+                  <span className="font-mono font-bold">{formatDiscount(order.discount)}</span>
                 </div>
               )}
 
@@ -592,6 +593,7 @@ export const SalesOrderDetailDrawer: React.FC<SalesOrderDetailDrawerProps> = ({
                   {formatNTD(order.totalPrice)}
                 </span>
               </div>
+              {nominalNote(order) && <p className="text-neutral-500 dark:text-neutral-400">{nominalNote(order)}</p>}
             </div>
 
             {/* 4. Timeline Status */}
