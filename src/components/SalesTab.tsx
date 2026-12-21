@@ -1,6 +1,6 @@
 import { apiFetch } from '../lib/api-fetch';
 import { toLocalDateStr } from '../lib/date-utils';
-import { getOrderDateMs, getShippedDateMs, getCompletedDateMs, getReturnedDateMs, getPackedDateMs, getCancelledDateMs, isDateInRange, isShippingDateFuture } from '../lib/order-dates';
+import { getOrderDateMs, getShippedDateMs, getCompletedDateMs, getReturnedDateMs, getPackedDateMs, getCancelledDateMs, isDateInRange, isShippingDateFuture, parseShippingDate, shortDate } from '../lib/order-dates';
 import { Drawer } from 'vaul';
 import { getNextJournalId } from '../lib/journalUtils';
 import Papa from 'papaparse';
@@ -62,6 +62,7 @@ import type { FilterModel } from './sales/desktop/FilterPanel';
 import { SalesDesktop, type OrderWindow, type SalesDesktopProps } from './sales/desktop/SalesDesktop';
 import { phoneDigits } from '../lib/order-buyers';
 import { displayCode } from '../lib/sales-row-view';
+import { ShipWindow } from './sales/desktop/ShipWindows';
 import { CompleteWindow, DeleteWindow, KemasWindow, PickedUpWindow, PreKemasWindow, RevertWindow, ReturnWindow } from './sales/desktop/ConfirmWindows';
 import type { KemasCheck } from './sales/desktop/ConfirmWindows';
 import { logSoWith, soSummary } from '../lib/so-activity';
@@ -879,6 +880,41 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
       await handleCloseProsesModal();
     } catch (err: any) {
       safeAlert(`Gagal konfirmasi pesanan: ${err.message}`);
+    } finally {
+      setIsProsesSubmitting(false);
+    }
+  };
+
+  const handleSaveProsesResi = async () => {
+    if (!selectedOrderForProses) return;
+    if (isProsesSubmitting) return;
+    const cleanResi = sanitizeResiNumber(prosesResi);
+    setIsProsesSubmitting(true);
+    try {
+      const orderRef = doc(db, 'salesOrders', selectedOrderForProses.id);
+      const finalOrderNo = selectedOrderForProses.orderNumber || '';
+      const updateData: any = {
+        orderNumber: finalOrderNo,
+        updatedAt: Timestamp.now()
+      };
+
+      if (cleanResi) {
+        updateData.shipment = {
+          orderNumber: finalOrderNo,
+          shippingNumber: cleanResi,
+          shippingDate: Timestamp.fromDate(new Date(prosesDate)),
+          arrangedAt: selectedOrderForProses.shipment?.arrangedAt || Timestamp.now()
+        };
+      }
+
+      await updateDoc(orderRef, updateData);
+
+      // Tutup modal sesuai kesepakatan 
+      await stopScanning();
+      setIsProsesConfirmOpen(false);
+      setSelectedOrderForProses(null);
+    } catch (err: any) {
+      safeAlert(`Gagal menyimpan perubahan: ${err.message}`);
     } finally {
       setIsProsesSubmitting(false);
     }
@@ -6189,6 +6225,30 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
       {isProsesConfirmOpen && selectedOrderForProses && (() => {
         const { early: isEarlyShipping, short: insufficientItemsList } = getShipBlockers(selectedOrderForProses, stockOf, new Date(prosesDate));
 
+        if (isDesktopTier) {
+          return (
+            <ShipWindow
+              order={selectedOrderForProses} courier={orderCourier(selectedOrderForProses)}
+              coverOf={(it) => it.bookCover || books.find(b => b.id === it.bookId)?.cover || ''} stockOf={stockOf}
+              resi={prosesResi} setResi={(v) => setProsesResi(v.toUpperCase().replace(/\s/g, ''))}
+              date={prosesDate} setDate={setProsesDate}
+              early={isEarlyShipping} askedDate={shortDate(parseShippingDate(selectedOrderForProses.estimatedShippingDate)?.getTime())}
+              short={insufficientItemsList.map((it) => it.name)}
+              busy={isProsesSubmitting} showAmount={canViewAmount} copied={copiedOrderNo}
+              onScan={() => setIsScanning(true)}
+              onCopyOrderNo={() => {
+                const orderNo = (selectedOrderForProses.orderNumber || selectedOrderForProses.orderCode || selectedOrderForProses.id || '').replace(/^#+/, '');
+                if (orderNo) {
+                  navigator.clipboard.writeText(orderNo);
+                  setCopiedOrderNo(true);
+                  setTimeout(() => setCopiedOrderNo(false), 2000);
+                }
+              }}
+              onSave={handleSaveProsesResi} onShip={handleConfirmKirim} onClose={handleCloseProsesModal}
+            />
+          );
+        }
+
         return createPortal(
           <div
             onClick={(e) => {
@@ -6423,39 +6483,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
                   <button
                     type="button"
                     disabled={isProsesSubmitting}
-                    onClick={async () => {
-                      if (isProsesSubmitting) return;
-                      const cleanResi = sanitizeResiNumber(prosesResi);
-                      setIsProsesSubmitting(true);
-                      try {
-                        const orderRef = doc(db, 'salesOrders', selectedOrderForProses.id);
-                        const finalOrderNo = selectedOrderForProses.orderNumber || '';
-                        const updateData: any = {
-                          orderNumber: finalOrderNo,
-                          updatedAt: Timestamp.now()
-                        };
-
-                        if (cleanResi) {
-                          updateData.shipment = {
-                            orderNumber: finalOrderNo,
-                            shippingNumber: cleanResi,
-                            shippingDate: Timestamp.fromDate(new Date(prosesDate)),
-                            arrangedAt: selectedOrderForProses.shipment?.arrangedAt || Timestamp.now()
-                          };
-                        }
-
-                        await updateDoc(orderRef, updateData);
-
-                        // Tutup modal sesuai kesepakatan 
-                        await stopScanning();
-                        setIsProsesConfirmOpen(false);
-                        setSelectedOrderForProses(null);
-                      } catch (err: any) {
-                        safeAlert(`Gagal menyimpan perubahan: ${err.message}`);
-                      } finally {
-                        setIsProsesSubmitting(false);
-                      }
-                    }}
+                    onClick={handleSaveProsesResi}
                     className="px-4 py-2 border border-brand-500 hover:bg-brand-50 text-xs font-bold rounded-lg text-brand-600 transition cursor-pointer"
                   >
                     Simpan

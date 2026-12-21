@@ -102,3 +102,27 @@
 .dark .kbi-sd-act__foot .kbi-sd-btn--danger { color: #1f0a08; }
 .kbi-sd-spin { animation: kbi-sd-spin .8s linear infinite; }
 @keyframes kbi-sd-spin { to { transform: rotate(360deg); } }
+
+/* ===== Jendela Kirim ===== */
+.kbi-sd-ship__title { flex: 1; min-width: 0; }
+.kbi-sd-ship__title h2 { overflow-wrap: anywhere; }
+.kbi-sd-ship__x { flex: none; border-color: transparent; }
+.kbi-sd-ship__cards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.kbi-sd-ship__card { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 10px; background: var(--sd-row); min-width: 0; }
+.kbi-sd-ship__card small { color: var(--sd-soft); font-size: 12.5px; }
+.kbi-sd-ship__card b { font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.kbi-sd-ship__card span { color: var(--sd-soft); font-size: 12.5px; overflow-wrap: anywhere; }
+.kbi-sd-ship__books { max-height: 190px; overflow-y: auto; }
+.kbi-sd-ship__books em { flex: none; font-style: normal; color: var(--sd-soft); font-variant-numeric: tabular-nums; font-size: 13px; }
+.kbi-sd-ship__badge { flex: none; font-style: normal; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.kbi-sd-ship__badge[data-tone='ok'] { background: #e6f4ec; color: var(--sd-green); }
+.kbi-sd-ship__badge[data-tone='bad'] { background: #fdecea; color: var(--sd-red); }
+.dark .kbi-sd-ship__badge[data-tone='ok'] { background: rgba(111, 207, 159, .14); }
+.dark .kbi-sd-ship__badge[data-tone='bad'] { background: rgba(247, 141, 131, .14); }
+.kbi-sd-ship__desc small { color: var(--sd-soft); font-size: 12.5px; }
+.kbi-sd-ship__desc p { white-space: pre-wrap; color: var(--sd-ink-2); }
+.kbi-sd-ship__resi { display: flex; gap: 8px; align-items: center; }
+.kbi-sd-ship__resi .kbi-sd-in { flex: 1; min-width: 0; font-variant-numeric: tabular-nums; }
+.kbi-sd-ship__no { display: flex; align-items: center; background: var(--sd-hover); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kbi-sd-ship__two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.kbi-sd-ship__foot .kbi-sd-btn--main { margin-right: auto; }
