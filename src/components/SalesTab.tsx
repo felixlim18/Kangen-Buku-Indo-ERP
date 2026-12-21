@@ -6513,7 +6513,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
         if (isDesktopTier && targetOrder) {
           return (
             <CompleteWindow
-              order={targetOrder} cover={coverOfOrder(targetOrder)} days={selesaiTermsDays} setDays={setSelesaiTermsDays}
+              order={targetOrder} cover={coverOfOrder(targetOrder)} courier={orderCourier(targetOrder)} days={selesaiTermsDays} setDays={setSelesaiTermsDays}
               blockedByUnpaidTransfer={blockedByUnpaidTransfer} busy={isSelesaiSubmitting}
               onClose={() => setConfirmingSelesaiOrderId(null)} onConfirm={() => handleConfirmSelesai(blockedByUnpaidTransfer)}
             />
@@ -6586,7 +6586,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
       {/* 3. Return "Diambil" Confirmation Modal */}
       {confirmingDiambilOrder && (isDesktopTier ? (
         <PickedUpWindow
-          order={confirmingDiambilOrder} cover={coverOfOrder(confirmingDiambilOrder)}
+          order={confirmingDiambilOrder} cover={coverOfOrder(confirmingDiambilOrder)} courier={orderCourier(confirmingDiambilOrder)}
           mode={selectedReturnMode} setMode={setSelectedReturnMode} busy={false}
           onClose={() => setConfirmingDiambilOrder(null)} onConfirm={handleProcessConfirmingDiambilOrder}
         />
@@ -7518,7 +7518,7 @@ createPortal(
           try { await runRevertConfirm(st); } finally { setRevertBusy(false); }
         };
         return st.kind === 'return' ? (
-          <ReturnWindow order={st.order!} cover={coverOfOrder(st.order!)} busy={revertBusy} onClose={() => setRevertConfirmState(null)} onConfirm={confirmRevert} />
+          <ReturnWindow order={st.order!} cover={coverOfOrder(st.order!)} courier={orderCourier(st.order!)} busy={revertBusy} onClose={() => setRevertConfirmState(null)} onConfirm={confirmRevert} />
         ) : (
           <RevertWindow order={st.order!} cover={coverOfOrder(st.order!)} target={st.target || ''} busy={revertBusy} onClose={() => setRevertConfirmState(null)} onConfirm={confirmRevert} />
         );
@@ -8108,7 +8108,7 @@ createPortal(
       {/* ================= MODAL: Konfirmasi Hapus Orderan ================= */}
       {selectedOrderForDelete && (isDesktopTier ? (
         <DeleteWindow
-          order={selectedOrderForDelete} cover={coverOfOrder(selectedOrderForDelete)} journals={deleteJournals}
+          order={selectedOrderForDelete} cover={coverOfOrder(selectedOrderForDelete)} courier={orderCourier(selectedOrderForDelete)} journals={deleteJournals}
           busy={isDeleteOrderSubmitting} onClose={() => setSelectedOrderForDelete(null)} onConfirm={handleConfirmDeleteOrder}
         />
       ) : (
