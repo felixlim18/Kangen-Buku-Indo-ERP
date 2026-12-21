@@ -10,3 +10,36 @@
 /* Tombol Proses Massal di deretan atas */
 .kbi-sd-btn--tint { border-color: var(--sd-tint-line); background: var(--sd-tint); color: var(--sd-tint-ink); }
 .kbi-sd-count { margin-left: 2px; padding: 1px 7px; border-radius: 999px; background: var(--sd-tint-ink); color: #fff; font-size: 11px; font-variant-numeric: tabular-nums; }
+
+/* ===== Panel Filter desktop ===== */
+.kbi-sd-filter {
+  position: absolute; top: calc(100% + 8px); right: 0; z-index: 30;
+  width: 560px; max-height: min(78vh, 720px); overflow-y: auto;
+  padding: 18px 20px; border-radius: 16px;
+  background: var(--sd-card, #fff); color: var(--sd-ink);
+  border: 1px solid var(--sd-line); box-shadow: var(--sd-shadow);
+}
+.kbi-sd-filter-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.kbi-sd-filter-head h2 { font-size: 18px; font-weight: 700; margin: 0; }
+.kbi-sd-filter-reset { background: none; border: 0; color: var(--sd-red); font-weight: 600; cursor: pointer; font-size: 14px; }
+.kbi-sd-filter section { padding: 12px 0; border-top: 1px solid var(--sd-line); }
+.kbi-sd-filter section h3 { font-size: 13px; font-weight: 700; color: var(--sd-ink-2); margin: 0 0 8px; }
+.kbi-sd-filter-group h4 { font-size: 12px; font-weight: 600; color: var(--sd-ink-2); margin: 6px 0 6px; }
+.kbi-sd-pills { display: flex; flex-wrap: wrap; gap: 8px; }
+.kbi-sd-pill {
+  height: 34px; padding: 0 14px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--sd-line); background: transparent; color: var(--sd-ink);
+  font-size: 14px; white-space: nowrap;
+}
+.kbi-sd-pill:hover { background: var(--sd-tint); }
+.kbi-sd-pill[aria-pressed='true'] { border: 1.5px solid var(--sd-solid); background: var(--sd-tint); color: var(--sd-tint-ink); font-weight: 600; }
+.kbi-sd-filter-date { margin-top: 10px; }
+.kbi-sd-filter-input { width: 100%; height: 40px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--sd-line); background: transparent; color: var(--sd-ink); font-size: 14px; }
+.kbi-sd-filter-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 14px; border-top: 1px solid var(--sd-line); font-size: 13px; color: var(--sd-ink-2); }
+
+/* Pil filter aktif di bawah header */
+.kbi-sd-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.kbi-sd-chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 6px 0 12px; border-radius: 999px; background: var(--sd-tint); color: var(--sd-tint-ink); border: 1px solid var(--sd-tint-line); font-size: 13px; font-weight: 600; max-width: 360px; }
+.kbi-sd-chip button { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; }
+.kbi-sd-chip button:hover { background: var(--sd-tint-line); }
+.kbi-sd-chips-clear { background: none; border: 0; color: var(--sd-red); font-weight: 600; font-size: 13px; cursor: pointer; }

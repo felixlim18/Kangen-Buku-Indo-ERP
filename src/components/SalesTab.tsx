@@ -58,6 +58,7 @@ import { useModalEsc, getModalOverlayClass, MODAL_TIERS } from '../lib/use-modal
 import { SalesOrderDetailDrawer } from './sales/SalesOrderDetailDrawer';
 import { SalesOrderMobileCard } from './sales/SalesOrderMobileCard';
 import { SalesOrderMobileFilter } from './sales/SalesOrderMobileFilter';
+import type { FilterModel } from './sales/desktop/FilterPanel';
 import { SalesDesktop, type OrderWindow, type SalesDesktopProps } from './sales/desktop/SalesDesktop';
 import { phoneDigits } from '../lib/order-buyers';
 import { displayCode } from '../lib/sales-row-view';
@@ -5036,6 +5037,16 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
     (name: string) => getChannelColor(name, resolvedChannels.find(c => (c.name || '').toLowerCase() === name.toLowerCase())),
     [resolvedChannels]
   );
+  const desktopFilter: FilterModel = {
+    date: { start: globalStartDate, end: globalEndDate, label: globalDateLabel, set: setDateRange },
+    lists: [
+      { key: 'platform', label: 'Platform order', groups: [{ options: filterPlatformOptions }], selected: appliedPlatform, set: (v) => { setPlatformFilterInput(v); setAppliedPlatform(v); } },
+      { key: 'sumber', label: 'Sumber order', groups: [{ label: 'Sumber orderan', options: filterChannelOptions }, { label: 'Kampanye iklan', options: filterCampaignOptions }], selected: appliedSumber, set: (v) => { setSumberFilterInput(v); setAppliedSumber(v); } },
+      { key: 'kirim', label: 'Pengiriman', groups: [{ options: filterCourierOptions }], selected: appliedCourier, set: (v) => { setCourierInput(v); setAppliedCourier(v); } },
+    ],
+    details: { value: appliedDetails, set: (v) => { setDetailsInput(v); setAppliedDetails(v); } },
+    reset: () => { handleResetAdvancedFilters(); setDateRange(null, null, 'Semua'); },
+  };
   const openOrderWindow = (key: OrderWindow, order: SalesOrder) => {
     switch (key) {
       case 'edit': return handleEditOrderClick(order);
@@ -5204,7 +5215,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
           canIncome={hasPerm('income')}
           initialQuery={globalSearch}
           filterCount={filterCount}
-          filterPanel={renderAdvancedFilter(true)}
+          filter={desktopFilter}
           pull={{
             busy: isPullingShopee,
             text: shopeePullProgress,

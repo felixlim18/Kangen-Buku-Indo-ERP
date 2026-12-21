@@ -23,6 +23,7 @@ import { getResolvedPlatform } from '../../../lib/shipping-order';
 // Sebelum komponennya: OrderWindows.css menimpa sebagian aturan dasar di sini
 import './SalesDesktop.css';
 import './ActionWindows.css';
+import { FilterPanel, type FilterModel } from './FilterPanel';
 import { OrderDetail } from './OrderDetail';
 import { OrderForm, type OrderFormProps } from './OrderForm';
 import { OrderPanel } from './OrderPanel';
@@ -51,7 +52,7 @@ export interface SalesDesktopProps {
   canIncome: boolean;
   initialQuery: string;
   filterCount: number;
-  filterPanel: React.ReactNode;
+  filter: FilterModel;
   pull: { busy: boolean; text: string; start: () => void; cancel?: () => void };
   /** Isi menu ⋯ atas; `run` menerima order yang sedang tampil (untuk Export CSV) */
   tools: { label: string; on?: boolean; run: (shown: SalesOrder[]) => void }[];
@@ -386,6 +387,19 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
     return () => document.removeEventListener('pointerdown', close);
   }, [menu]);
 
+  // Pil filter aktif di bawah header; tiap pil menghapus bagiannya saja
+  const chips: { key: string; title: string; text: string; clear: () => void }[] = [];
+  {
+    const f = props.filter;
+    const fmt = (d: Date | null) => (d ? d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) : '…');
+    if (f.date.start || f.date.end) {
+      const text = f.date.label && f.date.label !== 'Semua' ? f.date.label : `${fmt(f.date.start)} – ${fmt(f.date.end)}`;
+      chips.push({ key: 'tanggal', title: 'tanggal', text, clear: () => f.date.set(null, null, 'Semua') });
+    }
+    for (const l of f.lists) if (l.selected.length) chips.push({ key: l.key, title: l.label, text: l.selected.join(', '), clear: () => l.set([]) });
+    if (f.details.value.trim()) chips.push({ key: 'alamat', title: 'alamat', text: `"${f.details.value.trim()}"`, clear: () => f.details.set('') });
+  }
+
   // Esc menutup menu, lalu panel. Fase capture: saat jendela lain terbuka, Esc itu milik jendelanya.
   useEffect(() => {
     if (!menu && !openId) return;
@@ -463,9 +477,12 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
           />
           {query && <button type="button" className="kbi-sd-ghost" aria-label="Hapus pencarian" onClick={() => setQuery('')}><X size={16} /></button>}
         </div>
-        <button type="button" className="kbi-sd-btn kbi-sd-btn--big" data-on={filterCount > 0 || undefined} aria-expanded={showFilter} onClick={() => setShowFilter(!showFilter)}>
-          <SlidersHorizontal size={16} />Filter{filterCount > 0 && ` (${filterCount})`}
-        </button>
+        <span className="kbi-sd-more">
+          <button type="button" className="kbi-sd-btn kbi-sd-btn--big" data-kbi-sd-filter data-on={filterCount > 0 || undefined} aria-expanded={showFilter} onClick={() => setShowFilter(!showFilter)}>
+            <SlidersHorizontal size={16} />Filter{filterCount > 0 && ` (${filterCount})`}
+          </button>
+          {showFilter && <FilterPanel model={props.filter} count={visible.length} onClose={() => setShowFilter(false)} />}
+        </span>
         {canEdit && (
           <>
             <button type="button" className="kbi-sd-btn kbi-sd-btn--big" disabled={pull.busy} onClick={pull.start}>
@@ -486,7 +503,17 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
         )}
       </header>
 
-      {showFilter && props.filterPanel}
+      {chips.length > 0 && (
+        <div className="kbi-sd-chips" aria-label="Filter aktif">
+          {chips.map((c) => (
+            <span key={c.key} className="kbi-sd-chip">
+              {c.text}
+              <button type="button" aria-label={`Hapus filter ${c.title}`} onClick={c.clear}><X size={13} /></button>
+            </span>
+          ))}
+          <button type="button" className="kbi-sd-chips-clear" onClick={props.filter.reset}>Hapus semua</button>
+        </div>
+      )}
 
       <div className="kbi-sd-stages">
         <div role="group" aria-label="Tahap kerja">
