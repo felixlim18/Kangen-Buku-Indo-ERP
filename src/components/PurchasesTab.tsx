@@ -41,6 +41,7 @@ import { getPhysicalOnHandStockForBook } from '../lib/inventory-utils';
 import { buildPendingQueue } from '../lib/sales-queue';
 import { displayName } from '../lib/sales-row-view';
 import { byPosition, settingsNav, visibleItems } from '../lib/settings-lists';
+import { purchaseNav } from '../lib/purchase-nav';
 import { boughtMs, buyerNeeds, isOpenPo, NO_NEEDS, poCode, poLabel, poLeft, poRate, poResi, readyAfter } from '../lib/purchase-list';
 import { amountsOf, keptItems, marksShipped, type PoDraft, type PoLine } from '../lib/purchase-form';
 import { Toast, type ToastState } from './sales/desktop/parts';
@@ -147,6 +148,11 @@ export const PurchasesTab = ({ setTab }: { setTab?: (tab: string) => void }) => 
   /** Dibuka dari tautan di Jurnal: kotak cari langsung terisi */
   const [initialQuery] = useState(() => localStorage.getItem('search_po_filter') || '');
   useEffect(() => { localStorage.removeItem('search_po_filter'); }, []);
+
+  /** Datang dari Stok & Value: PO Baru langsung terbuka berisi buku yang dipilih, setelah platform dan katalog termuat */
+  const [buyLines, setBuyLines] = useState(() => purchaseNav.lines);
+  useEffect(() => { purchaseNav.lines = undefined; }, []);
+  useEffect(() => { if (buyLines && platforms.length && books.length) setPoWindow({ key: 'form', po: null }); }, [buyLines, platforms, books]);
 
   // ===== Stok dan order pembeli yang menunggu =====
   const stockOf = useMemo(() => {
@@ -3258,10 +3264,11 @@ export const PurchasesTab = ({ setTab }: { setTab?: (tab: string) => void }) => 
           purchaseOrders={purchaseOrders}
           needs={needs}
           stockOf={stockOf}
+          startLines={poWindow.po ? undefined : buyLines}
           onSave={handleSavePurchaseOrder}
           onSaved={(text) => setToast({ text })}
           onFixPrice={handleFixPrice}
-          onClose={() => setPoWindow(null)}
+          onClose={() => { setBuyLines(undefined); setPoWindow(null); }}
         />
       )}
       {poWindow?.key === 'receive' && (

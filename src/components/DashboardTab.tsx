@@ -55,6 +55,7 @@ import {
   calculateEquityModalAtDate
 } from '../lib/decimal-utils';
 import { getAllBooksStockData } from '../lib/inventory-utils';
+import { byShort, bySold, soldCounts, stockRows } from '../lib/stock-list';
 import { DashboardNote, DashboardTask, PricingTier, CoaAccount } from '../types';
 
 interface DashboardTabProps {
@@ -234,7 +235,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({ setTab }) => {
         console.error("Snapshot error:", err);
       }
     });
-    const unsubBooks = onSnapshot(collection(db, 'books'), (snap) => {
+    const unsubBooks = onSnapshot(collection(db, 'catalog'), (snap) => {
       setBooks(snap.docs.map(d => ({ id: d.id, ...d.data() })));
     }, err => {
       if (String(err).includes("Quota") || String(err).includes("quota")) {
@@ -594,17 +595,21 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({ setTab }) => {
 
   const totalCashCombinedNTD = ntdLedgerBalance + idrLedgerBalance;
 
-  // Canonical Real-time Stock Data across all books
-  const allBooksStock = useMemo(() => {
-    return getAllBooksStockData(
-      books,
+  // Buku perlu dibeli: aturan dan urutan yang sama dengan bagian "Perlu dibeli" di Stok & Value (lib/stock-list.ts).
+  // Koleksinya datang satu per satu. Sebelum semuanya ada, hitungannya salah (mis. order tanpa PO = semua minus).
+  const stockReady = [books, inventoryList, ledgerEntries, purchaseOrders, salesOrders].every(list => list.length > 0);
+  const { minusBooks, minBooks } = useMemo(() => {
+    const rows = stockReady ? stockRows(
+      getAllBooksStockData(books, inventoryList, ledgerEntries, purchaseOrders, salesOrders, damagedRecords),
       inventoryList,
-      ledgerEntries,
-      purchaseOrders,
-      salesOrders,
-      damagedRecords
-    );
-  }, [books, inventoryList, ledgerEntries, purchaseOrders, salesOrders, damagedRecords]);
+      soldCounts(salesOrders)
+    ) : [];
+    return {
+      minusBooks: rows.filter(r => r.kind === 'minus').sort(byShort),
+      minBooks: rows.filter(r => r.kind === 'min').sort(bySold)
+    };
+  }, [stockReady, books, inventoryList, ledgerEntries, purchaseOrders, salesOrders, damagedRecords]);
+  const booksToBuy = useMemo(() => [...minusBooks, ...minBooks], [minusBooks, minBooks]);
 
   // Financial Position
   const { modalEquity, revenueSelesaiNTD, labaBersihNTD, isBalanced } = useMemo(() => {
@@ -695,16 +700,6 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({ setTab }) => {
   }, [journals, selectedMonth, monthlySO, coaAccounts]);
 
   // Action Required Lists
-  const booksToBuy = useMemo(() => {
-    return allBooksStock.filter(b => {
-      const minSafety = b.minStok || b.minOrder || 0;
-      return b.stok <= minSafety || b.stok <= 0 || b.status === 'minus' || b.status === 'habis' || b.status === 'menipis';
-    }).sort((a, b) => {
-      const orderMap: Record<string, number> = { minus: 0, habis: 1, menipis: 2, aman: 3 };
-      return (orderMap[a.status] ?? 3) - (orderMap[b.status] ?? 3);
-    }).slice(0, 10);
-  }, [allBooksStock]);
-
   const packedSalesOrders = useMemo(() => {
     return salesOrders.filter(so => {
       if (so.status === 'cancelled' || so.status === 'completed' || so.isDraft) return false;
@@ -768,43 +763,29 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({ setTab }) => {
       }
     });
 
-    // 3. Stock Alerts from allBooksStock
-    const minusBooks = allBooksStock.filter(b => b.status === 'minus');
+    // 3. Stok: hanya yang perlu dibeli. Judul yang sekadar habis tidak diingatkan.
+    const beliTotal = (rows: typeof minusBooks) => formatNumber(rows.reduce((n, r) => n + r.beli, 0));
     if (minusBooks.length > 0) {
       list.push({
         sev: 'kritis',
         mod: 'Stok & Value',
         ic: 'box',
         t: `${minusBooks.length} judul buku stok minus`,
-        d: `Stok fisik negatif — kemungkinan ada penerimaan PO yang belum tercatat`,
+        d: `Pembeli menunggu, yang di jalan pun belum cukup · saran beli ${beliTotal(minusBooks)} buku`,
         act: 'Cek Stok',
         tabTarget: 'inventory'
       });
     }
 
-    const habisBooks = allBooksStock.filter(b => b.status === 'habis');
-    if (habisBooks.length > 0) {
+    if (minBooks.length > 0) {
       list.push({
         sev: 'perhatian',
         mod: 'Stok & Value',
         ic: 'box',
-        t: `${habisBooks.length} judul buku stok habis (0 pcs)`,
-        d: `Buku populer habis — disarankan buat PO pembelian baru`,
-        act: 'Buat PO',
-        tabTarget: 'purchases'
-      });
-    }
-
-    const menipisBooks = allBooksStock.filter(b => b.status === 'menipis');
-    if (menipisBooks.length > 0) {
-      list.push({
-        sev: 'info',
-        mod: 'Stok & Value',
-        ic: 'box',
-        t: `${menipisBooks.length} judul buku stok menipis`,
-        d: `Stok berada di bawah atau sama dengan safety stock`,
-        act: 'Katalog',
-        tabTarget: 'catalog'
+        t: `${minBooks.length} judul buku menyentuh stok minimum`,
+        d: `Sisanya sama dengan minimum atau kurang · saran beli ${beliTotal(minBooks)} buku`,
+        act: 'Cek Stok',
+        tabTarget: 'inventory'
       });
     }
 
@@ -841,7 +822,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({ setTab }) => {
     list.sort((a, b) => orderMap[a.sev] - orderMap[b.sev]);
 
     return list;
-  }, [salesOrders, allBooksStock, purchaseOrders, freightIns]);
+  }, [salesOrders, minusBooks, minBooks, purchaseOrders, freightIns]);
 
   const alertCounts = useMemo(() => {
     return {
@@ -1642,34 +1623,31 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({ setTab }) => {
                 </span>
                 <h3 className="text-13px font-bold text-neutral-900 dark:text-white flex-1 m-0">Buku Perlu Dibeli</h3>
                 <span className="font-numeric text-xs font-semibold bg-neutral-100 border border-neutral-200 dark:border-neutral-800 text-neutral-600 px-2 py-0.5 rounded-full">
-                  {booksToBuy.length} judul
+                  {stockReady ? booksToBuy.length : '–'} judul
                 </span>
               </div>
 
               <div className="max-h-[322px] overflow-y-auto lbody">
                 {booksToBuy.length === 0 ? (
-                  <div className="p-6 text-center text-xs text-neutral-400">Semua stok buku aman di atas safety stock.</div>
+                  <div className="p-6 text-center text-xs text-neutral-400">{stockReady ? 'Tidak ada buku yang perlu dibeli.' : 'Data stok belum termuat.'}</div>
                 ) : (
-                  booksToBuy.map((b, idx) => {
-                    const title = b.bookName || b.title || 'Buku';
-                    const safety = b.minStok || b.minOrder || b.safetyStock || 0;
-                    const stock = b.stok !== undefined ? b.stok : (b.physicalStock !== undefined ? b.physicalStock : (b.stock || 0));
+                  booksToBuy.map((b) => {
                     return (
-                      <div key={b.id || idx} className="flex items-center gap-3 p-3 border-b border-neutral-100 dark:border-neutral-800/60 hover:bg-neutral-50 dark:hover:bg-neutral-800/50 dark:bg-neutral-900 transition-colors">
+                      <div key={b.id} className="flex items-center gap-3 p-3 border-b border-neutral-100 dark:border-neutral-800/60 hover:bg-neutral-50 dark:hover:bg-neutral-800/50 dark:bg-neutral-900 transition-colors">
                         <div className="w-8 h-[41px] rounded bg-gradient-to-br from-[#d9cbb8] to-[#b9a68d] shrink-0 flex items-center justify-center text-white overflow-hidden">
                           {b.cover ? (
-                            <img src={b.cover} alt={title} className="w-full h-full object-cover" />
+                            <img src={b.cover} alt={b.title} className="w-full h-full object-cover" />
                           ) : (
                             <BookOpen className="w-3.5 h-3.5 opacity-80" />
                           )}
                         </div>
                         <div className="flex-1 min-w-0">
-                          <div className="font-semibold text-xs text-neutral-900 dark:text-white truncate mb-0.5">{title}</div>
-                          <div className="font-numeric text-[11px] text-neutral-400">Safety stock: {safety} pcs</div>
+                          <div className="font-semibold text-xs text-neutral-900 dark:text-white truncate mb-0.5">{b.title}</div>
+                          <div className="font-numeric text-[11px] text-neutral-400">Saran beli: {b.beli} pcs · Minimum: {b.min || '–'}</div>
                         </div>
                         <div className="flex flex-col items-end gap-1 shrink-0">
-                          <span className={`font-numeric text-[11.5px] font-bold ${stock <= 0 ? 'text-[#a8323b] dark:text-red-400' : 'text-neutral-700'}`}>
-                            Stok: {stock} pcs
+                          <span className={`font-numeric text-[11.5px] font-bold ${b.sisa <= 0 ? 'text-[#a8323b] dark:text-red-400' : 'text-neutral-700'}`}>
+                            Sisa: {b.sisa} pcs
                           </span>
                           <button 
                             onClick={() => setTab?.('purchases')}
