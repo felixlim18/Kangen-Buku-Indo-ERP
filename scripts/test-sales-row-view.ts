@@ -67,7 +67,7 @@ test('tertahan: alasan dan tombol yang membereskannya', () => {
   const row = (hold: any): Row => ({ order, group: 'hold', entry: { order, group: 'hold', hold, missing: [] } });
   const pair = (hold: any) => [text(row(hold)).info, mainAction(row(hold), edit)?.label];
   assert.deepEqual(pair('pin'), ['Di-pin', 'Lepas pin']);
-  assert.deepEqual(pair('transfer'), ['Transfer belum lunas', 'Catat transfer']);
+  assert.deepEqual(pair('transfer'), ['Transfer belum lunas', 'Terima transfer']);
   assert.deepEqual(pair('date'), ['Minta dikirim 20 Des', 'Ubah tanggal']);
   assert.deepEqual(pair('confirm'), ['Perlu konfirmasi', 'Sudah setuju']);
   assert.equal(mainAction(row('transfer'), { canEdit: true, canIncome: false }), null);
@@ -146,6 +146,14 @@ test('iOPEN gagal terlihat di baris dan bisa diulang dari menu', () => {
   const row: Row = { order: so({ buyerType: 'langsung', pickupLogistics: '7-Eleven', iopenAutoOrder: { state: 'failed' } }), group: 'ready' };
   assert.deepEqual([text(row).pay, text(row).payTone], ['COD, iOPEN gagal', 'red']);
   assert.ok(labels(row).includes('Buat order iOPEN'));
+});
+
+test('order transfer yang sudah dibayar: Batalkan order, bukan Hapus order', () => {
+  const paid = so({ paymentMethod: 'Transfer', amountPaid: 50000 });
+  assert.ok(labels({ order: paid, group: 'ready' }).includes('Batalkan order'));
+  assert.ok(!labels({ order: paid, group: 'ready' }).includes('Hapus order'));
+  assert.ok(labels({ order: so({ paymentMethod: 'Transfer', amountPaid: 0 }), group: 'ready' }).includes('Hapus order'));
+  assert.ok(labels({ order: so({ paymentMethod: 'Transfer', amountPaid: 50000, status: 'returned' }), group: 'back' }).includes('Kembalikan uang'));
 });
 
 if (failed) { console.log(`\n${failed} gagal`); process.exit(1); }

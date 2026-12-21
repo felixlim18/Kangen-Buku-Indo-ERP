@@ -1,5 +1,8 @@
 // Panel rincian order di samping daftar kerja. Rincian lengkap (jendela lama) tetap satu klik dari sini.
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import { collection, onSnapshot, query, where } from 'firebase/firestore';
+import { db } from '../../../lib/firebase';
+import { canRefund, dayText, fromJournal, fromSalesOrder, leftOf, ntd, paymentLine, type Payment } from '../../../lib/transfer-income';
 import { Copy, Loader2, MoreHorizontal, X } from 'lucide-react';
 import { formatDiscount, formatNTD, formatNTDShort } from '../../../lib/decimal-utils';
 import { nominalNote } from '../../../lib/receivables';
@@ -7,6 +10,17 @@ import { displayCode, displayName, mainAction, menuActions, missingText, orderFa
 import { isUnpaidTransferOrder } from '../../../lib/db-helpers';
 import type { RowView } from './OrderRow';
 import { Cover, Menu } from './parts';
+import { canReceiveHere } from './OrderRow';
+
+/** Uang masuk dan keluar order transfer ini, langsung dari jurnalnya */
+const usePayments = (id: string, on: boolean) => {
+  const [list, setList] = useState<Payment[] | null>(null);
+  useEffect(() => {
+    if (!on) return;
+    return onSnapshot(query(collection(db, 'journalEntries'), where('refId', '==', id)), (s) => setList(s.docs.map((d) => fromJournal(d.id, d.data())).filter((p): p is Payment => !!p).sort((a, b) => b.date.localeCompare(a.date))), () => setList([]));
+  }, [id, on]);
+  return list;
+};
 
 interface OrderPanelProps {
   row: Row;
@@ -25,6 +39,9 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({ row, view, coverOfBook, 
   const t = rowText(row, { courier, unpaidTransfer: isUnpaidTransferOrder(order) });
   const main = mainAction(row, { canEdit: view.canEdit, canIncome: view.canIncome });
   const actions = menuActions(row, view);
+  const transfer = order.paymentMethod === 'Transfer';
+  const pays = usePayments(order.id, transfer && view.canViewAmount && (order.amountPaid || 0) > 0);
+  const tr = transfer ? fromSalesOrder(order) : null;
 
   return (
     <aside className="kbi-sd-panel" aria-label="Rincian order">
@@ -87,6 +104,21 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({ row, view, coverOfBook, 
           <div className="is-total"><span>Total</span><span>{formatNTDShort(order.totalPrice || 0)}</span></div>
           {nominalNote(order) && <p className="kbi-sd-sub">{nominalNote(order)}</p>}
         </div>
+      )}
+
+      {tr && view.canViewAmount && (
+        <section className="kbi-sd-pay kbi-sd-num" aria-label="Pembayaran transfer">
+          <h3>Pembayaran · Transfer <span data-tone={leftOf(tr) > 0 ? 'amber' : 'green'}>{leftOf(tr) > 0 ? (tr.paid ? 'Sebagian' : 'Belum dibayar') : 'Lunas'}</span></h3>
+          <div><span>Sudah diterima</span><span>{ntd(tr.paid)}</span></div>
+          {leftOf(tr) > 0 && <div><span>Sisa</span><span>{ntd(leftOf(tr))}</span></div>}
+          {!!pays?.length && <ul>{pays.map((p) => { const l = paymentLine(p); return <li key={p.journalId}><span>{dayText(p.date)}</span><span data-tone={l.out ? 'red' : undefined}>{l.text}</span></li>; })}</ul>}
+          {view.canIncome && view.canEdit && (
+            <div className="kbi-sd-pay__acts">
+              {canReceiveHere(order) && main?.key !== 'transfer' && <button type="button" className="kbi-sd-btn kbi-sd-btn--main" onClick={() => view.act('transfer', row)}>Terima transfer {ntd(leftOf(tr))}</button>}
+              {canRefund(tr) && <button type="button" className="kbi-sd-link" data-tone="red" onClick={() => view.act(tr.status === 'returned' ? 'refundPaid' : 'cancelPaid', row)}>{tr.status === 'returned' ? 'Kembalikan uang' : 'Batalkan dan kembalikan uang'}</button>}
+            </div>
+          )}
+        </section>
       )}
 
       <div className="kbi-sd-panel__acts">

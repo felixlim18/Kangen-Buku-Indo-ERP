@@ -27,6 +27,7 @@ import { OrderForm, type OrderFormProps } from './OrderForm';
 import { OrderPanel } from './OrderPanel';
 import { OrderRow, type RowView } from './OrderRow';
 import { AskDialog, Menu, Toast, type Ask, type ToastState } from './parts';
+import { SalesMoney, type SalesMoneyKind } from '../../income/SalesMoney';
 
 /** Tindakan yang membuka jendela lama di SalesTab. `ship` = order yang harus dicek dulu sebelum dikirim. */
 export type OrderWindow =
@@ -109,6 +110,8 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
   const [limits, setLimits] = useState<Record<string, number>>({});
   const [ask, setAsk] = useState<Ask | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
+  // Jendela Penerimaan Transfer: terima transfer atau batalkan order yang sudah dibayar
+  const [money, setMoney] = useState<{ kind: SalesMoneyKind; id: string } | null>(null);
   const [job, setJob] = useState(''); // kemajuan pekerjaan massal: "Mengemas 3/12"
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
 
@@ -309,6 +312,9 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
       });
     }
     switch (key) {
+      case 'transfer': if (!canIncome) return; setToast(null); return setMoney({ kind: 'terima', id: o.id });
+      case 'cancelPaid':
+      case 'refundPaid': if (!canIncome || !quiet()) return; setToast(null); return setMoney({ kind: 'batal', id: o.id });
       case 'pack': return pack([o]);
       case 'getResi': return getResi([o]);
       case 'copyResi': return copy(getOrderResi(o), 'Resi');
@@ -582,6 +588,12 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
           key={`form-${props.form.editing?.id || 'baru'}`} {...props.form} orders={orders} books={books} channelColor={channelColor}
           stockReady={stock === 'ready'} stockOf={stockOf} covered={props.windowOpen} onPreview={props.onPreview}
           onOpenOrder={(o) => props.onWindow('detail', o)} onSaved={(text) => setToast({ text })}
+        />
+      )}
+      {money && orders.some((o) => o.id === money.id) && (
+        <SalesMoney
+          key={`${money.kind}-${money.id}`} kind={money.kind} order={orders.find((o) => o.id === money.id)!} orders={orders}
+          onDone={(text) => { setMoney(null); setToast({ text }); }} onClose={() => setMoney(null)}
         />
       )}
       {ask && <AskDialog key={ask.title} ask={ask} onClose={() => setAsk(null)} />}
