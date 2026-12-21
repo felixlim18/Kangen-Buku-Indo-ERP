@@ -62,7 +62,8 @@ import type { FilterModel } from './sales/desktop/FilterPanel';
 import { SalesDesktop, type OrderWindow, type SalesDesktopProps } from './sales/desktop/SalesDesktop';
 import { phoneDigits } from '../lib/order-buyers';
 import { displayCode } from '../lib/sales-row-view';
-import { CompleteWindow, DeleteWindow, PickedUpWindow, RevertWindow, ReturnWindow } from './sales/desktop/ConfirmWindows';
+import { CompleteWindow, DeleteWindow, KemasWindow, PickedUpWindow, PreKemasWindow, RevertWindow, ReturnWindow } from './sales/desktop/ConfirmWindows';
+import type { KemasCheck } from './sales/desktop/ConfirmWindows';
 import { logSoWith, soSummary } from '../lib/so-activity';
 import {
   Plus,
@@ -5235,6 +5236,71 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
     return dateFilteredOrders.length;
   }, [activeFilterTab, pendingOrders.length, packedOrders.length, shippedOrders.length, returnedOrders.length, completedOrders.length, cancelledOrders.length, dateFilteredOrders.length]);
 
+  // Hitungan jendela Kemas (dipakai jendela lama dan desktop): buku yang dikemas, stok gudang, dan SO Pending yang lebih lama
+  const kemasCheckOf = (ord: SalesOrder) => {
+        const kemasItems = (ord.items || []).filter(it => !it.markedTertinggal && !it.markedRefund);
+        const kemasBookIds = new Set(kemasItems.map(it => it.bookId));
+
+        // Stok digudang per buku (rumus sama dengan menu Stok & Value), sekali per buku.
+        const stockByBook = new Map<string, { name: string; stock: number; needed: number }>();
+        for (const item of kemasItems) {
+          const prev = stockByBook.get(item.bookId);
+          if (prev) { prev.needed += item.qty; continue; }
+          stockByBook.set(item.bookId, {
+            name: item.bookName,
+            stock: getPhysicalOnHandStockForBook(item.bookId, inventories, ledgerEntries, purchaseOrders, orders, damagedRecords),
+            needed: item.qty
+          });
+        }
+        const insufficientKemasItems = [...stockByBook.values()].filter(b => b.stock < b.needed);
+        const hasStockError = insufficientKemasItems.length > 0;
+
+        // SO Pending yang tanggalnya lebih dulu dan memesan buku yang sama: ikut
+        // berebut stok yang sama, jadi ditampilkan supaya bisa dicek siapa didahulukan.
+        const kemasOrderMs = getOrderDateMs(ord);
+        const olderPendingOrders = orders
+          .filter(o =>
+            o.id !== ord.id &&
+            (o.status === 'draft' || !o.status) && !o.isDraft &&
+            getOrderDateMs(o) < kemasOrderMs &&
+            (o.items || []).some(it => kemasBookIds.has(it.bookId) && !it.markedTertinggal && !it.markedRefund)
+          )
+          .sort((a, b) => getOrderDateMs(a) - getOrderDateMs(b));
+    return { kemasItems, kemasBookIds, stockByBook, insufficientKemasItems, hasStockError, kemasOrderMs, olderPendingOrders };
+  };
+
+  // Hasil mentah kemasCheckOf diubah ke bentuk yang dibaca jendela Kemas desktop
+  const toKemasCheck = (raw: ReturnType<typeof kemasCheckOf>): KemasCheck => ({
+    items: [...raw.stockByBook.entries()].map(([bookId, b]) => {
+      const first = raw.kemasItems.find(it => it.bookId === bookId);
+      return { bookId, name: b.name, cover: first?.bookCover || books.find(bk => bk.id === bookId)?.cover || '', needed: b.needed, stock: b.stock };
+    }),
+    short: raw.insufficientKemasItems.map(b => ({ name: b.name, needed: b.needed, stock: b.stock })),
+    older: raw.olderPendingOrders.map(o => ({
+      id: o.id,
+      code: displayCode(o),
+      buyer: o.customerName || 'Tanpa Nama',
+      books: (o.items || []).filter(it => raw.kemasBookIds.has(it.bookId) && !it.markedTertinggal && !it.markedRefund).map(it => it.bookName),
+    })),
+  });
+
+  // Isi tombol lanjut jendela pra-kemas, dipakai jendela lama dan desktop
+  const continuePreKemas = () => {
+                  const ord = confirmingCustomerPreKemasOrder;
+                  if (ord && isShippingDateFuture(ord.estimatedShippingDate)) {
+                    safeAlert(`Belum Waktunya Untuk Dikemas, Request Customer Adalah ${ord.estimatedShippingDate?.replace(/-/g, '/')}`);
+                    setConfirmingCustomerPreKemasOrder(null);
+                    return;
+                  }
+                  if (ord && isUnpaidTransferOrder(ord)) {
+                    safeAlert(UNPAID_TRANSFER_KEMAS_MSG);
+                    setConfirmingCustomerPreKemasOrder(null);
+                    return;
+                  }
+                  setConfirmingCustomerPreKemasOrder(null);
+                  setConfirmingKemasOrder(ord);
+                };
+
   return (
     <div className="space-y-4">
       {isDesktopTier && (
@@ -7718,7 +7784,13 @@ createPortal(
       )}
 
       {/* ================= MODAL: Konfirmasi Customer Pre-Kemas ================= */}
-      {confirmingCustomerPreKemasOrder && createPortal(
+      {confirmingCustomerPreKemasOrder && (isDesktopTier ? (
+        <PreKemasWindow
+          order={confirmingCustomerPreKemasOrder} cover={coverOfOrder(confirmingCustomerPreKemasOrder)} courier={orderCourier(confirmingCustomerPreKemasOrder)}
+          onClose={() => setConfirmingCustomerPreKemasOrder(null)} onConfirm={continuePreKemas}
+        />
+      ) : (
+createPortal(
         <div
           onClick={(e) => {
             if (e.target === e.currentTarget) {
@@ -7760,21 +7832,7 @@ createPortal(
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  const ord = confirmingCustomerPreKemasOrder;
-                  if (ord && isShippingDateFuture(ord.estimatedShippingDate)) {
-                    safeAlert(`Belum Waktunya Untuk Dikemas, Request Customer Adalah ${ord.estimatedShippingDate?.replace(/-/g, '/')}`);
-                    setConfirmingCustomerPreKemasOrder(null);
-                    return;
-                  }
-                  if (ord && isUnpaidTransferOrder(ord)) {
-                    safeAlert(UNPAID_TRANSFER_KEMAS_MSG);
-                    setConfirmingCustomerPreKemasOrder(null);
-                    return;
-                  }
-                  setConfirmingCustomerPreKemasOrder(null);
-                  setConfirmingKemasOrder(ord);
-                }}
+                onClick={continuePreKemas}
                 className="flex-1 py-2 text-xs font-bold text-white bg-[#6366f1] hover:bg-[#4f46e5] rounded-xl shadow-xs transition cursor-pointer"
               >
                 Sudah
@@ -7783,7 +7841,7 @@ createPortal(
           </div>
         </div>,
         document.body
-      )}
+      )))}
 
       {/* ================= MODAL: Auto Kemas ================= */}
       {autoKemasPlan && createPortal(
@@ -7903,35 +7961,14 @@ createPortal(
       )}
 
       {/* ================= MODAL: Konfirmasi Kemas Orderan ================= */}
-      {confirmingKemasOrder && (() => {
-        const kemasItems = (confirmingKemasOrder.items || []).filter(it => !it.markedTertinggal && !it.markedRefund);
-        const kemasBookIds = new Set(kemasItems.map(it => it.bookId));
-
-        // Stok digudang per buku (rumus sama dengan menu Stok & Value), sekali per buku.
-        const stockByBook = new Map<string, { name: string; stock: number; needed: number }>();
-        for (const item of kemasItems) {
-          const prev = stockByBook.get(item.bookId);
-          if (prev) { prev.needed += item.qty; continue; }
-          stockByBook.set(item.bookId, {
-            name: item.bookName,
-            stock: getPhysicalOnHandStockForBook(item.bookId, inventories, ledgerEntries, purchaseOrders, orders, damagedRecords),
-            needed: item.qty
-          });
-        }
-        const insufficientKemasItems = [...stockByBook.values()].filter(b => b.stock < b.needed);
-        const hasStockError = insufficientKemasItems.length > 0;
-
-        // SO Pending yang tanggalnya lebih dulu dan memesan buku yang sama: ikut
-        // berebut stok yang sama, jadi ditampilkan supaya bisa dicek siapa didahulukan.
-        const kemasOrderMs = getOrderDateMs(confirmingKemasOrder);
-        const olderPendingOrders = orders
-          .filter(o =>
-            o.id !== confirmingKemasOrder.id &&
-            (o.status === 'draft' || !o.status) && !o.isDraft &&
-            getOrderDateMs(o) < kemasOrderMs &&
-            (o.items || []).some(it => kemasBookIds.has(it.bookId) && !it.markedTertinggal && !it.markedRefund)
-          )
-          .sort((a, b) => getOrderDateMs(a) - getOrderDateMs(b));
+      {confirmingKemasOrder && (isDesktopTier ? (
+        <KemasWindow
+          order={confirmingKemasOrder} cover={coverOfOrder(confirmingKemasOrder)} courier={orderCourier(confirmingKemasOrder)}
+          check={toKemasCheck(kemasCheckOf(confirmingKemasOrder))} busy={isKemasSubmitting}
+          onClose={() => setConfirmingKemasOrder(null)} onConfirm={handleConfirmKemas}
+        />
+      ) : (() => {
+        const { kemasItems, kemasBookIds, stockByBook, insufficientKemasItems, hasStockError, kemasOrderMs, olderPendingOrders } = kemasCheckOf(confirmingKemasOrder);
         const fmtYmd = (ms: number) => {
           const d = new Date(ms);
           return `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`;
@@ -8103,7 +8140,7 @@ createPortal(
           </div>,
           document.body
         );
-      })()}
+      })())}
 
       {/* ================= MODAL: Konfirmasi Hapus Orderan ================= */}
       {selectedOrderForDelete && (isDesktopTier ? (

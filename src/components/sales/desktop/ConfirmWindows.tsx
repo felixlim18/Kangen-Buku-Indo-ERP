@@ -1,6 +1,6 @@
-// Lima jendela konfirmasi Sales Orders desktop: Selesai, Return, Kembalikan, Sudah diambil, Hapus.
+// Tujuh jendela konfirmasi Sales Orders desktop: Selesai, Return, Kembalikan, Sudah diambil, Hapus, pra-kemas, Kemas.
 import React from 'react';
-import { Check, Loader2, Package, RotateCcw, Trash2, Undo2 } from 'lucide-react';
+import { Check, Loader2, MessageCircleQuestion, Package, RotateCcw, Trash2, Undo2 } from 'lucide-react';
 import type { SalesOrder } from '../../../types';
 import { displayCode } from '../../../lib/sales-row-view';
 import { formatNTDShort } from '../../../lib/decimal-utils';
@@ -157,3 +157,54 @@ export const DeleteWindow: React.FC<{ order: SalesOrder; cover: string; courier:
       </ActionWindow>
     );
   };
+
+export const PreKemasWindow: React.FC<{ order: SalesOrder; cover: string; courier: string; onClose: () => void; onConfirm: () => void }> =
+  ({ order, cover, courier, onClose, onConfirm }) => (
+    <ActionWindow
+      tone="blue" icon={<MessageCircleQuestion size={19} />} title="Pembeli sudah setuju dikirim?" sub="Order ini ditandai perlu konfirmasi pembeli sebelum dikemas."
+      order={order} line={lineOf(order, courier)} coverOf={() => cover} onClose={onClose}
+      foot={<Foot busy={false} onClose={onClose} onConfirm={onConfirm} label="Sudah setuju, lanjut" cls="kbi-sd-btn--solid" />}
+    />
+  );
+
+export interface KemasCheck {
+  items: { bookId: string; name: string; cover: string; needed: number; stock: number }[];
+  short: { name: string; needed: number; stock: number }[];
+  /** Order Pending lebih lama yang memakai buku yang sama */
+  older: { id: string; code: string; buyer: string; books: string[] }[];
+}
+
+export const KemasWindow: React.FC<{
+  order: SalesOrder; cover: string; courier: string; check: KemasCheck; busy: boolean; onClose: () => void; onConfirm: () => void;
+}> = ({ order, cover, courier, check, busy, onClose, onConfirm }) => {
+  const hasOlder = check.older.length > 0;
+  return (
+    <ActionWindow
+      tone="blue" icon={<Package size={19} />}
+      title={hasOlder ? 'Kemas sekarang, mendahului antrian?' : 'Kemas order ini?'}
+      sub={hasOlder ? 'Bukunya ada di rak, tapi sudah dijatah untuk order yang lebih lama.' : undefined}
+      order={order} line={lineOf(order, courier)} coverOf={() => cover} width={480} busy={busy} onClose={onClose}
+      foot={<Foot busy={busy} onClose={onClose} onConfirm={onConfirm} label="Kemas sekarang" cls="kbi-sd-btn--solid" locked={check.short.length > 0} />}
+    >
+      <ul className="kbi-sd-act__books">
+        {check.items.map((it) => (
+          <li key={it.bookId}>
+            <Cover src={it.cover} small /><span>{it.name}</span>
+            <b data-bad={it.stock < it.needed ? '' : undefined}>perlu {it.needed} · stok {it.stock}</b>
+          </li>
+        ))}
+      </ul>
+      {hasOlder && (
+        <div className="kbi-sd-note">
+          <p>Setelah dikemas, order ini bisa menunggu stok:</p>
+          <List items={check.older.map((o) => `${o.code} ${o.buyer} (${o.books.join(', ')})`)} />
+        </div>
+      )}
+      {check.short.length > 0 && (
+        <div className="kbi-sd-note" data-tone="bad">
+          <p>{check.short.map((s) => `Stok kurang: ${s.name} perlu ${s.needed}, ada ${s.stock}.`).join(' ')}</p>
+        </div>
+      )}
+    </ActionWindow>
+  );
+};
