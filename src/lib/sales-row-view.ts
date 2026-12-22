@@ -332,6 +332,31 @@ export const revertTarget = (o: SalesOrder): string => {
   }
 };
 
+/** Order di baris Proses Massal seperti sekarang di database: baris yang berhasil dikirim dari jendela itu sudah Dikirim. */
+export const bulkRowOrder = (o: SalesOrder, shippedHere: boolean): SalesOrder => (shippedHere ? { ...o, status: 'shipped' } : o);
+
+/** Akibat tiap langkah kembali, ditulis sesuai revertOrder (sales-actions.ts) dan fungsi yang dipanggilnya. */
+export const revertEffects = (o: SalesOrder, target: string): string[] => {
+  switch (o.status) {
+    case 'shipped':
+    case 'confirmed':
+      return ['Jurnal pengiriman dihapus, resi dan tanggal kirim dikosongkan.', 'Stok gudang tidak berubah, bukunya masih terhitung keluar.'];
+    case 'packed':
+      return ['Stok buku order ini kembali ke gudang.', 'Data kirim dikosongkan.'];
+    case 'completed':
+      return ['Jurnal Selesai dihapus, order tidak lagi masuk Piutang Usaha.', 'Tidak bisa kalau sudah dilunasi lewat Piutang Usaha atau periodenya sudah ditutup.'];
+    case 'returned':
+      return ['Order kembali ke Dikirim.', 'Stok tidak berubah.'];
+    case 'cancelled':
+      if (o.precedingStatus !== 'returned') return [`Order kembali ke ${target}, data kirim dikosongkan.`, 'Stok tidak berubah.'];
+      return o.diambilAt
+        ? ['Catatan Sudah diambil dibatalkan: stok dan catatan buku rusak kembali seperti sebelum diambil.', `Order kembali ke ${target}.`]
+        : [`Order kembali ke ${target}.`, 'Stok tidak berubah.'];
+    default:
+      return [`Order kembali ke ${target}.`];
+  }
+};
+
 /** Isi menu ⋯. Tiga yang pertama juga tampil sebagai tombol di panel rincian. */
 export const menuActions = ({ order: o, group, entry }: Row, { canEdit }: Pick<ActionOptions, 'canEdit'>): RowAction[] => {
   const list: (RowAction | false)[] = [];
