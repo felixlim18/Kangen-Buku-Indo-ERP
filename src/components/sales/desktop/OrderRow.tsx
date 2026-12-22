@@ -2,6 +2,9 @@
 import React from 'react';
 import { Loader2, MoreHorizontal, Pin, Printer } from 'lucide-react';
 import { isUnpaidTransferOrder } from '../../../lib/db-helpers';
+
+/** Order transfer yang masih bisa menerima uang dari Sales Orders */
+export const canReceiveHere = (o: Row['order']) => isUnpaidTransferOrder(o) && ['draft', 'confirmed', 'packed', 'shipped'].includes(o.status || 'draft');
 import { formatNTDShort } from '../../../lib/decimal-utils';
 import { GROUP_STATUS, mainAction, menuActions, rowText, type ActionKey, type Row } from '../../../lib/sales-row-view';
 import { Cover, Menu } from './parts';
@@ -36,6 +39,8 @@ export const OrderRow: React.FC<OrderRowProps> = React.memo(({ row, view, search
   const main = mainAction(row, { canEdit: view.canEdit, canIncome: view.canIncome, searching });
   const status = GROUP_STATUS[row.group];
   const stop = (fn: () => void) => (e: React.MouseEvent) => { e.stopPropagation(); fn(); };
+  // Transfer belum lunas: tombol Terima langsung di baris, selain tombol utama order tertahan transfer
+  const canTake = view.canIncome && view.canEdit && main?.key !== 'transfer' && canReceiveHere(order);
 
   return (
     <tr className={selected ? 'is-open' : ''} onClick={() => view.open(order.id)}>
@@ -62,9 +67,15 @@ export const OrderRow: React.FC<OrderRowProps> = React.memo(({ row, view, search
       </td>
       <td className="c-kirim">
         <span className="kbi-sd-cut">{t.courier}</span>
-        <span className="kbi-sd-sub kbi-sd-cut" data-tone={t.payTone} title={(order as any).iopenAutoOrder?.error || t.pay}>
-          {typeof busy === 'string' ? busy : t.pay}
-        </span>
+        {canTake && typeof busy !== 'string' ? (
+          <button type="button" className="kbi-sd-paylink kbi-sd-num" disabled={!!busy} title="Terima transfer" onClick={stop(() => view.act('transfer', row))}>
+            Terima {formatNTDShort(Math.max(0, (order.totalPrice || 0) - (order.amountPaid || 0)))}
+          </button>
+        ) : (
+          <span className="kbi-sd-sub kbi-sd-cut" data-tone={t.payTone} title={(order as any).iopenAutoOrder?.error || t.pay}>
+            {typeof busy === 'string' ? busy : t.pay}
+          </span>
+        )}
       </td>
       <td className="c-info">
         {searching && <span className="kbi-sd-chip" data-tone={status.tone}>{status.label}</span>}

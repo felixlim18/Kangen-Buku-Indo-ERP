@@ -15,7 +15,10 @@ import {
   limit, 
   Timestamp, 
   arrayUnion,
-  addDoc
+  addDoc,
+  type DocumentReference,
+  type DocumentSnapshot,
+  type Transaction
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './firebase';
 import { logSo } from './so-activity';
@@ -872,8 +875,18 @@ export async function completeSalesOrderTransaction(
 /**
  * Handles Reversal of Sales Order (Return / Cancel) with physical inventory options
  */
-/** Jurnal penerimaan uang dari pembeli: tidak boleh ikut terhapus saat status order dibalik. */
-const PAYMENT_REF_TYPES = ['sales_order_payment', 'sales_order_transfer_payment'];
+/** Jurnal penerimaan uang dari pembeli (dan pengembaliannya): tidak boleh ikut terhapus saat status order dibalik. */
+const PAYMENT_REF_TYPES = ['sales_order_payment', 'sales_order_transfer_payment', 'sales_order_transfer_refund'];
+
+/**
+ * Uang order yang ikut diselesaikan dalam transaksi pembatalan yang sama (Penerimaan Transfer: kembalikan uang
+ * atau pindah ke SO lain). `refs` dibaca lebih dulu; `apply` memeriksa lalu menulis, dan melempar galat kalau datanya
+ * sudah berubah, sehingga order tidak pernah batal tanpa uangnya ikut beres.
+ */
+export interface CancelMoneyStep {
+  refs: DocumentReference[];
+  apply: (tx: Transaction, order: SalesOrder, snaps: DocumentSnapshot[]) => void;
+}
 
 const REVERSE_TEXT = { returned: 'Return', cancelled: 'Dibatalkan', draft: 'Dikembalikan ke Pending', packed: 'Dikembalikan ke Dikemas' } as const;
 
@@ -881,7 +894,8 @@ export async function reverseSalesOrderTransaction(
   orderId: string, 
   currentUserId: string, 
   targetStatus: 'returned' | 'cancelled' | 'draft' | 'packed', 
-  returnMode: 'stock' | 'damaged'
+  returnMode: 'stock' | 'damaged',
+  money?: CancelMoneyStep
 ): Promise<void> {
   const path = `salesOrders/${orderId}`;
   try {
@@ -893,9 +907,10 @@ export async function reverseSalesOrderTransaction(
     // pernah ikut dihapus. Dulu Cancel menghapus semua jurnal order, sehingga transfer yang sudah diterima hilang
     // dari Kas. Order yang sudah dibayar harus dibatalkan penerimaannya dulu (= dikembalikan ke pembeli).
     const paymentJournals = journalSnap.docs.filter(d => PAYMENT_REF_TYPES.includes(d.data().refType));
-    if (paymentJournals.length && (targetStatus === 'cancelled' || targetStatus === 'returned')) {
-      const paid = paymentJournals.reduce((a, d) => a + (d.data().lines || []).filter((l: any) => ['1101', '1102'].includes(l.accountCode)).reduce((x: number, l: any) => x + (l.debit || 0) - (l.credit || 0), 0), 0);
-      throw new Error(`Order ini sudah menerima pembayaran NT$ ${(paid / 100).toLocaleString('en-US')}. Batalkan penerimaannya dulu (tombol Batal di tab Penerimaan Transfer / Piutang Usaha) sebelum order dibatalkan atau diretur.`);
+    // Uang yang sudah dikembalikan (jurnal pengembalian) membuat sisanya nol, jadi order boleh dibatalkan.
+    const paid = paymentJournals.reduce((a, d) => a + (d.data().lines || []).filter((l: any) => ['1101', '1102'].includes(l.accountCode)).reduce((x: number, l: any) => x + (l.debit || 0) - (l.credit || 0), 0), 0);
+    if (!money && paid > 10 && (targetStatus === 'cancelled' || targetStatus === 'returned')) {
+      throw new Error(`Order ini sudah menerima pembayaran NT$ ${(paid / 100).toLocaleString('en-US')}. Kembalikan uangnya dulu (tombol Kembalikan uang di Penerimaan Transfer, atau Batalkan order di Sales Orders) sebelum order dibatalkan.`);
     }
     const journalRefs = journalSnap.docs.filter(d => !PAYMENT_REF_TYPES.includes(d.data().refType)).map(doc => doc.ref);
 
@@ -930,6 +945,8 @@ export async function reverseSalesOrderTransaction(
         const lSnap = await transaction.get(lRef);
         ledgerSnaps.push(lSnap);
       }
+      const moneySnaps: DocumentSnapshot[] = [];
+      for (const ref of money?.refs || []) moneySnaps.push(await transaction.get(ref));
 
       // Fetch all related inventory snapshots if returnMode === 'stock'
       const invSnapsMap = new Map<string, any>();
@@ -958,6 +975,7 @@ export async function reverseSalesOrderTransaction(
       }
 
       // ── PHASE 3: ALL WRITES / DELETES LAST ───────────────────────────
+      money?.apply(transaction, order, moneySnaps);
       if (!isProcessed) {
         transaction.update(orderRef, updateData);
         return;

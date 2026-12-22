@@ -17,6 +17,8 @@ export type ActionKey =
   | 'confirm' | 'edit' | 'pack' | 'packNow' | 'transfer' | 'setDate' | 'agreed' | 'pin' | 'unpin'
   | 'ship' | 'getResi' | 'fillResi' | 'print' | 'complete' | 'return' | 'pickedUp' | 'copyResi'
   | 'revert' | 'split' | 'invoice' | 'reco' | 'iopen' | 'remove'
+  // Order transfer yang sudah dibayar: batal lewat jendela Kembalikan uang (Penerimaan Transfer)
+  | 'cancelPaid' | 'refundPaid'
   // Hanya di rincian lengkap (order-detail.ts)
   | 'iopenTry' | 'refund' | 'dropLeft';
 
@@ -306,7 +308,7 @@ export const mainAction = ({ order: o, group, entry }: Row, { canEdit, canIncome
     case 'hold':
       switch (entry?.hold) {
         case 'pin': return { key: 'unpin', label: 'Lepas pin' };
-        case 'transfer': return canIncome ? { key: 'transfer', label: 'Catat transfer' } : null;
+        case 'transfer': return canIncome ? { key: 'transfer', label: 'Terima transfer' } : null;
         case 'date': return { key: 'setDate', label: 'Ubah tanggal' };
         case 'confirm': return { key: 'agreed', label: 'Sudah setuju' };
         case 'match': return { key: 'edit', label: 'Cocokkan buku' };
@@ -332,8 +334,11 @@ export const revertTarget = (o: SalesOrder): string => {
   }
 };
 
+/** Order transfer yang sudah menerima uang: tidak boleh dihapus, batalnya lewat jendela Kembalikan uang */
+export const hasTransferMoney = (o: SalesOrder): boolean => o.paymentMethod === 'Transfer' && (o.amountPaid || 0) > 0;
+
 /** Isi menu ⋯. Tiga yang pertama juga tampil sebagai tombol di panel rincian. */
-export const menuActions = ({ order: o, group, entry }: Row, { canEdit }: Pick<ActionOptions, 'canEdit'>): RowAction[] => {
+export const menuActions = ({ order: o, group, entry }: Row, { canEdit, canIncome = true }: Pick<ActionOptions, 'canEdit'> & { canIncome?: boolean }): RowAction[] => {
   const list: (RowAction | false)[] = [];
   const invoice: RowAction = { key: 'invoice', label: 'Cetak invoice' };
   const reco: RowAction = { key: 'reco', label: 'Rekomendasi buku' };
@@ -351,7 +356,7 @@ export const menuActions = ({ order: o, group, entry }: Row, { canEdit }: Pick<A
       isIopenManualCandidate(o) && { key: 'iopen', label: 'Buat order iOPEN' },
       entry?.hold !== 'pin' && (o.isPinned ? { key: 'unpin', label: 'Lepas pin' } : { key: 'pin', label: 'Pin order' }),
       reco,
-      { key: 'remove', label: 'Hapus order', danger: true },
+      hasTransferMoney(o) ? canIncome && { key: 'cancelPaid', label: 'Batalkan order', danger: true } : { key: 'remove', label: 'Hapus order', danger: true },
     );
   } else {
     list.push(
@@ -362,6 +367,8 @@ export const menuActions = ({ order: o, group, entry }: Row, { canEdit }: Pick<A
       invoice,
       !!revert && { key: 'revert', label: `Kembalikan ke ${revert}` },
       (group === 'done' || group === 'back' || group === 'cancel') && reco,
+      canIncome && hasTransferMoney(o) && o.status === 'packed' && { key: 'cancelPaid', label: 'Batalkan order', danger: true },
+      canIncome && hasTransferMoney(o) && o.status === 'returned' && { key: 'refundPaid', label: 'Kembalikan uang', danger: true },
     );
   }
   return list.filter((a): a is RowAction => !!a);
