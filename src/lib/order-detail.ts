@@ -87,6 +87,15 @@ export const orderReason = ({ order: o, group, entry }: Row, { purchaseOrders, s
       };
     }
     case 'ready': return { tone: 'ok', head: 'Siap dikemas.', text: 'Semua buku ada di gudang.' };
+    case 'transfer': {
+      const later = entry?.hold && entry.hold !== 'transfer';
+      return {
+        tone: 'warn', head: 'Menunggu transfer.',
+        text: entry?.missing.length ? 'Stoknya belum cukup. Begitu diterima, pindah ke Menunggu stok.'
+          : later ? 'Stoknya ada dan disisihkan. Begitu diterima, pindah ke Tertahan.'
+          : 'Stoknya ada dan disisihkan. Begitu diterima, langsung Siap dikemas.',
+      };
+    }
     case 'hold':
       switch (entry?.hold) {
         case 'pin': return { tone: 'warn', head: 'Di-pin.', text: 'Stoknya ada. Lepas pin supaya bisa dikemas.' };

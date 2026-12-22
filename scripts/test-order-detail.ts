@@ -99,5 +99,13 @@ test('refund hanya Marketplace; SO sisa bisa dibatalkan', () => {
   assert.ok(!canDropLeftover({ ...left, status: 'shipped' }));
 });
 
+test('alasan Menunggu transfer: sebut ke mana sesudah lunas', () => {
+  const order = so({ paymentMethod: 'Transfer' });
+  const row = (entry: any): Row => ({ order, group: 'transfer', entry: { order, missing: [], unpaid: true, ...entry } });
+  assert.deepEqual(reason(row({ group: 'hold', hold: 'transfer' })), { tone: 'warn', head: 'Menunggu transfer.', text: 'Stoknya ada dan disisihkan. Begitu diterima, langsung Siap dikemas.' });
+  assert.equal(reason(row({ group: 'hold', hold: 'pin' })).text, 'Stoknya ada dan disisihkan. Begitu diterima, pindah ke Tertahan.');
+  assert.equal(reason(row({ group: 'wait', missing: [{ bookId: 'a', bookName: 'A', need: 1, physical: 0, heldFor: [] }] })).text, 'Stoknya belum cukup. Begitu diterima, pindah ke Menunggu stok.');
+});
+
 if (failed) { console.log(`\n${failed} gagal`); process.exit(1); }
 console.log('\nSemua lulus');

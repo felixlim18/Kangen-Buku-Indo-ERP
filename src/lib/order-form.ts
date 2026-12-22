@@ -111,10 +111,13 @@ export const orderOutcome = (order: SalesOrder, orders: SalesOrder[], deps: Queu
   const others = orders.filter((o) => o.id !== order.id && isPendingOrder(o));
   const entry = buildPendingQueue([...others, order], deps).find((e) => e.order.id === order.id);
   if (!entry || entry.group === 'ready') return { group: 'ready', place: 'Siap dikemas', why: 'Semua stok ada.', missing: [], tone: 'green' };
+  if (entry.unpaid) {
+    const why = ['Lanjut setelah transfernya diterima.', entry.missing.length ? waitText(entry.missing) : ''].filter(Boolean).join(' ');
+    return { group: 'transfer', place: 'Menunggu transfer', why, missing: entry.missing, tone: 'amber' };
+  }
   if (entry.group === 'wait') return { group: 'wait', place: 'Menunggu stok', why: waitText(entry.missing), missing: entry.missing, tone: 'amber' };
   const why = {
     pin: 'Order ini di-pin.',
-    transfer: 'Lanjut setelah transfernya dicatat lunas.',
     date: `Siap dikemas mulai ${shortDate(parseShippingDate(order.estimatedShippingDate)?.getTime(), now)}.`,
     confirm: 'Lanjut setelah pembeli setuju dikirim.',
     match: 'Cocokkan bukunya dengan katalog dulu.',

@@ -99,11 +99,15 @@ test('nomor order dobel: spasi dan huruf kecil diabaikan, yang batal tidak dihit
 test('tujuan order: siap, menunggu, tertahan', () => {
   const o = so('baru', '2026-12-19');
   assert.deepEqual([orderOutcome(o, [], deps({ a: 1 })).place, orderOutcome(o, [], deps({})).why], ['Siap dikemas', 'Buku A belum cukup stoknya.']);
-  assert.equal(orderOutcome({ ...o, paymentMethod: 'Transfer' }, [], deps({ a: 1 })).why, 'Lanjut setelah transfernya dicatat lunas.');
+  assert.deepEqual(
+    [orderOutcome({ ...o, paymentMethod: 'Transfer' }, [], deps({ a: 1 })).place, orderOutcome({ ...o, paymentMethod: 'Transfer' }, [], deps({ a: 1 })).why],
+    ['Menunggu transfer', 'Lanjut setelah transfernya diterima.'],
+  );
   assert.equal(orderOutcome({ ...o, perluKonfirmasiSebelumKirim: true }, [], deps({ a: 1 })).why, 'Lanjut setelah pembeli setuju dikirim.');
   assert.equal(orderOutcome({ ...o, estimatedShippingDate: '2099-01-02' }, [], deps({ a: 1 }), now).why, 'Siap dikemas mulai 2 Jan 2099.');
-  // Stok kurang lebih dulu daripada Transfer, sama seperti di daftar
-  assert.equal(orderOutcome({ ...o, paymentMethod: 'Transfer' }, [], deps({})).place, 'Menunggu stok');
+  // Transfer belum lunas tetap Menunggu transfer walau stoknya kurang, sama seperti di daftar; buku yang kurang ikut disebut
+  const short = orderOutcome({ ...o, paymentMethod: 'Transfer' }, [], deps({}));
+  assert.deepEqual([short.place, short.why, short.missing.length], ['Menunggu transfer', 'Lanjut setelah transfernya diterima. Buku A belum cukup stoknya.', 1]);
 });
 test('tujuan order: jatah order yang lebih lama ikut dihitung, order yang diedit tidak dihitung dua kali', () => {
   const o = so('baru', '2026-12-19'), old = so('lama', '2026-12-01');
