@@ -11,7 +11,8 @@ import { ImagePreviewModal } from './ui/ImagePreviewModal';
 import { useModalEsc } from '../lib/use-modal-esc';
 import { getEffectiveOrderLogistics, sanitizeResiNumber } from '../lib/sales-logistics-utils';
 import { getDefaultPlatformScore, getResolvedPlatform, getShippingPriorityScore } from '../lib/shipping-order';
-import { bookKey, isPicked, lastTouch } from '../lib/packing-progress';
+import { isPicked, lastTouch } from '../lib/packing-progress';
+import { buildShelfLists } from '../lib/shelf-list';
 import { useMediaQuery } from '../lib/use-media-query';
 import { BulkWindow } from './sales/desktop/BulkWindow';
 import { ShelfWindow } from './sales/desktop/ShelfWindow';
@@ -433,81 +434,15 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
     savePreferencesToFirestore(orderIds, checkedIds);
   };
 
-  // "Ambil dari Rak": total buku dari pesanan dikemas yang belum diproses,
-  // dikurangi qty buku yang diterima (PO) hari ini, karena buku itu belum masuk rak.
-  const buildPickList = () => {
-    const todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
-    const tomorrowStart = new Date(todayStart);
-    tomorrowStart.setDate(tomorrowStart.getDate() + 1);
-    const toDate = (v: any): Date | null => {
-      if (!v) return null;
-      if (typeof v.toDate === 'function') return v.toDate();
-      if (typeof v.seconds === 'number') return new Date(v.seconds * 1000);
-      const d = new Date(v);
-      return isNaN(d.getTime()) ? null : d;
-    };
-
-    const receivedToday = new Map<string, number>();
-    const addReceived = (bookId: string | undefined, qty: any) => {
-      const n = Number(qty) || 0;
-      if (!bookId || n <= 0) return;
-      receivedToday.set(bookId, (receivedToday.get(bookId) || 0) + n);
-    };
-    (purchaseOrders || []).forEach((po: any) => {
-      if (!po || po.status === 'cancelled') return;
-      (po.receipts || []).forEach((r: any) => {
-        const d = toDate(r?.receivedDate);
-        if (!d || d < todayStart || d >= tomorrowStart) return;
-        // PO berisi beberapa buku mencatat rincian per buku di receipts[].items;
-        // po.bookId di PO seperti itu hanya buku pertama.
-        if (Array.isArray(r.items) && r.items.length > 0) {
-          r.items.forEach((it: any) => addReceived(it?.bookId, it?.qtyReceived ?? it?.qty));
-        } else {
-          addReceived(po.bookId, r.receivedQty);
-        }
-      });
-    });
-
-    // Kunci buku sama dengan kunci centang di packingProgress (bookKey)
-    const needed = new Map<string, { bookId: string; name: string; cover?: string; qty: number; orders: Set<string>; buyers: Set<string>; category: string }>();
-    rows.filter(r => r.status !== 'success').forEach(r => {
-      (r.order.items || []).filter(it => !it.markedTertinggal && !it.markedRefund).forEach(it => {
-        const key = bookKey(it);
-        const book = books?.find(b => b.id === it.bookId);
-        const categoryId = Array.isArray(book?.category) ? book.category[0] : book?.category;
-        const entry = needed.get(key) || {
-          bookId: key,
-          name: it.bookName || book?.bookName || '-',
-          cover: it.bookCover || book?.cover,
-          qty: 0,
-          orders: new Set<string>(),
-          buyers: new Set<string>(),
-          category: (categoryId && categoryNames[categoryId]) || 'Lainnya',
-        };
-        entry.qty += Number(it.qty) || 0;
-        entry.orders.add(r.orderId);
-        const buyer = (r.order.customerName || r.order.customerPlatformName || '').trim();
-        if (buyer) entry.buyers.add(buyer);
-        needed.set(key, entry);
-      });
-    });
-
-    const fromShelf: { bookId: string; name: string; cover?: string; qty: number; total: number; fromToday: number; orderCount: number; orderIds: string[]; buyers: string[]; category: string }[] = [];
-    const fromToday: typeof fromShelf = [];
-    needed.forEach(e => {
-      const today = Math.min(receivedToday.get(e.bookId) || 0, e.qty);
-      const orderIds = Array.from(e.orders);
-      const item = { bookId: e.bookId, name: e.name, cover: e.cover, qty: e.qty - today, total: e.qty, fromToday: today, orderCount: orderIds.length, orderIds, buyers: Array.from(e.buyers), category: e.category };
-      if (item.qty > 0) fromShelf.push(item);
-      if (today > 0) fromToday.push(item);
-    });
-    const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'id');
-    fromShelf.sort(byName);
-    fromToday.sort(byName);
-    return { fromShelf, fromToday };
-  };
-  const pickList = isPickListOpen ? buildPickList() : null;
+  // "Ambil & taruh di rak": buku yang diambil untuk order Dikemas, dan buku datang hari ini yang disimpan di rak
+  const pickList = isPickListOpen ? buildShelfLists({
+    packing: rows.filter(r => r.status !== 'success'),
+    purchaseOrders,
+    books,
+    categoryNames,
+    salesOrders,
+    now: new Date(),
+  }) : null;
 
   // Fire-and-forget instant autosave with per-order promise chaining (no delay)
   const instantSaveResi = (orderId: string, resiValue: string) => {
