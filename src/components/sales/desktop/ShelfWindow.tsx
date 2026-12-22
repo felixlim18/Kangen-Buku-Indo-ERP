@@ -87,7 +87,7 @@ export const ShelfWindow: React.FC<ShelfWindowProps> = ({ items, fromToday, pick
           </button>
         </div>
 
-        <div className="kbi-sd-shelf__panel" role="tabpanel" id="kbi-sd-shelf-ambil" aria-labelledby="kbi-sd-shelf-tab-ambil" hidden={tab !== 'ambil'}>
+        <div className="kbi-sd-shelf__panel" role="tabpanel" id="kbi-sd-shelf-ambil" aria-labelledby="kbi-sd-shelf-tab-ambil" data-off={tab !== 'ambil' || undefined}>
           <h3 className="kbi-sd-shelf__printhead">Ambil dari rak</h3>
           <div className="kbi-sd-shelf__progress">
             <div className="kbi-sd-shelf__progline">
@@ -145,7 +145,7 @@ export const ShelfWindow: React.FC<ShelfWindowProps> = ({ items, fromToday, pick
           </div>
         </div>
 
-        <div className="kbi-sd-shelf__panel" role="tabpanel" id="kbi-sd-shelf-taruh" aria-labelledby="kbi-sd-shelf-tab-taruh" hidden={tab !== 'taruh'}>
+        <div className="kbi-sd-shelf__panel" role="tabpanel" id="kbi-sd-shelf-taruh" aria-labelledby="kbi-sd-shelf-tab-taruh" data-off={tab !== 'taruh' || undefined}>
           <h3 className="kbi-sd-shelf__printhead">Taruh di rak</h3>
           <div className="kbi-sd-shelf__progress" data-tone="put">
             <div className="kbi-sd-shelf__progline">

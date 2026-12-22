@@ -96,7 +96,7 @@
 .dark .kbi-sd-shelf .kbi-sd-shelf__tab[data-tone='put'][aria-selected='true'] { border-color: rgba(217, 163, 90, .45); background: rgba(217, 163, 90, .12); }
 .dark .kbi-sd-shelf .kbi-sd-shelf__tab[data-tone='put'][aria-selected='true'] :is(b, small) { color: #d9a35a; }
 .kbi-sd-shelf .kbi-sd-shelf__panel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.kbi-sd-shelf .kbi-sd-shelf__panel[hidden] { display: none; }
+.kbi-sd-shelf .kbi-sd-shelf__panel[data-off] { display: none; }
 .kbi-sd-shelf .kbi-sd-shelf__printhead { display: none; }
 .kbi-sd-shelf .kbi-sd-shelf__sort { color: var(--sd-soft); font-size: 13px; }
 
@@ -153,6 +153,6 @@
   .kbi-sd-shelfwrap .kbi-sd-shelf { width: auto; max-height: none; box-shadow: none; }
   .kbi-sd-shelfwrap .kbi-sd-shelf__list { overflow: visible; }
   .kbi-sd-shelfwrap .kbi-sd-shelf__noprint { display: none !important; }
-  .kbi-sd-shelfwrap .kbi-sd-shelf__panel[hidden] { display: flex !important; }
+  .kbi-sd-shelfwrap .kbi-sd-shelf__panel[data-off] { display: flex !important; }
   .kbi-sd-shelfwrap .kbi-sd-shelf__printhead { display: block; margin: 14px 22px 8px; font-size: 15px; font-weight: 700; }
 }
