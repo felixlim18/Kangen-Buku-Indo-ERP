@@ -11,7 +11,10 @@ import { ImagePreviewModal } from './ui/ImagePreviewModal';
 import { useModalEsc } from '../lib/use-modal-esc';
 import { getEffectiveOrderLogistics, sanitizeResiNumber } from '../lib/sales-logistics-utils';
 import { getDefaultPlatformScore, getResolvedPlatform, getShippingPriorityScore } from '../lib/shipping-order';
-import { bookKey, isPicked } from '../lib/packing-progress';
+import { bookKey, isPicked, lastTouch } from '../lib/packing-progress';
+import { useMediaQuery } from '../lib/use-media-query';
+import { BulkWindow } from './sales/desktop/BulkWindow';
+import { ShelfWindow } from './sales/desktop/ShelfWindow';
 import { setPicked, usePackingProgress } from '../lib/packing-progress-store';
 import { AUTO_SHIP_LABELS, PRINT_SECTION_LABELS, autoShipConcurrency, formatPrintResult, getAutoShipPlatform, getLabelBooks, getPrintSection, isFamiStoreOrder, publishShipOrder, requestPrintLabels, requestTrackingNumber, type AutoShipPlatform, type PrintSection } from '../lib/auto-ship';
 
@@ -96,6 +99,8 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
 }) => {
   const { user } = useAuth();
   const { sidebarHidden } = useSidebar();
+  // Layar 1024px ke atas memakai jendela desktop (BulkWindow dan ShelfWindow)
+  const desktop = useMediaQuery('(min-width: 1024px)');
 
   const formatPhoneNumber = (phone?: string) => {
     if (!phone) return '-';
@@ -862,6 +867,92 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
     setTimeout(() => setProcessProgress(null), 1500);
   };
 
+  // Pratinjau gambar (klik) dan pratinjau melayang, dipakai jendela HP dan desktop
+  const renderPreviews = () => (
+    <>
+      {previewImage && (
+        <ImagePreviewModal
+          isOpen={!!previewImage}
+          onClose={() => setPreviewImage(null)}
+          imageUrl={previewImage}
+          title="Pratinjau"
+        />
+      )}
+
+      {hoverPreview && !previewImage && typeof document !== 'undefined' && createPortal(
+        <div 
+          className="fixed z-[9999] bg-white p-1.5 rounded-lg shadow-[0_4px_24px_rgba(0,0,0,0.2)] border border-neutral-200 pointer-events-none"
+          style={{ 
+            left: hoverPreview.x, 
+            top: hoverPreview.y - 8, 
+            transform: hoverPreview.align === 'center' ? 'translate(-50%, -100%)' : 'translate(-100%, -100%)',
+            width: `${hoverPreview.width}px`
+          }}
+        >
+          <img src={hoverPreview.url} alt="Preview" className="w-full h-auto max-h-[280px] object-contain rounded-md shadow-sm" />
+        </div>,
+        document.body
+      )}
+    </>
+  );
+
+  if (desktop) return (
+    <>
+      <BulkWindow
+        rows={rows}
+        selectedIds={selectedIds}
+        toggleSelect={toggleSelect}
+        toggleSelectAll={toggleSelectAll}
+        onCheckboxKeyDown={handleCheckboxKeyDown}
+        onResiChange={handleInputChange}
+        onResiKeyDown={handleResiKeyDown}
+        onPaste={handlePaste}
+        onRowProcess={handleRowProcess}
+        onRowRevert={handleRowRevert}
+        onAutoShip={(r) => handleAutoShipAction(getAutoShipPlatform(r.orderNo)!, r.orderId, r.orderNo)}
+        autoShipIds={autoShipIds}
+        autoShipCount={autoShipTargets.length}
+        onAutoShipAll={handleAutoShipAll}
+        autoShipAllProgress={autoShipAllProgress}
+        printCounts={{
+          all: printCount(),
+          sections: (Object.keys(PRINT_SECTION_LABELS) as PrintSection[]).map(section => ({ section, label: PRINT_SECTION_LABELS[section], count: printCount(section) })),
+        }}
+        onPrint={handlePrintLabels}
+        printingScope={printingScope}
+        printMessage={printMessage}
+        onSort={handleSortShipping}
+        onOpenShelf={() => setIsPickListOpen(true)}
+        onSaveAll={handleSaveAll}
+        isSavingAll={isSavingAll}
+        onProcess={handleProcess}
+        isProcessing={isProcessing}
+        processProgress={processProgress}
+        summary={summary}
+        onClose={onClose}
+        courierOf={(r) => getEffectiveOrderLogistics({ ...r.order, shipment: { ...r.order.shipment, shippingNumber: r.resi || r.order.shipment?.shippingNumber || '' } }, undefined, '')}
+        channelOf={(o) => [getResolvedChannel(o), getResolvedPlatform(o)].filter(Boolean).join(' · ')}
+        coverOf={(o) => {
+          const it = (o.items || []).find(x => !x.markedTertinggal && !x.markedRefund) || o.items?.[0];
+          return it?.bookCover || books?.find(b => b.id === it?.bookId)?.cover || '';
+        }}
+      />
+      {pickList && (
+        <ShelfWindow
+          items={pickList.fromShelf}
+          fromToday={pickList.fromToday}
+          pickedOf={(item) => isPicked(progress, item.bookId, item.orderIds)}
+          onToggle={togglePicked}
+          error={shelfError}
+          savedAt={lastTouch(progress, pickOrderIds)}
+          onPrint={() => window.print()}
+          onClose={() => setIsPickListOpen(false)}
+        />
+      )}
+      {renderPreviews()}
+    </>
+  );
+
   const filledCount = rows.filter(r => r.resi.trim()).length;
   const nonSuccessRows = rows.filter(r => r.status !== 'success');
   const selectedCount = nonSuccessRows.filter(r => selectedIds.has(r.orderId)).length;
@@ -1518,29 +1609,7 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
         </div>
       )}
 
-      {previewImage && (
-        <ImagePreviewModal
-          isOpen={!!previewImage}
-          onClose={() => setPreviewImage(null)}
-          imageUrl={previewImage}
-          title="Pratinjau"
-        />
-      )}
-
-      {hoverPreview && !previewImage && typeof document !== 'undefined' && createPortal(
-        <div 
-          className="fixed z-[9999] bg-white p-1.5 rounded-lg shadow-[0_4px_24px_rgba(0,0,0,0.2)] border border-neutral-200 pointer-events-none"
-          style={{ 
-            left: hoverPreview.x, 
-            top: hoverPreview.y - 8, 
-            transform: hoverPreview.align === 'center' ? 'translate(-50%, -100%)' : 'translate(-100%, -100%)',
-            width: `${hoverPreview.width}px`
-          }}
-        >
-          <img src={hoverPreview.url} alt="Preview" className="w-full h-auto max-h-[280px] object-contain rounded-md shadow-sm" />
-        </div>,
-        document.body
-      )}
+      {renderPreviews()}
     </div>,
     document.body
   );
