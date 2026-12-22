@@ -1,0 +1,46 @@
+/* Checklist packing desktop (kbi-sd-ck). Warna dan tombol dari SalesDesktop.css, kbi-sd-pill dari ActionWindows.css.
+   Aturan yang menimpa tombol memakai dua kelas karena urutan bundel. */
+.kbi-sd-ck { background: #f4f1ea; color: var(--sd-ink); padding: 24px; font-family: 'Inter', system-ui, sans-serif; }
+.dark .kbi-sd-ck { background: #0a0a0a; }
+.kbi-sd-ck .kbi-sd-ck__card { display: flex; flex-direction: column; max-width: 1100px; margin: 0 auto; border: 1px solid var(--sd-edge); border-radius: 16px; background: var(--sd-card); overflow: hidden; }
+
+.kbi-sd-ck .kbi-sd-ck__head { display: flex; align-items: center; gap: 12px; padding: 18px 18px 18px 24px; border-bottom: 1px solid var(--sd-edge); }
+.kbi-sd-ck .kbi-sd-ck__title { flex: 1; min-width: 0; }
+.kbi-sd-ck .kbi-sd-ck__title h1 { font-size: 20px; font-weight: 700; letter-spacing: -.01em; margin: 0; }
+.kbi-sd-ck .kbi-sd-ck__title p { margin-top: 2px; color: var(--sd-soft); font-size: 13.5px; }
+.kbi-sd-ck .kbi-sd-ck__date { display: flex; align-items: center; gap: 8px; }
+.kbi-sd-ck .kbi-sd-ck__date b { min-width: 150px; text-align: center; font-size: 14.5px; font-weight: 600; }
+
+.kbi-sd-ck .kbi-sd-ck__progress { padding: 14px 24px 12px; border-bottom: 1px solid var(--sd-edge); background: var(--sd-row); }
+.kbi-sd-ck .kbi-sd-ck__progline { display: flex; justify-content: space-between; gap: 12px; font-size: 13.5px; color: var(--sd-ink-2); }
+.kbi-sd-ck .kbi-sd-ck__bar { height: 6px; margin-top: 8px; border-radius: 999px; background: var(--sd-rule); overflow: hidden; }
+.kbi-sd-ck .kbi-sd-ck__bar i { display: block; height: 100%; background: var(--sd-green); transition: width .2s; }
+
+.kbi-sd-ck .kbi-sd-ck__opts { display: flex; gap: 8px; padding: 12px 24px; border-bottom: 1px solid var(--sd-edge); }
+.kbi-sd-ck .kbi-sd-ck__opts .kbi-sd-pill { height: 32px; padding: 0 12px; font-size: 13px; }
+
+.kbi-sd-ck .kbi-sd-ck__list { display: flex; flex-direction: column; gap: 12px; padding: 16px 24px 24px; }
+.kbi-sd-ck .kbi-sd-ck__empty { padding: 48px 0; text-align: center; color: var(--sd-soft); }
+.kbi-sd-ck .kbi-sd-ck__order { border: 1px solid var(--sd-edge); border-radius: 12px; overflow: hidden; }
+.kbi-sd-ck .kbi-sd-ck__ohead { display: flex; align-items: center; gap: 14px; padding: 12px 16px; background: var(--sd-row); }
+.kbi-sd-ck .kbi-sd-ck__who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.kbi-sd-ck .kbi-sd-ck__who b { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kbi-sd-ck .kbi-sd-ck__who small { color: var(--sd-soft); font-size: 12.5px; }
+.kbi-sd-ck .kbi-sd-ck__ship { color: var(--sd-ink-2); font-size: 13px; }
+.kbi-sd-ck .kbi-sd-ck__resi { color: var(--sd-soft); font-size: 13px; }
+.kbi-sd-ck .kbi-sd-ck__badge { flex: none; padding: 3px 10px; border-radius: 999px; background: var(--sd-warn-bg); font-size: 12px; font-weight: 600; }
+.kbi-sd-ck .kbi-sd-ck__badge[data-tone='green'] { background: #e6f4ec; }
+.dark .kbi-sd-ck .kbi-sd-ck__badge[data-tone='green'] { background: rgba(111, 207, 159, .14); }
+
+.kbi-sd-ck .kbi-sd-ck__books { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 8px; padding: 12px 16px 14px; }
+.kbi-sd-ck .kbi-sd-ck__book { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--sd-edge); border-radius: 10px; cursor: pointer; min-width: 0; }
+.kbi-sd-ck .kbi-sd-ck__book > span:not(.kbi-sd-cover) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; }
+.kbi-sd-ck .kbi-sd-ck__book[data-on] { background: #f1f9f4; border-color: #cfe8da; }
+.dark .kbi-sd-ck .kbi-sd-ck__book[data-on] { background: rgba(111, 207, 159, .08); border-color: rgba(111, 207, 159, .25); }
+.kbi-sd-ck input[type='checkbox'] { flex: none; width: 17px; height: 17px; accent-color: var(--sd-solid); cursor: pointer; }
+.kbi-sd-ck input[type='checkbox']:disabled { opacity: .35; cursor: default; }
+
+@media print {
+  .kbi-sd-ck .kbi-sd-ck__noprint { display: none; }
+  .kbi-sd-ck { position: static; padding: 0; background: #fff; }
+}
