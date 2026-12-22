@@ -162,10 +162,12 @@ export interface RowOptions {
   courier: string;
   unpaidTransfer: boolean;
   searching?: boolean;
+  /** Izin sales.viewAmount; false = tanpa angka uang di teks (kosong dianggap boleh) */
+  canViewAmount?: boolean;
   now?: number;
 }
 
-export const rowText = ({ order: o, group, entry }: Row, { courier, unpaidTransfer, searching, now = Date.now() }: RowOptions): RowText => {
+export const rowText = ({ order: o, group, entry }: Row, { courier, unpaidTransfer, searching, canViewAmount = true, now = Date.now() }: RowOptions): RowText => {
   const items = shownItems(o);
   const titles = new Set(items.map((it) => (it.bookId === 'unknown' ? it.bookName : it.bookId))).size;
   const pcs = items.reduce((n, it) => n + (it.qty || 0), 0);
@@ -192,7 +194,7 @@ export const rowText = ({ order: o, group, entry }: Row, { courier, unpaidTransf
       break;
     case 'transfer': {
       const paid = o.amountPaid || 0;
-      info = paid > 0 ? `Dibayar ${formatNTDShort(paid)}, sisa ${formatNTDShort(leftToPay(o))}` : 'Belum dibayar';
+      info = paid <= 0 ? 'Belum dibayar' : canViewAmount ? `Dibayar ${formatNTDShort(paid)}, sisa ${formatNTDShort(leftToPay(o))}` : 'Dibayar sebagian';
       infoTone = 'amber'; sub = ageText(days); subMore = `, dipesan ${ordered}`;
       // Alasan yang menunggu sesudah lunas, supaya tidak kaget saat order pindah ke Tertahan
       const also = entry?.hold && entry.hold !== 'transfer' ? holdText(o, entry, now) : '';

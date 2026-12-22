@@ -36,7 +36,7 @@ interface OrderPanelProps {
 export const OrderPanel: React.FC<OrderPanelProps> = ({ row, view, coverOfBook, busy, menuOpen, onCopy, onDetail, onClose }) => {
   const { order, entry } = row;
   const courier = view.courierOf(order);
-  const t = rowText(row, { courier, unpaidTransfer: isUnpaidTransferOrder(order) });
+  const t = rowText(row, { courier, unpaidTransfer: isUnpaidTransferOrder(order), canViewAmount: view.canViewAmount });
   const main = mainAction(row, { canEdit: view.canEdit, canIncome: view.canIncome });
   const actions = menuActions(row, view);
   const transfer = order.paymentMethod === 'Transfer';

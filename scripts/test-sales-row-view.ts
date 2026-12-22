@@ -175,6 +175,12 @@ test('menunggu transfer: bayar, stok, dan tombol Terima', () => {
   const p: Row = { ...ok, order: part, entry: { ...ok.entry!, order: part } };
   assert.equal(text(p, { unpaidTransfer: true }).info, 'Dibayar NT$ 300, sisa NT$ 230');
   assert.equal(mainAction(p, edit)?.label, 'Terima NT$ 230');
+  // Tanpa izin lihat nominal: tidak ada angka di info maupun who
+  const hidden = text(p, { unpaidTransfer: true, canViewAmount: false });
+  assert.equal(hidden.info, 'Dibayar sebagian');
+  assert.ok(!/\d/.test(hidden.who), hidden.who);
+  const none = text(ok, { unpaidTransfer: true, canViewAmount: false });
+  assert.deepEqual([none.info, none.who.includes('belum dibayar')], ['Belum dibayar', true]);
   const empty: Row = { order, group: 'transfer', entry: { order, group: 'wait', unpaid: true, missing: [{ bookId: 'a', bookName: 'Laut Bercerita', need: 1, physical: 0, heldFor: [] }] } };
   assert.deepEqual([text(empty).qty, text(empty).qtyTone], ['1 buku, stok kosong', 'amber']);
   const pinned: Row = { ...ok, entry: { ...ok.entry!, hold: 'pin' } };

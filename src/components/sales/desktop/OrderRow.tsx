@@ -35,7 +35,7 @@ interface OrderRowProps {
 
 export const OrderRow: React.FC<OrderRowProps> = React.memo(({ row, view, searching, selected, menuOpen, busy }) => {
   const { order } = row;
-  const t = rowText(row, { courier: view.courierOf(order), unpaidTransfer: isUnpaidTransferOrder(order), searching });
+  const t = rowText(row, { courier: view.courierOf(order), unpaidTransfer: isUnpaidTransferOrder(order), searching, canViewAmount: view.canViewAmount });
   const main = mainAction(row, { canEdit: view.canEdit, canIncome: view.canIncome, searching });
   const status = GROUP_STATUS[row.group];
   const stop = (fn: () => void) => (e: React.MouseEvent) => { e.stopPropagation(); fn(); };
