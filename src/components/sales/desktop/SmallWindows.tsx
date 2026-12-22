@@ -45,6 +45,7 @@ export const ImportWindow: React.FC<{
   onDropFile?: (file: File) => void;
 }> = ({ fileName, onTemplate, onPick, onImport, onClose, onDropFile }) => {
   const [over, setOver] = React.useState(false);
+  const [badFile, setBadFile] = React.useState(false);
   return (
     <ActionWindow
       tone="blue"
@@ -85,12 +86,14 @@ export const ImportWindow: React.FC<{
             e.preventDefault();
             setOver(false);
             const f = e.dataTransfer.files?.[0];
-            if (f && onDropFile) onDropFile(f);
+            if (!f) return;
+            if (/\.(xlsx|xls|csv)$/i.test(f.name)) { setBadFile(false); onDropFile?.(f); } else setBadFile(true);
           }}
         >
           <FileSpreadsheet size={26} aria-hidden="true" />
           <span>Tarik file .xlsx atau .csv ke sini, atau <u>pilih file</u></span>
           {fileName && <b className="kbi-sd-imp__file">{fileName}</b>}
+          {badFile && <span className="kbi-sd-imp__bad">Hanya file .xlsx atau .csv</span>}
         </div>
       </div>
     </ActionWindow>

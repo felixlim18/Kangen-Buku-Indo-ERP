@@ -97,20 +97,18 @@ export const BookRecommendationsModal: React.FC<BookRecommendationsModalProps> =
     return 'NT$ ' + (priceCents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   };
 
+  const buildCopyText = (book: any) => [
+    book.bookName,
+    '',
+    'Deskripsi:',
+    book.description || '-',
+    '',
+    `Harga Umum: ${formatPrice(book.generalPrice)}`,
+    ...(book.cover ? ['', `Gambar: ${book.cover}`] : []),
+  ].join('\n');
+
   const copyBookInfo = async (book: any) => {
-    const textParts = [
-      book.bookName,
-      '',
-      'Deskripsi:',
-      book.description || '-',
-      '',
-      `Harga Umum: ${formatPrice(book.generalPrice)}`
-    ];
-    
-    if (book.cover) {
-      textParts.push('', `Gambar: ${book.cover}`);
-    }
-    const text = textParts.join('\n');
+    const text = buildCopyText(book);
 
     try {
       if (book.cover && navigator.clipboard && (window as any).ClipboardItem) {
@@ -134,16 +132,6 @@ export const BookRecommendationsModal: React.FC<BookRecommendationsModalProps> =
     }
   };
 
-  const buildCopyText = (book: any) => [
-    book.bookName,
-    '',
-    'Deskripsi:',
-    book.description || '-',
-    '',
-    `Harga Umum: ${formatPrice(book.generalPrice)}`,
-    ...(book.cover ? ['', `Gambar: ${book.cover}`] : []),
-  ].join('\n');
-
   if (desktop) {
     const active = tab === 'ready' ? finalReadyStockList : bestSellers;
     const copyOne = async (book: any) => {
@@ -152,7 +140,7 @@ export const BookRecommendationsModal: React.FC<BookRecommendationsModalProps> =
       setTimeout(() => setCopiedId((c) => (c === book.id ? null : c)), 1500);
     };
     const copyTop = async () => {
-      const text = active.slice(0, 4).map(buildCopyText).join('\n');
+      const text = active.slice(0, 4).map(buildCopyText).join('\n\n');
       try {
         await navigator.clipboard.writeText(text);
         setCopiedId('__top');
