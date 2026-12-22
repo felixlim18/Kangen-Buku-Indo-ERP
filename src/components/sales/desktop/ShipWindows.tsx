@@ -178,7 +178,7 @@ export const SplitWindow: React.FC<{
         <div className="kbi-sd-act__body">
           <div className="kbi-sd-split__cols">
             <div className="kbi-sd-split__col">
-              <h3>Dikirim sekarang <small>{kept.length} buku · {formatNTDShort(keptTotal)}</small></h3>
+              <h3>Dikirim sekarang <small>{kept.length} buku · {formatNTDShort(pricing === 'zero' ? (order.totalPrice || 0) : keptTotal)}</small></h3>
               <ul className="kbi-sd-act__books">
                 {kept.map((it) => (
                   <li key={it.bookId}>
@@ -190,7 +190,7 @@ export const SplitWindow: React.FC<{
               </ul>
             </div>
             <div className="kbi-sd-split__col kbi-sd-split__col--new">
-              <h3>Pindah ke order baru <small>{out.length} buku · {formatNTDShort(movedTotal)}</small></h3>
+              <h3>Pindah ke order baru <small>{out.length} buku · {formatNTDShort(pricing === 'zero' ? 0 : movedTotal)}</small></h3>
               <ul className="kbi-sd-act__books">
                 {out.map((it) => (
                   <li key={it.bookId}>

@@ -133,7 +133,7 @@
 
 /* ===== Jendela Kirim sebagian ===== */
 .kbi-sd-split__cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; min-height: 0; }
-.kbi-sd-split__col { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px; border-radius: 12px; border: 1px solid var(--sd-line); max-height: 300px; overflow-y: auto; }
+.kbi-sd-split__col { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px; border-radius: 12px; border: 1px solid var(--sd-line); max-height: max(360px, calc(100vh - 470px)); overflow-y: auto; }
 .kbi-sd-split__col--new { background: var(--sd-row); }
 .kbi-sd-split__col h3 { font-size: 13.5px; font-weight: 600; display: flex; justify-content: space-between; gap: 8px; }
 .kbi-sd-split__col h3 small { color: var(--sd-soft); font-weight: 400; font-variant-numeric: tabular-nums; }
