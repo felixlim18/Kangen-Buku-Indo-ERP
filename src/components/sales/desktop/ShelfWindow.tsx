@@ -79,11 +79,11 @@ export const ShelfWindow: React.FC<ShelfWindowProps> = ({ items, fromToday, pick
         <div className="kbi-sd-shelf__tabs kbi-sd-shelf__noprint" role="tablist" aria-label="Daftar rak">
           <button type="button" role="tab" id="kbi-sd-shelf-tab-ambil" aria-controls="kbi-sd-shelf-ambil" aria-selected={tab === 'ambil'} className="kbi-sd-shelf__tab" onClick={() => setTab('ambil')}>
             <b>Ambil dari rak</b>
-            <small>{done} dari {items.length} judul · untuk {orders} order Dikemas</small>
+            <small title={`${done} dari ${items.length} judul · untuk ${orders} order Dikemas`}>{done} dari {items.length} judul · untuk {orders} order Dikemas</small>
           </button>
           <button type="button" role="tab" id="kbi-sd-shelf-tab-taruh" aria-controls="kbi-sd-shelf-taruh" aria-selected={tab === 'taruh'} className="kbi-sd-shelf__tab" data-tone="put" onClick={() => setTab('taruh')}>
             <b>Taruh di rak</b>
-            <small>{putDone} dari {put.length} judul · datang hari ini</small>
+            <small title={`${putDone} dari ${put.length} judul · datang hari ini`}>{putDone} dari {put.length} judul · datang hari ini</small>
           </button>
         </div>
 
