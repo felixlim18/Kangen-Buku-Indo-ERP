@@ -58,6 +58,8 @@ export interface SalesDesktopProps {
   /** Isi menu ⋯ atas; `run` menerima order yang sedang tampil (untuk Export CSV) */
   tools: { label: string; on?: boolean; run: (shown: SalesOrder[]) => void }[];
   onNewOrder: () => void;
+  /** Pindah ke tab lain di aplikasi (setTab dari App), dipakai tombol Buka Penerimaan Transfer */
+  onOpenTab?: (tab: string) => void;
   /** Proses Massal untuk order Dikemas; tidak ada = pengguna tidak punya izin sales.prosesMassal */
   bulk?: { count: number; open: () => void };
   onWindow: (key: OrderWindow, order: SalesOrder) => void;
@@ -97,7 +99,7 @@ const GROUPS: Record<GroupKey, { title: string; hint: string; empty?: string }> 
 };
 /** Tindakan yang tidak mengubah order: boleh kapan saja */
 const READ_ONLY: ActionKey[] = ['copyResi', 'print', 'invoice', 'reco', 'transfer'];
-const PENDING_QUEUE: GroupKey[] = ['ready', 'hold', 'wait'];
+const PENDING_QUEUE: GroupKey[] = ['ready', 'transfer', 'hold', 'wait'];
 const SMALL_STAGES: { key: StageKey; label: string }[] = [
   { key: 'selesai', label: 'Selesai' }, { key: 'return', label: 'Return' }, { key: 'cancel', label: 'Cancel' }, { key: 'semua', label: 'Semua' },
 ];
@@ -445,6 +447,10 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
       const list = late.map((r) => getOrderResi(r.order)).filter(Boolean);
       return list.length ? [{ label: 'Salin daftar resi', run: () => copy(list.join('\n'), `${list.length} resi`) }] : [];
     }
+    if (key === 'transfer') {
+      const open = props.onOpenTab;
+      return !find && canIncome && open ? [{ label: 'Buka Penerimaan Transfer', run: () => open('income') }] : [];
+    }
     if (!canEdit || find) return [];
     if (key === 'ready') return groups.ready.length ? [{ label: `Kemas semua (${groups.ready.length})`, run: () => pack(groups.ready), solid: true }] : [];
     if (key === 'resi') {
@@ -462,8 +468,8 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
     return [];
   };
   const countOf = (key: StageKey) => (props.loading ? '–' : countStage(groups, key));
-  const stages: { key: StageKey; label: string; note: string; hot?: boolean; alert?: boolean }[] = [
-    { key: 'pending', label: 'Pending', note: props.loading ? 'memuat order' : stock === 'ready' ? `${groups.ready.length} siap dikemas` : 'mengecek stok', hot: stock === 'ready' && groups.ready.length > 0 },
+  const stages: { key: StageKey; label: string; note: string; more?: string; hot?: boolean; alert?: boolean }[] = [
+    { key: 'pending', label: 'Pending', note: props.loading ? 'memuat order' : stock === 'ready' ? `${groups.ready.length} siap dikemas` : 'mengecek stok', more: !props.loading && stock === 'ready' && groups.transfer.length ? `${groups.transfer.length} menunggu transfer` : '', hot: stock === 'ready' && groups.ready.length > 0 },
     { key: 'dikemas', label: 'Dikemas', note: props.loading ? 'memuat order' : `${groups.resi.length} siap dikirim`, hot: groups.resi.length > 0 },
     { key: 'dikirim', label: 'Dikirim', note: late.length ? `${late.length} lewat ${LATE_SHIPPED_DAYS} hari` : 'menunggu diambil', alert: late.length > 0 },
   ];
@@ -527,7 +533,7 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
           {stages.map((s, i) => (
             <button key={s.key} type="button" aria-pressed={!find && stage === s.key} onClick={() => goStage(s.key)}>
               <b className="kbi-sd-num">{countOf(s.key)}</b>
-              <span><strong>{s.label}</strong><span data-tone={s.alert ? 'red' : s.hot ? 'green' : undefined}>{s.note}</span></span>
+              <span><strong>{s.label}</strong><span data-tone={s.alert ? 'red' : s.hot ? 'green' : undefined}>{s.note}{s.more && <span className="kbi-sd-stage-more"> · {s.more}</span>}</span></span>
               {i < 2 && <ChevronRight size={20} aria-hidden="true" />}
             </button>
           ))}

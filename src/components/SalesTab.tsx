@@ -5502,6 +5502,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
           tools={desktopTools}
           bulk={hasPerm('sales.prosesMassal') ? { count: orders.filter(o => o.status === 'packed').length, open: () => setIsBulkProcessOpen(true) } : undefined}
           onNewOrder={openNewOrder}
+          onOpenTab={setTab}
           onWindow={openOrderWindow}
           working={iopenBusy || (printingResiOrderId ? { id: printingResiOrderId, text: 'Mencetak resi' } : null)}
           bulkOpen={isBulkProcessOpen}

@@ -94,7 +94,7 @@ export const OrderRow: React.FC<OrderRowProps> = React.memo(({ row, view, search
             </button>
           )}
           {main && (
-            <button type="button" className={`kbi-sd-btn ${main.main ? 'kbi-sd-btn--main' : ''}`} disabled={!!busy} onClick={stop(() => view.act(main.key, row))}>
+            <button type="button" className={`kbi-sd-btn ${main.main ? 'kbi-sd-btn--main' : ''} ${main.tone === 'pay' ? 'kbi-sd-btn--pay' : ''}`} disabled={!!busy} onClick={stop(() => view.act(main.key, row))}>
               {busy ? <Loader2 size={15} className="animate-spin" aria-label="Sedang diproses" /> : main.label}
             </button>
           )}
