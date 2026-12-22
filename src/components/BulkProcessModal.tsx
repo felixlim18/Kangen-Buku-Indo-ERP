@@ -12,7 +12,7 @@ import { useModalEsc } from '../lib/use-modal-esc';
 import { getEffectiveOrderLogistics, sanitizeResiNumber } from '../lib/sales-logistics-utils';
 import { getDefaultPlatformScore, getResolvedPlatform, getShippingPriorityScore } from '../lib/shipping-order';
 import { isPicked, lastTouch } from '../lib/packing-progress';
-import { buildShelfLists } from '../lib/shelf-list';
+import { buildShelfLists, putText } from '../lib/shelf-list';
 import { dayKey, isPut, putLastTouch } from '../lib/shelf-putaway';
 import { setPut, useShelfPutaway } from '../lib/shelf-putaway-store';
 import { useMediaQuery } from '../lib/use-media-query';
@@ -131,6 +131,8 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
   const [printMessage, setPrintMessage] = useState<{ text: string; ok: boolean } | null>(null);
   // Daftar buku yang perlu diambil dari rak (dikurangi buku yang diterima hari ini)
   const [isPickListOpen, setIsPickListOpen] = useState(false);
+  // Segmen yang terbuka di jendela rak HP
+  const [shelfTab, setShelfTab] = useState<'ambil' | 'taruh'>('ambil');
   const [hoverPreview, setHoverPreview] = useState<{ url: string, x: number, y: number, width: number, align?: 'center' | 'right' } | null>(null);
 
   // Master checkbox element ref for indeterminate state
@@ -990,13 +992,13 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
               )}
               <button
                 type="button"
-                onClick={() => setIsPickListOpen(true)}
+                onClick={() => { setShelfTab('ambil'); setIsPickListOpen(true); }}
                 disabled={rows.length === 0}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#fff7e6] hover:bg-[#ffefcc] border border-[#e0a43a] text-[#8a5a0b] text-[12.5px] font-['Space_Grotesk'] font-semibold rounded-lg shadow-xs transition-all duration-200 cursor-pointer active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
-                title="Lihat buku apa saja yang perlu diambil dari rak. Buku yang diterima hari ini tidak dihitung karena belum masuk rak."
+                title="Lihat buku yang perlu diambil dari rak, dan buku datang hari ini yang perlu ditaruh di rak."
               >
                 <Library className="w-3.5 h-3.5" />
-                Ambil dari Rak
+                Ambil &amp; taruh di rak
               </button>
             </div>
 
@@ -1492,10 +1494,12 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
             <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-[#dde4f0]">
               <div>
                 <div className="flex items-center gap-2 text-[15px] font-bold text-[#101826]">
-                  <Library className="w-4 h-4 text-[#8a5a0b]" /> Ambil dari Rak
+                  <Library className="w-4 h-4 text-[#8a5a0b]" /> Ambil &amp; taruh di rak
                 </div>
                 <p className="text-[11.5px] text-[#5f6b7d] mt-0.5">
-                  {pickList.fromShelf.reduce((s, x) => s + x.qty, 0)} buku ({pickList.fromShelf.length} judul) dari pesanan dikemas yang belum diproses. Buku yang diterima hari ini sudah dikurangi.
+                  {shelfTab === 'ambil'
+                    ? `${pickList.fromShelf.reduce((s, x) => s + x.qty, 0)} buku (${pickList.fromShelf.length} judul) dari pesanan dikemas yang belum diproses. Buku yang diterima hari ini sudah dikurangi.`
+                    : 'Buku datang hari ini dari PO yang tidak dipakai order Dikemas. Simpan di rak.'}
                 </p>
               </div>
               <button type="button" onClick={() => setIsPickListOpen(false)} className="p-1 rounded-md text-[#5f6b7d] hover:bg-[#f1f6fc] cursor-pointer" title="Tutup">
@@ -1503,7 +1507,30 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
               </button>
             </div>
 
+            <div className="flex mx-5 mt-3 p-[3px] rounded-[10px] bg-[#f1f6fc]" role="tablist" aria-label="Daftar rak">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={shelfTab === 'ambil'}
+                onClick={() => setShelfTab('ambil')}
+                className={`flex-1 h-9 rounded-lg text-[12.5px] cursor-pointer ${shelfTab === 'ambil' ? 'bg-white shadow-xs font-semibold text-[#173a6b]' : 'text-[#525c6d]'}`}
+              >
+                Ambil <b>{pickList.fromShelf.filter(x => isPicked(progress, x.bookId, x.orderIds)).length}/{pickList.fromShelf.length}</b>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={shelfTab === 'taruh'}
+                onClick={() => setShelfTab('taruh')}
+                className={`flex-1 h-9 rounded-lg text-[12.5px] cursor-pointer ${shelfTab === 'taruh' ? 'bg-white shadow-xs font-semibold text-[#8a5a0b]' : 'text-[#525c6d]'}`}
+              >
+                Taruh <b>{pickList.toShelf.filter(x => isPut(putaway, x.bookId)).length}/{pickList.toShelf.length}</b>
+              </button>
+            </div>
+
             <div className="overflow-auto px-5 py-3 flex-1">
+              {shelfTab === 'ambil' ? (
+              <>
               {pickList.fromShelf.length === 0 ? (
                 <div className="text-center text-[12.5px] text-[#5f6b7d] py-8">Tidak ada buku yang perlu diambil dari rak.</div>
               ) : (
@@ -1551,12 +1578,56 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
                   </ul>
                 </div>
               )}
+              </>
+              ) : (
+                pickList.toShelf.length === 0 ? (
+                  <div className="text-center text-[12.5px] text-[#5f6b7d] py-8">Tidak ada buku datang hari ini yang perlu ditaruh di rak.</div>
+                ) : (
+                  <ul className="divide-y divide-[#eef2f8]">
+                    {pickList.toShelf.map(item => {
+                      const on = isPut(putaway, item.bookId);
+                      return (
+                        <li key={item.bookId}>
+                          <label className="flex items-center gap-3 py-2 cursor-pointer select-none">
+                            <input
+                              type="checkbox"
+                              checked={on}
+                              disabled={!putReady}
+                              onChange={() => togglePut(item, !on)}
+                              className="w-4 h-4 accent-[#8a5a0b] cursor-pointer"
+                            />
+                            {item.cover ? (
+                              <img src={item.cover} alt="cover" referrerPolicy="no-referrer" className="w-[30px] h-[42px] object-cover rounded-sm border border-[#eef2f8]" />
+                            ) : (
+                              <div className="w-[30px] h-[42px] rounded-sm bg-[#f1f6fc]" />
+                            )}
+                            <div className={`flex-1 min-w-0 ${on ? 'opacity-40 line-through' : ''}`}>
+                              <div className="text-[13px] font-semibold text-[#101826] leading-tight">{item.name}</div>
+                              <div className="text-[11px] text-[#5f6b7d] mt-0.5">{putText(item)}</div>
+                            </div>
+                            <span className={`font-['IBM_Plex_Mono'] text-[15px] font-bold ${on ? 'text-[#9aa4b2]' : 'text-[#8a5a0b]'}`}>×{item.qty}</span>
+                          </label>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )
+              )}
             </div>
 
             <div className="flex items-center justify-between px-5 py-3 border-t border-[#dde4f0] bg-[#f8fafd] rounded-b-xl">
               <span className="text-[11.5px] text-[#5f6b7d]">
-                {pickList.fromShelf.filter(x => isPicked(progress, x.bookId, x.orderIds)).length} / {pickList.fromShelf.length} judul sudah diambil
-                {shelfError && <span className="block mt-0.5 font-semibold text-[#b8433a]">{shelfError}</span>}
+                {shelfTab === 'ambil' ? (
+                  <>
+                    {pickList.fromShelf.filter(x => isPicked(progress, x.bookId, x.orderIds)).length} / {pickList.fromShelf.length} judul sudah diambil
+                    {shelfError && <span className="block mt-0.5 font-semibold text-[#b8433a]">{shelfError}</span>}
+                  </>
+                ) : (
+                  <>
+                    {pickList.toShelf.filter(x => isPut(putaway, x.bookId)).length} / {pickList.toShelf.length} judul sudah ditaruh
+                    {putawayError && <span className="block mt-0.5 font-semibold text-[#b8433a]">{putawayError}</span>}
+                  </>
+                )}
               </span>
               <button type="button" onClick={() => setIsPickListOpen(false)} className="bg-white hover:bg-[#f3f7fc] text-[#525c6d] border border-[#dde4f0] font-semibold text-[12.5px] px-4 py-1.5 rounded-lg cursor-pointer">
                 Tutup
