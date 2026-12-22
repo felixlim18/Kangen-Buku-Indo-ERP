@@ -980,7 +980,7 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
 
           {/* Top Controls Toolbar */}
           <div className="flex items-center justify-between gap-3 mb-3 flex-wrap flex-none">
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2.5 flex-wrap">
               <span className="text-[12.5px] text-[#525c6d] font-['Space_Grotesk'] font-medium">
                 Total <span className="font-bold text-[#101826] font-numeric">{rows.length}</span> pesanan dikemas
               </span>
@@ -994,7 +994,7 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
                 type="button"
                 onClick={() => { setShelfTab('ambil'); setIsPickListOpen(true); }}
                 disabled={rows.length === 0}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#fff7e6] hover:bg-[#ffefcc] border border-[#e0a43a] text-[#8a5a0b] text-[12.5px] font-['Space_Grotesk'] font-semibold rounded-lg shadow-xs transition-all duration-200 cursor-pointer active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="inline-flex items-center gap-1.5 whitespace-nowrap px-3 py-1.5 bg-[#fff7e6] hover:bg-[#ffefcc] border border-[#e0a43a] text-[#8a5a0b] text-[12.5px] font-['Space_Grotesk'] font-semibold rounded-lg shadow-xs transition-all duration-200 cursor-pointer active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
                 title="Lihat buku yang perlu diambil dari rak, dan buku datang hari ini yang perlu ditaruh di rak."
               >
                 <Library className="w-3.5 h-3.5" />
