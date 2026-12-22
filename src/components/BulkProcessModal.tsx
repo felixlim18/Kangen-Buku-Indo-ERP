@@ -1,9 +1,9 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Eye, Undo2, Send, Copy, Save, Loader2, Check, ArrowUpDown, Zap, Printer, ChevronDown, Library } from 'lucide-react';
 import { SalesOrder } from '../types';
 import { confirmSalesOrderTransaction, isUnpaidTransferOrder } from '../lib/db-helpers';
-import { doc, updateDoc, Timestamp, getDoc, setDoc } from 'firebase/firestore';
+import { doc, updateDoc, Timestamp, getDoc, setDoc, getDocs, collection } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { useAuth } from '../lib/auth-context';
 import { useSidebar } from '../lib/sidebar-context';
@@ -11,6 +11,11 @@ import { ImagePreviewModal } from './ui/ImagePreviewModal';
 import { useModalEsc } from '../lib/use-modal-esc';
 import { getEffectiveOrderLogistics, sanitizeResiNumber } from '../lib/sales-logistics-utils';
 import { getDefaultPlatformScore, getResolvedPlatform, getShippingPriorityScore } from '../lib/shipping-order';
+import { bookKey, isPicked, lastTouch } from '../lib/packing-progress';
+import { useMediaQuery } from '../lib/use-media-query';
+import { BulkWindow } from './sales/desktop/BulkWindow';
+import { ShelfWindow } from './sales/desktop/ShelfWindow';
+import { setPicked, usePackingProgress } from '../lib/packing-progress-store';
 import { AUTO_SHIP_LABELS, PRINT_SECTION_LABELS, autoShipConcurrency, formatPrintResult, getAutoShipPlatform, getLabelBooks, getPrintSection, isFamiStoreOrder, publishShipOrder, requestPrintLabels, requestTrackingNumber, type AutoShipPlatform, type PrintSection } from '../lib/auto-ship';
 
 interface BulkProcessModalProps {
@@ -94,6 +99,8 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
 }) => {
   const { user } = useAuth();
   const { sidebarHidden } = useSidebar();
+  // Layar 1024px ke atas memakai jendela desktop (BulkWindow dan ShelfWindow)
+  const desktop = useMediaQuery('(min-width: 1024px)');
 
   const formatPhoneNumber = (phone?: string) => {
     if (!phone) return '-';
@@ -121,7 +128,6 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
   const [printMessage, setPrintMessage] = useState<{ text: string; ok: boolean } | null>(null);
   // Daftar buku yang perlu diambil dari rak (dikurangi buku yang diterima hari ini)
   const [isPickListOpen, setIsPickListOpen] = useState(false);
-  const [pickedBookIds, setPickedBookIds] = useState<Set<string>>(new Set());
   const [hoverPreview, setHoverPreview] = useState<{ url: string, x: number, y: number, width: number, align?: 'center' | 'right' } | null>(null);
 
   // Master checkbox element ref for indeterminate state
@@ -308,6 +314,31 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
     }
   }, [rows, selectedIds]);
 
+  // Centang "Ambil dari Rak" disimpan di ERP (koleksi packingProgress), jadi tidak hilang saat jendela ditutup
+  // dan sama di semua perangkat. Hanya dibaca selama daftar rak terbuka.
+  const pickOrderIds = useMemo(() => rows.filter(r => r.status !== 'success').map(r => r.orderId), [rows]);
+  const { map: progress, ready: progressReady, error: progressError } = usePackingProgress(isPickListOpen ? pickOrderIds : []);
+  const [pickError, setPickError] = useState('');
+  const togglePicked = async (item: { bookId: string; orderIds: string[] }, on: boolean) => {
+    setPickError('');
+    try {
+      await setPicked(item.orderIds, item.bookId, on, user?.displayName || user?.email || '');
+    } catch {
+      setPickError('Centang belum tersimpan, coba lagi');
+    }
+  };
+  const shelfError = pickError || (progressError ? 'Centang belum bisa dibaca, periksa koneksi' : '');
+
+  // Nama kategori buku (buku hanya menyimpan id kategori), untuk pengelompokan di daftar rak desktop
+  const [categoryNames, setCategoryNames] = useState<Record<string, string>>({});
+  const categoryNamesLoaded = Object.keys(categoryNames).length > 0;
+  useEffect(() => {
+    if (!isPickListOpen || categoryNamesLoaded) return;
+    getDocs(collection(db, 'categories'))
+      .then(snap => setCategoryNames(Object.fromEntries(snap.docs.map(d => [d.id, String(d.data()?.name || '')]))))
+      .catch(err => console.warn('Nama kategori gagal dibaca:', err));
+  }, [isPickListOpen, categoryNamesLoaded]);
+
   if (!isOpen) return null;
 
   // Toggle individual row checkbox
@@ -438,28 +469,36 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
       });
     });
 
-    const needed = new Map<string, { bookId: string; name: string; cover?: string; qty: number; orders: Set<string> }>();
+    // Kunci buku sama dengan kunci centang di packingProgress (bookKey)
+    const needed = new Map<string, { bookId: string; name: string; cover?: string; qty: number; orders: Set<string>; buyers: Set<string>; category: string }>();
     rows.filter(r => r.status !== 'success').forEach(r => {
       (r.order.items || []).filter(it => !it.markedTertinggal && !it.markedRefund).forEach(it => {
-        const key = it.bookId || it.bookName;
+        const key = bookKey(it);
+        const book = books?.find(b => b.id === it.bookId);
+        const categoryId = Array.isArray(book?.category) ? book.category[0] : book?.category;
         const entry = needed.get(key) || {
           bookId: key,
-          name: it.bookName || books?.find(b => b.id === it.bookId)?.bookName || '-',
-          cover: it.bookCover || books?.find(b => b.id === it.bookId)?.cover,
+          name: it.bookName || book?.bookName || '-',
+          cover: it.bookCover || book?.cover,
           qty: 0,
           orders: new Set<string>(),
+          buyers: new Set<string>(),
+          category: (categoryId && categoryNames[categoryId]) || 'Lainnya',
         };
         entry.qty += Number(it.qty) || 0;
-        entry.orders.add(r.orderNo || r.orderId);
+        entry.orders.add(r.orderId);
+        const buyer = (r.order.customerName || r.order.customerPlatformName || '').trim();
+        if (buyer) entry.buyers.add(buyer);
         needed.set(key, entry);
       });
     });
 
-    const fromShelf: { bookId: string; name: string; cover?: string; qty: number; total: number; fromToday: number; orderCount: number }[] = [];
+    const fromShelf: { bookId: string; name: string; cover?: string; qty: number; total: number; fromToday: number; orderCount: number; orderIds: string[]; buyers: string[]; category: string }[] = [];
     const fromToday: typeof fromShelf = [];
     needed.forEach(e => {
       const today = Math.min(receivedToday.get(e.bookId) || 0, e.qty);
-      const item = { bookId: e.bookId, name: e.name, cover: e.cover, qty: e.qty - today, total: e.qty, fromToday: today, orderCount: e.orders.size };
+      const orderIds = Array.from(e.orders);
+      const item = { bookId: e.bookId, name: e.name, cover: e.cover, qty: e.qty - today, total: e.qty, fromToday: today, orderCount: orderIds.length, orderIds, buyers: Array.from(e.buyers), category: e.category };
       if (item.qty > 0) fromShelf.push(item);
       if (today > 0) fromToday.push(item);
     });
@@ -828,6 +867,92 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
     setTimeout(() => setProcessProgress(null), 1500);
   };
 
+  // Pratinjau gambar (klik) dan pratinjau melayang, dipakai jendela HP dan desktop
+  const renderPreviews = () => (
+    <>
+      {previewImage && (
+        <ImagePreviewModal
+          isOpen={!!previewImage}
+          onClose={() => setPreviewImage(null)}
+          imageUrl={previewImage}
+          title="Pratinjau"
+        />
+      )}
+
+      {hoverPreview && !previewImage && typeof document !== 'undefined' && createPortal(
+        <div 
+          className="fixed z-[9999] bg-white p-1.5 rounded-lg shadow-[0_4px_24px_rgba(0,0,0,0.2)] border border-neutral-200 pointer-events-none"
+          style={{ 
+            left: hoverPreview.x, 
+            top: hoverPreview.y - 8, 
+            transform: hoverPreview.align === 'center' ? 'translate(-50%, -100%)' : 'translate(-100%, -100%)',
+            width: `${hoverPreview.width}px`
+          }}
+        >
+          <img src={hoverPreview.url} alt="Preview" className="w-full h-auto max-h-[280px] object-contain rounded-md shadow-sm" />
+        </div>,
+        document.body
+      )}
+    </>
+  );
+
+  if (desktop) return (
+    <>
+      <BulkWindow
+        rows={rows}
+        selectedIds={selectedIds}
+        toggleSelect={toggleSelect}
+        toggleSelectAll={toggleSelectAll}
+        onCheckboxKeyDown={handleCheckboxKeyDown}
+        onResiChange={handleInputChange}
+        onResiKeyDown={handleResiKeyDown}
+        onPaste={handlePaste}
+        onRowProcess={handleRowProcess}
+        onAutoShip={(r) => handleAutoShipAction(getAutoShipPlatform(r.orderNo)!, r.orderId, r.orderNo)}
+        autoShipIds={autoShipIds}
+        autoShipCount={autoShipTargets.length}
+        onAutoShipAll={handleAutoShipAll}
+        autoShipAllProgress={autoShipAllProgress}
+        printCounts={{
+          all: printCount(),
+          sections: (Object.keys(PRINT_SECTION_LABELS) as PrintSection[]).map(section => ({ section, label: PRINT_SECTION_LABELS[section], count: printCount(section) })),
+        }}
+        onPrint={handlePrintLabels}
+        printingScope={printingScope}
+        printMessage={printMessage}
+        onSort={handleSortShipping}
+        onOpenShelf={() => setIsPickListOpen(true)}
+        onSaveAll={handleSaveAll}
+        isSavingAll={isSavingAll}
+        onProcess={handleProcess}
+        isProcessing={isProcessing}
+        processProgress={processProgress}
+        summary={summary}
+        onClose={onClose}
+        courierOf={(r) => getEffectiveOrderLogistics({ ...r.order, shipment: { ...r.order.shipment, shippingNumber: r.resi || r.order.shipment?.shippingNumber || '' } }, undefined, '')}
+        channelOf={(o) => [getResolvedChannel(o), getResolvedPlatform(o)].filter(Boolean).join(' · ')}
+        coverOf={(o) => {
+          const it = (o.items || []).find(x => !x.markedTertinggal && !x.markedRefund) || o.items?.[0];
+          return it?.bookCover || books?.find(b => b.id === it?.bookId)?.cover || '';
+        }}
+      />
+      {pickList && (
+        <ShelfWindow
+          items={pickList.fromShelf}
+          fromToday={pickList.fromToday}
+          pickedOf={(item) => isPicked(progress, item.bookId, item.orderIds)}
+          ready={progressReady}
+          onToggle={togglePicked}
+          error={shelfError}
+          savedAt={lastTouch(progress, pickOrderIds)}
+          onPrint={() => window.print()}
+          onClose={() => setIsPickListOpen(false)}
+        />
+      )}
+      {renderPreviews()}
+    </>
+  );
+
   const filledCount = rows.filter(r => r.resi.trim()).length;
   const nonSuccessRows = rows.filter(r => r.status !== 'success');
   const selectedCount = nonSuccessRows.filter(r => selectedIds.has(r.orderId)).length;
@@ -908,7 +1033,7 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
               )}
               <button
                 type="button"
-                onClick={() => { setPickedBookIds(new Set()); setIsPickListOpen(true); }}
+                onClick={() => setIsPickListOpen(true)}
                 disabled={rows.length === 0}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#fff7e6] hover:bg-[#ffefcc] border border-[#e0a43a] text-[#8a5a0b] text-[12.5px] font-['Space_Grotesk'] font-semibold rounded-lg shadow-xs transition-all duration-200 cursor-pointer active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
                 title="Lihat buku apa saja yang perlu diambil dari rak. Buku yang diterima hari ini tidak dihitung karena belum masuk rak."
@@ -1427,18 +1552,14 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
               ) : (
                 <ul className="divide-y divide-[#eef2f8]">
                   {pickList.fromShelf.map(item => {
-                    const picked = pickedBookIds.has(item.bookId);
+                    const picked = isPicked(progress, item.bookId, item.orderIds);
                     return (
                       <li key={item.bookId}>
                         <label className="flex items-center gap-3 py-2 cursor-pointer select-none">
                           <input
                             type="checkbox"
                             checked={picked}
-                            onChange={() => setPickedBookIds(prev => {
-                              const next = new Set(prev);
-                              next.has(item.bookId) ? next.delete(item.bookId) : next.add(item.bookId);
-                              return next;
-                            })}
+                            onChange={() => togglePicked(item, !picked)}
                             className="w-4 h-4 accent-[#2b5a9e] cursor-pointer"
                           />
                           {item.cover ? (
@@ -1477,7 +1598,8 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
 
             <div className="flex items-center justify-between px-5 py-3 border-t border-[#dde4f0] bg-[#f8fafd] rounded-b-xl">
               <span className="text-[11.5px] text-[#5f6b7d]">
-                {pickList.fromShelf.filter(x => pickedBookIds.has(x.bookId)).length} / {pickList.fromShelf.length} judul sudah diambil
+                {pickList.fromShelf.filter(x => isPicked(progress, x.bookId, x.orderIds)).length} / {pickList.fromShelf.length} judul sudah diambil
+                {shelfError && <span className="block mt-0.5 font-semibold text-[#b8433a]">{shelfError}</span>}
               </span>
               <button type="button" onClick={() => setIsPickListOpen(false)} className="bg-white hover:bg-[#f3f7fc] text-[#525c6d] border border-[#dde4f0] font-semibold text-[12.5px] px-4 py-1.5 rounded-lg cursor-pointer">
                 Tutup
@@ -1487,29 +1609,7 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
         </div>
       )}
 
-      {previewImage && (
-        <ImagePreviewModal
-          isOpen={!!previewImage}
-          onClose={() => setPreviewImage(null)}
-          imageUrl={previewImage}
-          title="Pratinjau"
-        />
-      )}
-
-      {hoverPreview && !previewImage && typeof document !== 'undefined' && createPortal(
-        <div 
-          className="fixed z-[9999] bg-white p-1.5 rounded-lg shadow-[0_4px_24px_rgba(0,0,0,0.2)] border border-neutral-200 pointer-events-none"
-          style={{ 
-            left: hoverPreview.x, 
-            top: hoverPreview.y - 8, 
-            transform: hoverPreview.align === 'center' ? 'translate(-50%, -100%)' : 'translate(-100%, -100%)',
-            width: `${hoverPreview.width}px`
-          }}
-        >
-          <img src={hoverPreview.url} alt="Preview" className="w-full h-auto max-h-[280px] object-contain rounded-md shadow-sm" />
-        </div>,
-        document.body
-      )}
+      {renderPreviews()}
     </div>,
     document.body
   );

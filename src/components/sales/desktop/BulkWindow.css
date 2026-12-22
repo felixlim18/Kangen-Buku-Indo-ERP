@@ -1,0 +1,132 @@
+/* Proses Massal (kbi-sd-bulk) dan Ambil dari rak (kbi-sd-shelf) di desktop.
+   Warna, huruf, tombol, kbi-sd-big dan kbi-sd-scrim dari SalesDesktop.css, OrderWindows.css, ActionWindows.css.
+   File ini masuk bundel lebih dulu dari ketiganya, jadi aturan yang menimpa tombol memakai dua kelas. */
+
+/* ===== Proses Massal ===== */
+.kbi-sd-bulk {
+  display: flex; flex-direction: column; width: 100%; max-width: 1344px; height: calc(100vh - 64px);
+  overflow: hidden; border-radius: 16px; background: var(--sd-card); color: var(--sd-ink);
+  box-shadow: 0 22px 60px rgba(28, 24, 14, .28);
+}
+.kbi-sd-bulk:focus { outline: none; }
+.kbi-sd-bulk .kbi-sd-bulk__head { flex: none; display: flex; align-items: center; gap: 12px; padding: 18px 18px 18px 24px; border-bottom: 1px solid var(--sd-edge); }
+.kbi-sd-bulk .kbi-sd-bulk__head > div { flex: 1; min-width: 0; }
+.kbi-sd-bulk .kbi-sd-bulk__head h2 { font-size: 18px; font-weight: 700; letter-spacing: -.01em; }
+.kbi-sd-bulk .kbi-sd-bulk__head p { margin-top: 2px; color: var(--sd-soft); font-size: 13.5px; }
+.kbi-sd-theme .kbi-sd-bulk__x { flex: none; width: 40px; height: 40px; border-color: transparent; color: var(--sd-ink-2); }
+
+.kbi-sd-bulk .kbi-sd-bulk__tools { flex: none; display: flex; align-items: center; gap: 8px; padding: 12px 24px; border-bottom: 1px solid var(--sd-edge); background: var(--sd-row); }
+.kbi-sd-bulk .kbi-sd-bulk__tools .kbi-sd-btn { height: 38px; border-radius: 9px; }
+.kbi-sd-bulk .kbi-sd-bulk__tools .kbi-sd-menu { width: 264px; }
+.kbi-sd-theme .kbi-sd-bulk__gap { flex: 1; }
+/* kbi-sd-btn--tint (ActionWindows.css) kalah urutan dari kbi-sd-btn di bundel, jadi warnanya ditulis ulang di sini */
+.kbi-sd-bulk .kbi-sd-btn--tint { border-color: var(--sd-tint-line); background: var(--sd-tint); color: var(--sd-tint-ink); }
+.kbi-sd-bulk .kbi-sd-btn--tint:not(:disabled):hover { border-color: var(--sd-solid); background: var(--sd-solid); color: #fff; }
+
+.kbi-sd-bulk .kbi-sd-bulk__scroll { flex: 1; min-height: 0; overflow: auto; }
+.kbi-sd-bulk .kbi-sd-bulk__table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 13.5px; }
+.kbi-sd-bulk .kbi-sd-bulk__table th {
+  position: sticky; top: 0; z-index: 2; padding: 10px 10px; background: var(--sd-card);
+  border-bottom: 1px solid var(--sd-edge); color: var(--sd-soft); font-size: 12.5px; font-weight: 600; text-align: left; white-space: nowrap;
+}
+.kbi-sd-bulk .kbi-sd-bulk__table td { padding: 9px 10px; border-bottom: 1px solid var(--sd-rule); vertical-align: middle; min-width: 0; }
+.kbi-sd-bulk .kbi-sd-bulk__table :is(th, td):first-child { padding-left: 24px; padding-right: 0; }
+.kbi-sd-bulk .kbi-sd-bulk__table :is(th, td):last-child { padding-right: 20px; }
+.kbi-sd-bulk .kbi-sd-bulk__table input[type='checkbox'] { width: 17px; height: 17px; accent-color: var(--sd-solid); cursor: pointer; }
+.kbi-sd-bulk .kbi-sd-bulk__table input[type='checkbox']:disabled { opacity: .35; cursor: default; }
+.kbi-sd-bulk .kbi-sd-bulk__table td > :is(b, span) { display: block; }
+.kbi-sd-bulk .kbi-sd-bulk__table b { font-weight: 600; }
+.kbi-sd-bulk .kbi-sd-bulk__soft { color: var(--sd-soft); font-size: 12.5px; }
+.kbi-sd-bulk tr[data-state='on'] td { background: var(--sd-tint); }
+.kbi-sd-bulk tr[data-state='success'] td { background: #f1f9f4; }
+.kbi-sd-bulk tr[data-state='error'] td { background: #fdf3f1; }
+.dark .kbi-sd-bulk tr[data-state='success'] td { background: rgba(111, 207, 159, .08); }
+.dark .kbi-sd-bulk tr[data-state='error'] td { background: rgba(247, 141, 131, .08); }
+.kbi-sd-bulk .kbi-sd-bulk__empty { padding: 48px 24px; text-align: center; color: var(--sd-soft); }
+
+.kbi-sd-bulk .kbi-sd-bulk__book { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.kbi-sd-bulk .kbi-sd-bulk__book > div { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.kbi-sd-bulk .kbi-sd-bulk__book .kbi-sd-cover { width: 26px; height: 37px; }
+.kbi-sd-bulk .kbi-sd-bulk__resi { box-sizing: border-box; width: 100%; height: 36px; padding: 0 10px; font-variant-numeric: tabular-nums; }
+.kbi-sd-bulk .kbi-sd-bulk__resi:focus { outline: 2px solid var(--sd-brand); outline-offset: -1px; border-color: var(--sd-brand); }
+
+.kbi-sd-bulk .kbi-sd-bulk__state { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
+.kbi-sd-bulk .kbi-sd-bulk__badge { flex: none; padding: 3px 9px; border-radius: 999px; background: #e6f4ec; color: var(--sd-green); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.dark .kbi-sd-bulk .kbi-sd-bulk__badge { background: rgba(111, 207, 159, .14); }
+.kbi-sd-bulk .kbi-sd-bulk__small { height: 30px; padding: 0 10px; gap: 5px; border-radius: 8px; font-size: 12.5px; }
+.kbi-sd-bulk .kbi-sd-bulk__msg {
+  display: block; max-width: 100%; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 600; color: var(--sd-soft);
+}
+.kbi-sd-bulk small.kbi-sd-bulk__msg { flex-basis: 100%; font-weight: 500; }
+.kbi-sd-bulk .kbi-sd-bulk__msg svg { display: inline; vertical-align: -2px; margin-right: 4px; }
+
+.kbi-sd-bulk .kbi-sd-bulk__foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 14px 24px; border-top: 1px solid var(--sd-edge); background: var(--sd-row); }
+.kbi-sd-bulk .kbi-sd-bulk__foot > .kbi-sd-btn { height: 40px; padding: 0 16px; border-radius: 10px; font-size: 14px; }
+.kbi-sd-bulk .kbi-sd-bulk__info { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; color: var(--sd-soft); font-size: 13.5px; }
+.kbi-sd-bulk .kbi-sd-bulk__info b { color: var(--sd-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.kbi-sd-bulk .kbi-sd-bulk__sum { display: inline-flex; gap: 12px; font-weight: 600; }
+.kbi-sd-bulk .kbi-sd-bulk__print { max-width: 460px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+
+/* ===== Ambil dari rak ===== */
+/* Menempel di atas, supaya tidak melompat saat daftar memendek (A–Z, sembunyikan yang sudah diambil) */
+.kbi-sd-scrim.kbi-sd-shelfwrap { place-items: start center; padding-top: 40px; }
+.kbi-sd-shelf {
+  display: flex; flex-direction: column; width: 560px; max-width: 100%; max-height: calc(100vh - 60px);
+  border-radius: 16px; background: var(--sd-card); color: var(--sd-ink);
+  box-shadow: 0 22px 60px rgba(28, 24, 14, .28);
+}
+.kbi-sd-shelf .kbi-sd-shelf__head { flex: none; display: flex; align-items: flex-start; gap: 8px; padding: 18px 14px 14px 22px; }
+.kbi-sd-shelf .kbi-sd-shelf__head > div { flex: 1; min-width: 0; }
+.kbi-sd-shelf .kbi-sd-shelf__head h2 { font-size: 17px; font-weight: 700; }
+.kbi-sd-shelf .kbi-sd-shelf__head p { margin-top: 3px; color: var(--sd-soft); font-size: 13.5px; }
+.kbi-sd-shelf .kbi-sd-shelf__head .kbi-sd-btn:not(.kbi-sd-bulk__x) { height: 36px; }
+.kbi-sd-shelf .kbi-sd-bulk__x { width: 36px; height: 36px; }
+
+.kbi-sd-shelf .kbi-sd-shelf__progress { flex: none; padding: 0 22px 14px; }
+.kbi-sd-shelf .kbi-sd-shelf__progline { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 6px; font-size: 13.5px; }
+.kbi-sd-shelf .kbi-sd-shelf__progline b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.kbi-sd-shelf .kbi-sd-shelf__progline [data-tone] { font-weight: 600; text-align: right; }
+.kbi-sd-shelf .kbi-sd-shelf__bar { height: 8px; border-radius: 999px; overflow: hidden; background: var(--sd-rule); }
+.kbi-sd-shelf .kbi-sd-shelf__bar i { display: block; height: 100%; background: var(--sd-green); transition: width .25s ease; }
+
+.kbi-sd-shelf .kbi-sd-shelf__opts { flex: none; display: flex; align-items: center; gap: 6px; padding: 0 22px 12px; }
+.kbi-sd-shelf .kbi-sd-shelf__opts .kbi-sd-pill { height: 32px; padding: 0 12px; font-size: 13px; }
+.kbi-sd-shelf .kbi-sd-shelf__hide { display: flex; align-items: center; gap: 7px; color: var(--sd-ink-2); font-size: 13px; cursor: pointer; }
+.kbi-sd-shelf .kbi-sd-shelf__hide input { width: 16px; height: 16px; accent-color: var(--sd-solid); }
+
+.kbi-sd-shelf .kbi-sd-shelf__list { flex: 1; min-height: 0; overflow-y: auto; border-top: 1px solid var(--sd-edge); }
+.kbi-sd-shelf .kbi-sd-shelf__cat { margin: 0; padding: 8px 22px 6px; background: var(--sd-row); border-bottom: 1px solid var(--sd-rule); color: var(--sd-soft); font-size: 12px; font-weight: 600; }
+.kbi-sd-shelf .kbi-sd-shelf__row { display: flex; align-items: center; gap: 12px; padding: 9px 22px; border-bottom: 1px solid var(--sd-rule); cursor: pointer; }
+.kbi-sd-shelf .kbi-sd-shelf__row:hover { background: var(--sd-hover); }
+.kbi-sd-shelf .kbi-sd-shelf__row > input { flex: none; width: 18px; height: 18px; accent-color: var(--sd-green); cursor: pointer; }
+.kbi-sd-shelf .kbi-sd-shelf__row .kbi-sd-cover { width: 28px; height: 40px; }
+.kbi-sd-shelf .kbi-sd-shelf__text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.kbi-sd-shelf .kbi-sd-shelf__text :is(b, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kbi-sd-shelf .kbi-sd-shelf__text b { font-weight: 600; }
+.kbi-sd-shelf .kbi-sd-shelf__text small { color: var(--sd-soft); font-size: 12.5px; }
+.kbi-sd-shelf .kbi-sd-shelf__qty { flex: none; color: var(--sd-tint-ink); font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.kbi-sd-shelf .kbi-sd-shelf__row[data-on] :is(.kbi-sd-cover, .kbi-sd-shelf__text, .kbi-sd-shelf__qty) { opacity: .5; }
+.kbi-sd-shelf .kbi-sd-shelf__row[data-on] .kbi-sd-shelf__text b { text-decoration: line-through; }
+.kbi-sd-shelf .kbi-sd-shelf__empty { padding: 32px 22px; text-align: center; color: var(--sd-soft); }
+
+.kbi-sd-shelf .kbi-sd-shelf__today { margin: 14px 22px; padding: 10px 12px; border: 1px solid #cfe8d9; border-radius: 10px; background: #f2faf5; }
+.dark .kbi-sd-shelf .kbi-sd-shelf__today { border-color: rgba(111, 207, 159, .3); background: rgba(111, 207, 159, .08); }
+.kbi-sd-shelf .kbi-sd-shelf__today > b { color: var(--sd-green); font-weight: 600; }
+.kbi-sd-shelf .kbi-sd-shelf__today li { display: flex; justify-content: space-between; gap: 12px; margin-top: 6px; color: var(--sd-ink-2); }
+.kbi-sd-shelf .kbi-sd-shelf__today li span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kbi-sd-shelf .kbi-sd-shelf__today li b { flex: none; font-variant-numeric: tabular-nums; }
+
+.kbi-sd-shelf .kbi-sd-shelf__foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 12px 22px; border-top: 1px solid var(--sd-edge); background: var(--sd-row); border-radius: 0 0 16px 16px; }
+.kbi-sd-shelf .kbi-sd-shelf__foot span { flex: 1; color: var(--sd-soft); font-size: 13px; }
+.kbi-sd-shelf .kbi-sd-shelf__foot .kbi-sd-btn { height: 38px; border-radius: 9px; }
+
+/* Cetak: hanya daftar rak, tanpa jendela Proses Massal dan halaman di belakangnya */
+@media print {
+  body:has(> .kbi-sd-shelfwrap) > :not(.kbi-sd-shelfwrap) { display: none !important; }
+  .kbi-sd-scrim.kbi-sd-shelfwrap { position: absolute; top: 0; left: 0; width: 100%; display: block; padding: 0; background: none; }
+  .kbi-sd-shelfwrap, .kbi-sd-shelfwrap * { visibility: visible; }
+  .kbi-sd-shelfwrap .kbi-sd-shelf { width: auto; max-height: none; box-shadow: none; }
+  .kbi-sd-shelfwrap .kbi-sd-shelf__list { overflow: visible; }
+  .kbi-sd-shelfwrap .kbi-sd-shelf__noprint { display: none !important; }
+}

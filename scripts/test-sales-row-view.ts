@@ -107,7 +107,7 @@ test('hasil cari: order terkirim menawarkan Salin resi', () => {
   const row: Row = { order: so({ status: 'shipped', shippedAt: at('2026-12-15'), shipment: { shippingNumber: 'E80120031092' } }), group: 'shipped' };
   assert.equal(mainAction(row, edit)?.label, 'Selesai');
   assert.equal(mainAction(row, { ...edit, searching: true })?.label, 'Salin resi');
-  assert.deepEqual([text(row).info, text(row).sub, text(row).who], ['E80120031092', 'dikirim 15 Des', 'Pembeli Contoh, E80120031092']);
+  assert.deepEqual([text(row).info, text(row).sub, text(row).who], ['E80120031092', 'dikirim 15 Des · 3 hari', 'Pembeli Contoh, E80120031092']);
   assert.deepEqual([text(row, { searching: true }).info, text({ order: so(), group: 'ready' }, { searching: true }).sub], ['', 'siap dikemas']);
 });
 test('panel: langkah status dan data order', () => {
@@ -146,6 +146,15 @@ test('iOPEN gagal terlihat di baris dan bisa diulang dari menu', () => {
   const row: Row = { order: so({ buyerType: 'langsung', pickupLogistics: '7-Eleven', iopenAutoOrder: { state: 'failed' } }), group: 'ready' };
   assert.deepEqual([text(row).pay, text(row).payTone], ['COD, iOPEN gagal', 'red']);
   assert.ok(labels(row).includes('Buat order iOPEN'));
+});
+
+test('Dikirim: umur paket ditulis, merah kalau lewat 30 hari', () => {
+  const late = text({ order: so({ status: 'shipped', shippedAt: at('2026-11-05'), shipment: { shippingNumber: 'E801' } }), group: 'shipped' });
+  assert.equal(late.sub, 'dikirim 5 Nov · 43 hari');
+  assert.equal(late.subTone, 'red');
+  const fresh = text({ order: so({ status: 'shipped', shippedAt: at('2026-12-11'), shipment: { shippingNumber: 'E802' } }), group: 'shipped' });
+  assert.equal(fresh.sub, 'dikirim 11 Des · 7 hari');
+  assert.equal(fresh.subTone, 'soft');
 });
 
 if (failed) { console.log(`\n${failed} gagal`); process.exit(1); }

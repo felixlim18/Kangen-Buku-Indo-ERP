@@ -3,7 +3,7 @@
 import type { SalesOrder, SalesOrderItem } from '../types';
 import { getAutoShipPlatform, type AutoShipPlatform } from './auto-ship';
 import {
-  getCancelledDateMs, getCompletedDateMs, getOrderDateMs, getPackedDateMs, getReturnedDateMs, getShippedDateMs,
+  ageDays, getCancelledDateMs, getCompletedDateMs, getOrderDateMs, getPackedDateMs, getReturnedDateMs, getShippedDateMs,
   isShippingDateFuture, parseShippingDate,
 } from './order-dates';
 import { getDefaultPlatformScore, getResolvedPlatform, getShippingPriorityScore } from './shipping-order';
@@ -69,6 +69,15 @@ export const getResiSource = (o: SalesOrder): AutoShipPlatform | null => getAuto
 const byCode = (a: SalesOrder, b: SalesOrder) => (a.orderCode || '').localeCompare(b.orderCode || '');
 /** Terlama dulu. Form menyimpan tanggal order jam 12:00, jadi order di hari yang sama diurutkan dari nomornya. */
 const byOldest = (a: SalesOrder, b: SalesOrder) => getOrderDateMs(a) - getOrderDateMs(b) || byCode(a, b);
+
+/** Order Dikirim yang belum Selesai atau Return setelah sekian hari perlu dicek ke pembeli atau kurir. */
+export const LATE_SHIPPED_DAYS = 30;
+
+/** Umur paket dalam hari kalender sejak dikirim (tanpa tanggal kirim: sejak tanggal order). */
+export const shippedAge = (o: SalesOrder, now: number = Date.now()): number => ageDays(getShippedDateMs(o), now);
+
+export const isLateShipped = (o: SalesOrder, now: number = Date.now()): boolean =>
+  (o.status === 'shipped' || o.status === 'confirmed') && shippedAge(o, now) > LATE_SHIPPED_DAYS;
 
 /**
  * Bagi order Pending jadi siap / tertahan / menunggu stok, dari yang paling lama.
@@ -190,7 +199,8 @@ const GROUP_SORT: Record<GroupKey, Compare> = {
   resi: score((o) => getShippingPriorityScore(getOrderResi(o), o)),
   // Yang resinya bisa diambil otomatis dulu, lalu per platform
   noresi: score((o) => (getResiSource(o) ? 0 : 10_000) + getDefaultPlatformScore(getResolvedPlatform(o))),
-  shipped: newest(getShippedDateMs),
+  // Paling lama di atas: yang paling lama belum diambil yang perlu dicek
+  shipped: (a, b) => getShippedDateMs(a) - getShippedDateMs(b) || byCode(a, b),
   done: newest(getCompletedDateMs),
   back: newest(getReturnedDateMs),
   cancel: newest(getCancelledDateMs),

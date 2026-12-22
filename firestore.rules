@@ -118,7 +118,7 @@ service cloud.firestore {
         'dashboardNotes', 'dashboardTasks', 'fixedAssets', 'freightIn', 'fxRates',
         'globalSettings', 'incomeEntries', 'inventory', 'inventoryLedger',
         'journalEntries', 'journals', 'loans', 'manualReceivables', 'ongkosKirim',
-        'orderTypes', 'partners', 'paymentBatches', 'periodClosings',
+        'orderTypes', 'packingProgress', 'partners', 'paymentBatches', 'periodClosings',
         'perlengkapanCategories', 'perlengkapanItems', 'perlengkapanPurchases',
         'platforms', 'pricingTiers', 'prive', 'purchaseOrders', 'revaluasiKursLogs',
         'salesOrders', 'setoranModal', 'suppliers', 'usedDocCodes'

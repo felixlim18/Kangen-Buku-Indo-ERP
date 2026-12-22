@@ -1,6 +1,6 @@
 import { apiFetch } from '../lib/api-fetch';
 import { toLocalDateStr } from '../lib/date-utils';
-import { getOrderDateMs, getShippedDateMs, getCompletedDateMs, getReturnedDateMs, getPackedDateMs, getCancelledDateMs, isDateInRange, isShippingDateFuture } from '../lib/order-dates';
+import { getOrderDateMs, getShippedDateMs, getCompletedDateMs, getReturnedDateMs, getPackedDateMs, getCancelledDateMs, isDateInRange, isShippingDateFuture, parseShippingDate, shortDate } from '../lib/order-dates';
 import { Drawer } from 'vaul';
 import { getNextJournalId } from '../lib/journalUtils';
 import Papa from 'papaparse';
@@ -58,9 +58,14 @@ import { useModalEsc, getModalOverlayClass, MODAL_TIERS } from '../lib/use-modal
 import { SalesOrderDetailDrawer } from './sales/SalesOrderDetailDrawer';
 import { SalesOrderMobileCard } from './sales/SalesOrderMobileCard';
 import { SalesOrderMobileFilter } from './sales/SalesOrderMobileFilter';
+import type { FilterModel } from './sales/desktop/FilterPanel';
 import { SalesDesktop, type OrderWindow, type SalesDesktopProps } from './sales/desktop/SalesDesktop';
 import { phoneDigits } from '../lib/order-buyers';
 import { displayCode } from '../lib/sales-row-view';
+import { ShipWindow, SplitWindow } from './sales/desktop/ShipWindows';
+import { InvoiceFrame, ImportWindow } from './sales/desktop/SmallWindows';
+import { CompleteWindow, DeleteWindow, KemasWindow, PickedUpWindow, PreKemasWindow, RevertWindow, ReturnWindow } from './sales/desktop/ConfirmWindows';
+import type { KemasCheck } from './sales/desktop/ConfirmWindows';
 import { logSoWith, soSummary } from '../lib/so-activity';
 import {
   Plus,
@@ -590,6 +595,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
   const [splitOrderModalData, setSplitOrderModalData] = useState<SalesOrder | null>(null);
   const [selectedSplitBookIds, setSelectedSplitBookIds] = useState<string[]>([]);
   const [isSplitSubmitting, setIsSplitSubmitting] = useState(false);
+  const [isDiambilSubmitting, setIsDiambilSubmitting] = useState(false);
   // Cara menentukan harga SO sisa: wajib dipilih tiap kali modal Kirim Sebagian dibuka
   const [splitPricingMode, setSplitPricingMode] = useState<'separate' | 'zero' | null>(null);
   const [cancellingTertinggalId, setCancellingTertinggalId] = useState<string | null>(null);
@@ -633,6 +639,23 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
     setSelectedSplitBookIds(bookIdsToSplit);
     setSplitPricingMode(null);
     setSplitOrderModalData(order);
+  };
+
+  // Hitungan jendela Kirim sebagian, dipakai cabang desktop dan jendela lama (dipindah apa adanya dari JSX)
+  const splitViewOf = (order: SalesOrder) => {
+    const keptItems = (order.items || []).filter(i => !selectedSplitBookIds.includes(i.bookId));
+    const splitItems = (order.items || []).filter(i => selectedSplitBookIds.includes(i.bookId));
+
+    const splitTotal = splitItems.reduce((sum, i) => sum + i.lineTotal, 0);
+    // Uang yang sudah diterima milik SO awal: harga tidak boleh dipisah, SO sisa harus 0 NTD
+    const splitHasPayment = hasSalesOrderPayment(order);
+    const effectivePricingMode = splitHasPayment && splitPricingMode === 'separate' ? null : splitPricingMode;
+    const availOf = (item: SalesOrderItem) => {
+      const isOrderAlreadyDeducted = order.status === 'packed' || order.status === 'shipped' || order.status === 'confirmed' || order.status === 'completed';
+      const physical = getPhysicalOnHandStockForBook(item.bookId, inventories, ledgerEntries, purchaseOrders, orders, damagedRecords);
+      return isOrderAlreadyDeducted ? physical + item.qty : physical;
+    };
+    return { keptItems, splitItems, splitTotal, splitHasPayment, effectivePricingMode, availOf };
   };
 
   const handleConfirmSplitOrder = async () => {
@@ -881,6 +904,41 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
     }
   };
 
+  const handleSaveProsesResi = async () => {
+    if (!selectedOrderForProses) return;
+    if (isProsesSubmitting) return;
+    const cleanResi = sanitizeResiNumber(prosesResi);
+    setIsProsesSubmitting(true);
+    try {
+      const orderRef = doc(db, 'salesOrders', selectedOrderForProses.id);
+      const finalOrderNo = selectedOrderForProses.orderNumber || '';
+      const updateData: any = {
+        orderNumber: finalOrderNo,
+        updatedAt: Timestamp.now()
+      };
+
+      if (cleanResi) {
+        updateData.shipment = {
+          orderNumber: finalOrderNo,
+          shippingNumber: cleanResi,
+          shippingDate: Timestamp.fromDate(new Date(prosesDate)),
+          arrangedAt: selectedOrderForProses.shipment?.arrangedAt || Timestamp.now()
+        };
+      }
+
+      await updateDoc(orderRef, updateData);
+
+      // Tutup modal sesuai kesepakatan 
+      await stopScanning();
+      setIsProsesConfirmOpen(false);
+      setSelectedOrderForProses(null);
+    } catch (err: any) {
+      safeAlert(`Gagal menyimpan perubahan: ${err.message}`);
+    } finally {
+      setIsProsesSubmitting(false);
+    }
+  };
+
   const handleCloseProsesModal = async () => {
     await stopScanning();
     setIsProsesConfirmOpen(false);
@@ -1119,7 +1177,10 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
   const [isProsesSubmitting, setIsProsesSubmitting] = useState(false);
   const [confirmingDiambilOrder, setConfirmingDiambilOrder] = useState<SalesOrder | null>(null);
   const [selectedReturnMode, setSelectedReturnMode] = useState<'stock' | 'writeoff'>('stock');
-  const [revertConfirmState, setRevertConfirmState] = useState<{ message: string; onConfirm: () => void } | null>(null);
+  const [revertConfirmState, setRevertConfirmState] = useState<{ message: string; onConfirm: () => void; kind?: 'return' | 'revert'; order?: SalesOrder; target?: string } | null>(null);
+  const [revertBusy, setRevertBusy] = useState(false);
+  // Jurnal order yang akan dihapus (desktop): null = masih diperiksa
+  const [deleteJournals, setDeleteJournals] = useState<string[] | null>(null);
   // Konfirmasi ganda (klik dua kali, Enter dua kali) tidak boleh menjalankan aksinya dua kali: stok dan jurnal akan dobel.
   const confirmBusyRef = useRef(false);
   const runRevertConfirm = async (state: { onConfirm: () => void }) => {
@@ -2407,6 +2468,124 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
     setPhoneWarning('');
   };
 
+  const renderFaktur = (order: SalesOrder) => (
+    <div id="print-faktur-area" className="p-8 bg-white text-black font-text leading-tight">
+      <div className="flex justify-between items-center pb-6 border-b border-neutral-300">
+        <div className="flex flex-col gap-1">
+          <div className="h-14 flex items-center">
+            {branding.logoUrl ? (
+              <img src={branding.logoUrl} alt="Logo Usaha" className="h-[52px] max-w-[220px] object-contain" />
+            ) : (
+              <svg viewBox="0 0 450 120" className="h-[52px] w-auto" fill="none" xmlns="http://www.w3.org/2000/svg">
+                {/* Left: Book & Hands Icon */}
+                <g transform="translate(10, 10)">
+                  {/* Book cover (orange-red/coral fill, deep teal stroke) */}
+                  <path d="M42,20 C42,10 32,3 22,3 C12,3 2,10 2,20 L2,65 C2,75 12,82 22,82 L72,82 C82,82 92,75 92,65 L92,-5 L42,-5 Z" fill="#ea7462" stroke="#1d4d5e" strokeWidth="4.5" strokeLinejoin="round" />
+                  <path d="M42,20 L42,82" stroke="#1d4d5e" strokeWidth="4.5" strokeLinecap="round" />
+
+                  {/* Spine top page curve */}
+                  <path d="M42,-5 C42,5 32,12 22,12 C12,12 2,5 2,-5" fill="#ffffff" stroke="#1d4d5e" strokeWidth="4.5" strokeLinejoin="round" />
+                  <path d="M38,8 C38,8 30,14 22,14 C14,14 6,8 6,8" stroke="#1d4d5e" strokeWidth="2" strokeLinecap="round" />
+
+                  {/* Hands cradling the book */}
+                  <path d="M12,42 C-10,50 -5,88 28,95 C60,98 96,85 102,58 C104,46 90,43 87,50 C77,70 54,80 34,77 C18,75 18,48 28,42" stroke="#1d4d5e" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round" fill="#ffffff" />
+                  <path d="M94,52 C102,62 98,72 82,78 M89,66 C96,74 89,81 76,86" stroke="#1d4d5e" strokeWidth="4" strokeLinecap="round" />
+                  <path d="M14,58 C1,66 11,80 22,78 M23,68 C11,76 18,87 29,84 M33,75 C24,82 30,92 41,87" stroke="#1d4d5e" strokeWidth="3" strokeLinecap="round" />
+                  <path d="M68,28 C58,23 52,30 56,38 C60,46 80,52 87,50" stroke="#1d4d5e" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round" fill="#ffffff" />
+                </g>
+
+                {/* Right: Modern Typography */}
+                <g transform="translate(145, 0)">
+                  {/* Main brand text: KANGEN BUKU */}
+                  <text x="0" y="58" fontFamily="system-ui, -apple-system, sans-serif" fontSize="42" fontWeight="900" fill="#1d3f70" letterSpacing="1">
+                    KANGEN <tspan fill="#ff7a59">BUKU</tspan>
+                  </text>
+                  {/* Subtitle / Tagline: INDONESIA */}
+                  <text x="3" y="90" fontFamily="system-ui, -apple-system, sans-serif" fontSize="18" fontWeight="700" fill="#67707d" letterSpacing="9">
+                    INDONESIA
+                  </text>
+                </g>
+              </svg>
+            )}
+          </div>
+          <p className="text-xs text-neutral-800 font-semibold">{branding.namaUsaha}</p>
+          {brandLines(branding).map(line => <p key={line} className="text-[11px] text-neutral-500">{line}</p>)}
+        </div>
+        <div className="text-right">
+          <h2 className="text-2xl font-black tracking-tight text-neutral-900">FAKTUR PENJUALAN</h2>
+          <p className="text-sm font-numeric font-bold text-brand-600 mt-1">{order.orderCode}</p>
+          <p className="text-xs text-neutral-500 mt-1">Tgl: <strong className="font-bold text-neutral-900">{order.orderDate?.seconds ? new Date(order.orderDate.seconds * 1000).toLocaleDateString('zh-TW') : 'N/A'}</strong></p>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-6 my-6 text-xs">
+        <div className="p-3 bg-neutral-50 rounded-lg border border-neutral-200">
+          <p className="font-bold text-neutral-400 uppercase text-[10px] tracking-wider mb-1">Kepada Yth:</p>
+          <p className="text-sm font-bold text-neutral-900">{order.customerName}</p>
+          {order.phoneNumber && <p className="mt-1">Telp: {order.phoneNumber}</p>}
+        </div>
+        <div className="p-3 bg-neutral-50 rounded-lg border border-neutral-200">
+          <p className="font-bold text-neutral-400 uppercase text-[10px] tracking-wider mb-1">Metode Pengiriman:</p>
+          <p className="font-bold text-neutral-800">{order.pickupLogistics}</p>
+          <p className="mt-1">Metode Bayar: <strong className="uppercase">{order.paymentMethod}</strong></p>
+          <p className="mt-1 text-neutral-600">Keterangan: {order.pickupDetails || '-'}</p>
+        </div>
+      </div>
+
+      {/* Items Table */}
+      <table className="w-full text-left text-xs mb-6 border-collapse">
+        <thead>
+          <tr className="border-b-2 border-neutral-800">
+            <th className="py-2 font-bold text-neutral-800">Item Produk</th>
+            <th className="py-2 text-center font-bold text-neutral-800 w-16">Qty</th>
+            {canViewAmount && (
+              <>
+                <th className="py-2 text-right font-bold text-neutral-800 w-24">Harga (NT$)</th>
+                <th className="py-2 text-right font-bold text-neutral-800 w-24">Total (NT$)</th>
+              </>
+            )}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-neutral-200">
+          {order.items?.map((item, idx) => (
+            <tr key={idx}>
+              <td className="py-2.5 font-medium">{item.bookName}</td>
+              <td className="py-2.5 text-center font-numeric">{item.qty}</td>
+              {canViewAmount && (
+                <>
+                  <td className="py-2.5 text-right font-numeric">{formatNTD(item.unitPrice)}</td>
+                  <td className="py-2.5 text-right font-numeric font-bold">{formatNTD(item.lineTotal)}</td>
+                </>
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      {/* Totals */}
+      {canViewAmount && (
+        <div className="w-64 ml-auto text-xs space-y-1.5 pt-2">
+          <div className="flex justify-between">
+            <span className="text-neutral-600">Subtotal:</span>
+            <span className="font-numeric">{formatNTD(order.subtotal)}</span>
+          </div>
+          <div className="flex justify-between font-medium text-rose-500">
+            <span>Diskon Platform:</span>
+            <span className="font-numeric">{formatDiscount(order.discount || 0)}</span>
+          </div>
+          <div className="flex justify-between font-black text-sm text-neutral-900 border-t border-neutral-200 pt-2">
+            <span>GRAND TOTAL (TWD):</span>
+            <span className="font-numeric text-brand-600">{formatNTD(order.totalPrice)}</span>
+          </div>
+        </div>
+      )}
+
+      <div className="pt-10 text-center text-[10px] text-neutral-400 italic">
+        Terima kasih atas pesanan Anda. Hubungi kami bila ada ketidaksesuaian barang.
+      </div>
+    </div>
+  );
+
   const handleDownloadPDF = async () => {
     const element = document.getElementById('print-faktur-area');
     if (!element) return;
@@ -2828,6 +3007,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
     const target = revertTarget(order);
     if (!target) return;
     setRevertConfirmState({
+      kind: 'revert', order, target,
       message: `Apakah kamu yakin ingin kembali ke status '${target}'?`,
       onConfirm: async () => {
         try {
@@ -2844,6 +3024,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
 
   const handleTransitionToReturned = async (orderId: string) => {
     setRevertConfirmState({
+      kind: 'return', order: orders.find(o => o.id === orderId),
       message: "Apakah kamu yakin ingin menandai orderan ini sebagai 'Return'?",
       onConfirm: async () => {
         try {
@@ -2875,6 +3056,38 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
   const handleDeleteOrder = (order: SalesOrder) => {
     setSelectedOrderForDelete(order);
   };
+
+  // Isi tombol "Ya, Selesai & Berhasil", dipakai jendela lama dan jendela desktop
+  const handleConfirmSelesai = async (blockedByUnpaidTransfer: boolean) => {
+
+    if (isSelesaiSubmitting || blockedByUnpaidTransfer) return;
+    if (!(await promptDoubleConfirmation("Menyelesaikan Pembayaran dan Status Orderan"))) return;
+    try {
+      setIsSelesaiSubmitting(true);
+      await completeSalesOrderTransaction(confirmingSelesaiOrderId!, user?.uid || 'anonymous', selesaiTermsDays);
+      setConfirmingSelesaiOrderId(null);
+    } catch (err: any) {
+      console.error("Error setting order completed", err);
+      alert(err?.message || 'Gagal menyelesaikan order.');
+    } finally {
+      setIsSelesaiSubmitting(false);
+    }
+  };
+
+  // Cover order untuk jendela tindakan desktop: cover yang tersimpan di order, lalu cover di data buku
+  const coverOfOrder = (o: SalesOrder): string =>
+    o.items?.[0]?.bookCover || books.find(b => b.id === o.items?.[0]?.bookId)?.cover || '';
+
+  // Jendela Hapus desktop: periksa dulu apakah order sudah punya jurnal
+  useEffect(() => {
+    if (!selectedOrderForDelete) return;
+    setDeleteJournals(null);
+    let live = true;
+    getDocs(query(collection(db, 'journalEntries'), where('refId', '==', selectedOrderForDelete.id)))
+      .then((snap) => { if (live) setDeleteJournals(snap.docs.map((d) => d.id)); })
+      .catch(() => { if (live) setDeleteJournals([]); }); // gagal membaca: pemeriksaan di handleConfirmDeleteOrder tetap jalan
+    return () => { live = false; };
+  }, [selectedOrderForDelete]);
 
   const handleProcessConfirmingDiambilOrder = async () => {
     if (!confirmingDiambilOrder || confirmBusyRef.current) return;
@@ -5036,6 +5249,16 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
     (name: string) => getChannelColor(name, resolvedChannels.find(c => (c.name || '').toLowerCase() === name.toLowerCase())),
     [resolvedChannels]
   );
+  const desktopFilter: FilterModel = {
+    date: { start: globalStartDate, end: globalEndDate, label: globalDateLabel, set: setDateRange },
+    lists: [
+      { key: 'platform', label: 'Platform order', groups: [{ options: filterPlatformOptions }], selected: appliedPlatform, set: (v) => { setPlatformFilterInput(v); setAppliedPlatform(v); } },
+      { key: 'sumber', label: 'Sumber order', groups: [{ label: 'Sumber orderan', options: filterChannelOptions }, { label: 'Kampanye iklan', options: filterCampaignOptions }], selected: appliedSumber, set: (v) => { setSumberFilterInput(v); setAppliedSumber(v); } },
+      { key: 'kirim', label: 'Pengiriman', groups: [{ options: filterCourierOptions }], selected: appliedCourier, set: (v) => { setCourierInput(v); setAppliedCourier(v); } },
+    ],
+    details: { value: appliedDetails, set: (v) => { setDetailsInput(v); setAppliedDetails(v); } },
+    reset: () => { handleResetAdvancedFilters(); setDateRange(null, null, 'Semua'); },
+  };
   const openOrderWindow = (key: OrderWindow, order: SalesOrder) => {
     switch (key) {
       case 'edit': return handleEditOrderClick(order);
@@ -5159,7 +5382,6 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
   const desktopTools = [
     ...(isOwner ? [{ label: 'Auto iOPEN', on: !!iopenAutoSettings?.enabled, run: handleToggleIopenAuto }] : []),
     { label: 'Checklist packing', run: () => setIsChecklistOpen(true) },
-    ...(hasPerm('sales.prosesMassal') ? [{ label: 'Proses Massal', run: () => setIsBulkProcessOpen(true) }] : []),
     { label: 'Import Excel', run: () => setIsImportModalOpen(true) },
     { label: 'Export CSV', run: exportSalesToCSV },
     { label: 'Manage', run: openManage },
@@ -5187,6 +5409,71 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
     return dateFilteredOrders.length;
   }, [activeFilterTab, pendingOrders.length, packedOrders.length, shippedOrders.length, returnedOrders.length, completedOrders.length, cancelledOrders.length, dateFilteredOrders.length]);
 
+  // Hitungan jendela Kemas (dipakai jendela lama dan desktop): buku yang dikemas, stok gudang, dan SO Pending yang lebih lama
+  const kemasCheckOf = (ord: SalesOrder) => {
+        const kemasItems = (ord.items || []).filter(it => !it.markedTertinggal && !it.markedRefund);
+        const kemasBookIds = new Set(kemasItems.map(it => it.bookId));
+
+        // Stok digudang per buku (rumus sama dengan menu Stok & Value), sekali per buku.
+        const stockByBook = new Map<string, { name: string; stock: number; needed: number }>();
+        for (const item of kemasItems) {
+          const prev = stockByBook.get(item.bookId);
+          if (prev) { prev.needed += item.qty; continue; }
+          stockByBook.set(item.bookId, {
+            name: item.bookName,
+            stock: getPhysicalOnHandStockForBook(item.bookId, inventories, ledgerEntries, purchaseOrders, orders, damagedRecords),
+            needed: item.qty
+          });
+        }
+        const insufficientKemasItems = [...stockByBook.values()].filter(b => b.stock < b.needed);
+        const hasStockError = insufficientKemasItems.length > 0;
+
+        // SO Pending yang tanggalnya lebih dulu dan memesan buku yang sama: ikut
+        // berebut stok yang sama, jadi ditampilkan supaya bisa dicek siapa didahulukan.
+        const kemasOrderMs = getOrderDateMs(ord);
+        const olderPendingOrders = orders
+          .filter(o =>
+            o.id !== ord.id &&
+            (o.status === 'draft' || !o.status) && !o.isDraft &&
+            getOrderDateMs(o) < kemasOrderMs &&
+            (o.items || []).some(it => kemasBookIds.has(it.bookId) && !it.markedTertinggal && !it.markedRefund)
+          )
+          .sort((a, b) => getOrderDateMs(a) - getOrderDateMs(b));
+    return { kemasItems, kemasBookIds, stockByBook, insufficientKemasItems, hasStockError, kemasOrderMs, olderPendingOrders };
+  };
+
+  // Hasil mentah kemasCheckOf diubah ke bentuk yang dibaca jendela Kemas desktop
+  const toKemasCheck = (raw: ReturnType<typeof kemasCheckOf>): KemasCheck => ({
+    items: [...raw.stockByBook.entries()].map(([bookId, b]) => {
+      const first = raw.kemasItems.find(it => it.bookId === bookId);
+      return { bookId, name: b.name, cover: first?.bookCover || books.find(bk => bk.id === bookId)?.cover || '', needed: b.needed, stock: b.stock };
+    }),
+    short: raw.insufficientKemasItems.map(b => ({ name: b.name, needed: b.needed, stock: b.stock })),
+    older: raw.olderPendingOrders.map(o => ({
+      id: o.id,
+      code: displayCode(o),
+      buyer: o.customerName || 'Tanpa Nama',
+      books: (o.items || []).filter(it => raw.kemasBookIds.has(it.bookId) && !it.markedTertinggal && !it.markedRefund).map(it => it.bookName),
+    })),
+  });
+
+  // Isi tombol lanjut jendela pra-kemas, dipakai jendela lama dan desktop
+  const continuePreKemas = () => {
+                  const ord = confirmingCustomerPreKemasOrder;
+                  if (ord && isShippingDateFuture(ord.estimatedShippingDate)) {
+                    safeAlert(`Belum Waktunya Untuk Dikemas, Request Customer Adalah ${ord.estimatedShippingDate?.replace(/-/g, '/')}`);
+                    setConfirmingCustomerPreKemasOrder(null);
+                    return;
+                  }
+                  if (ord && isUnpaidTransferOrder(ord)) {
+                    safeAlert(UNPAID_TRANSFER_KEMAS_MSG);
+                    setConfirmingCustomerPreKemasOrder(null);
+                    return;
+                  }
+                  setConfirmingCustomerPreKemasOrder(null);
+                  setConfirmingKemasOrder(ord);
+                };
+
   return (
     <div className="space-y-4">
       {isDesktopTier && (
@@ -5205,7 +5492,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
           canIncome={hasPerm('income')}
           initialQuery={globalSearch}
           filterCount={filterCount}
-          filterPanel={renderAdvancedFilter(true)}
+          filter={desktopFilter}
           pull={{
             busy: isPullingShopee,
             text: shopeePullProgress,
@@ -5213,6 +5500,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
             cancel: isPullingShopee && !shopeePullProgress.startsWith('Menyimpan') ? cancelPullShopee : undefined,
           }}
           tools={desktopTools}
+          bulk={hasPerm('sales.prosesMassal') ? { count: orders.filter(o => o.status === 'packed').length, open: () => setIsBulkProcessOpen(true) } : undefined}
           onNewOrder={openNewOrder}
           onWindow={openOrderWindow}
           working={iopenBusy || (printingResiOrderId ? { id: printingResiOrderId, text: 'Mencetak resi' } : null)}
@@ -5887,7 +6175,17 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
       </>}
 
       {/* Invoice Printer Window Overlay */}
-      {printInvoiceOrder && createPortal(
+      {printInvoiceOrder && isDesktopTier && (
+        <InvoiceFrame
+          code={printInvoiceOrder.orderCode || ''}
+          onPdf={handleDownloadPDF}
+          onPrint={() => window.print()}
+          onClose={() => setPrintInvoiceOrder(null)}
+        >
+          {renderFaktur(printInvoiceOrder)}
+        </InvoiceFrame>
+      )}
+      {printInvoiceOrder && !isDesktopTier && createPortal(
         <div
           onClick={(e) => {
             if (e.target === e.currentTarget) {
@@ -5917,154 +6215,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
             </div>
 
             {/* Print friendly document view */}
-            <div id="print-faktur-area" className="p-8 bg-white text-black font-text leading-tight">
-              <div className="flex justify-between items-center pb-6 border-b border-neutral-300">
-                <div className="flex flex-col gap-1">
-                  <div className="h-14 flex items-center">
-                    {branding.logoUrl ? (
-                      <img src={branding.logoUrl} alt="Logo Usaha" className="h-[52px] max-w-[220px] object-contain" />
-                    ) : (
-                      <svg viewBox="0 0 450 120" className="h-[52px] w-auto" fill="none" xmlns="http://www.w3.org/2000/svg">
-                        {/* Left: Book & Hands Icon */}
-                        <g transform="translate(10, 10)">
-                          {/* Book cover (orange-red/coral fill, deep teal stroke) */}
-                          <path d="M42,20 C42,10 32,3 22,3 C12,3 2,10 2,20 L2,65 C2,75 12,82 22,82 L72,82 C82,82 92,75 92,65 L92,-5 L42,-5 Z" fill="#ea7462" stroke="#1d4d5e" strokeWidth="4.5" strokeLinejoin="round" />
-                          <path d="M42,20 L42,82" stroke="#1d4d5e" strokeWidth="4.5" strokeLinecap="round" />
-
-                          {/* Spine top page curve */}
-                          <path d="M42,-5 C42,5 32,12 22,12 C12,12 2,5 2,-5" fill="#ffffff" stroke="#1d4d5e" strokeWidth="4.5" strokeLinejoin="round" />
-                          <path d="M38,8 C38,8 30,14 22,14 C14,14 6,8 6,8" stroke="#1d4d5e" strokeWidth="2" strokeLinecap="round" />
-
-                          {/* Hands cradling the book */}
-                          <path d="M12,42 C-10,50 -5,88 28,95 C60,98 96,85 102,58 C104,46 90,43 87,50 C77,70 54,80 34,77 C18,75 18,48 28,42" stroke="#1d4d5e" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round" fill="#ffffff" />
-                          <path d="M94,52 C102,62 98,72 82,78 M89,66 C96,74 89,81 76,86" stroke="#1d4d5e" strokeWidth="4" strokeLinecap="round" />
-                          <path d="M14,58 C1,66 11,80 22,78 M23,68 C11,76 18,87 29,84 M33,75 C24,82 30,92 41,87" stroke="#1d4d5e" strokeWidth="3" strokeLinecap="round" />
-                          <path d="M68,28 C58,23 52,30 56,38 C60,46 80,52 87,50" stroke="#1d4d5e" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round" fill="#ffffff" />
-                        </g>
-
-                        {/* Right Text: KANGEN BUKU INDO */}
-                        <g transform="translate(135, 10)">
-                          {/* K */}
-                          <path d="M15,15 L15,48 M35,15 L15,31 L35,48" stroke="#00829d" strokeWidth="9" strokeLinecap="round" strokeLinejoin="round" />
-                          {/* A */}
-                          <path d="M45,48 L58,15 L71,48 M51,36 L65,36" stroke="#00829d" strokeWidth="9" strokeLinecap="round" strokeLinejoin="round" />
-                          {/* N */}
-                          <path d="M82,48 L82,15 L102,48 L102,15" stroke="#00829d" strokeWidth="9" strokeLinecap="round" strokeLinejoin="round" />
-                          {/* G */}
-                          <path d="M135,24 C132,16 122,14 116,18 C110,22 108,31 112,39 C116,47 126,48 132,44 L132,32 L123,32" stroke="#00829d" strokeWidth="9" strokeLinecap="round" strokeLinejoin="round" />
-                          {/* E */}
-                          <path d="M145,15 L165,15 M145,31.5 L160,31.5 M145,48 L165,48 M145,15 L145,48" stroke="#00829d" strokeWidth="9" strokeLinecap="round" strokeLinejoin="round" />
-                          {/* N */}
-                          <path d="M175,48 L175,15 L195,48 L195,15" stroke="#00829d" strokeWidth="9" strokeLinecap="round" strokeLinejoin="round" />
-
-                          {/* B */}
-                          <path d="M15,62 L15,95 L28,95 C33,95 38,91 38,86.5 C38,82 34,78.5 28,78.5 C34,78.5 38,75 38,70.5 C38,65 33,62 28,62 Z" stroke="#ea7462" strokeWidth="9" strokeLinecap="round" strokeLinejoin="round" fill="#ea7462" />
-                          {/* U */}
-                          <path d="M48,62 L48,85 C48,91 53,95 59,95 C65,95 70,91 70,85 L70,62" stroke="#ea7462" strokeWidth="9" strokeLinecap="round" strokeLinejoin="round" />
-                          {/* K */}
-                          <path d="M80,62 L80,95 M100,62 L80,78 L100,95" stroke="#ea7462" strokeWidth="9" strokeLinecap="round" strokeLinejoin="round" />
-                          {/* U */}
-                          <path d="M110,62 L110,85 C110,91 115,95 121,95 C127,95 132,91 132,85 L132,62" stroke="#ea7462" strokeWidth="9" strokeLinecap="round" strokeLinejoin="round" />
-                          {/* I */}
-                          <path d="M150,62 L150,95" stroke="#ea7462" strokeWidth="9" strokeLinecap="round" strokeLinejoin="round" />
-                          <path d="M10 80C10 40 40 30 70 30C100 30 130 40 130 80C100 70 70 70 10 80Z" fill="#ff7a59" stroke="#1d3f70" strokeWidth="6" strokeLinejoin="round" />
-                          <path d="M70 30V75" stroke="#1d3f70" strokeWidth="6" strokeLinecap="round" />
-                          {/* Hands cradling */}
-                          <path d="M20 70C20 90 45 105 70 105C95 105 120 90 120 70" stroke="#1d3f70" strokeWidth="8" strokeLinecap="round" />
-                          {/* Warm sparkle / star */}
-                          <path d="M70 5L73 15L83 18L73 21L70 31L67 21L57 18L67 15L70 5Z" fill="#f59e0b" />
-                        </g>
-
-                        {/* Right: Modern Typography */}
-                        <g transform="translate(145, 0)">
-                          {/* Main brand text: KANGEN BUKU */}
-                          <text x="0" y="58" fontFamily="system-ui, -apple-system, sans-serif" fontSize="42" fontWeight="900" fill="#1d3f70" letterSpacing="1">
-                            KANGEN <tspan fill="#ff7a59">BUKU</tspan>
-                          </text>
-                          {/* Subtitle / Tagline: INDONESIA */}
-                          <text x="3" y="90" fontFamily="system-ui, -apple-system, sans-serif" fontSize="18" fontWeight="700" fill="#67707d" letterSpacing="9">
-                            INDONESIA
-                          </text>
-                        </g>
-                      </svg>
-                    )}
-                  </div>
-                  <p className="text-xs text-neutral-800 font-semibold">{branding.namaUsaha}</p>
-                  {brandLines(branding).map(line => <p key={line} className="text-[11px] text-neutral-500">{line}</p>)}
-                </div>
-                <div className="text-right">
-                  <h2 className="text-2xl font-black tracking-tight text-neutral-900">FAKTUR PENJUALAN</h2>
-                  <p className="text-sm font-numeric font-bold text-brand-600 mt-1">{printInvoiceOrder.orderCode}</p>
-                  <p className="text-xs text-neutral-500 mt-1">Tgl: <strong className="font-bold text-neutral-900">{printInvoiceOrder.orderDate?.seconds ? new Date(printInvoiceOrder.orderDate.seconds * 1000).toLocaleDateString('zh-TW') : 'N/A'}</strong></p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-6 my-6 text-xs">
-                <div className="p-3 bg-neutral-50 rounded-lg border border-neutral-200">
-                  <p className="font-bold text-neutral-400 uppercase text-[10px] tracking-wider mb-1">Kepada Yth:</p>
-                  <p className="text-sm font-bold text-neutral-900">{printInvoiceOrder.customerName}</p>
-                  {printInvoiceOrder.phoneNumber && <p className="mt-1">Telp: {printInvoiceOrder.phoneNumber}</p>}
-                </div>
-                <div className="p-3 bg-neutral-50 rounded-lg border border-neutral-200">
-                  <p className="font-bold text-neutral-400 uppercase text-[10px] tracking-wider mb-1">Metode Pengiriman:</p>
-                  <p className="font-bold text-neutral-800">{printInvoiceOrder.pickupLogistics}</p>
-                  <p className="mt-1">Metode Bayar: <strong className="uppercase">{printInvoiceOrder.paymentMethod}</strong></p>
-                  <p className="mt-1 text-neutral-600">Keterangan: {printInvoiceOrder.pickupDetails || '-'}</p>
-                </div>
-              </div>
-
-              {/* Items Table */}
-              <table className="w-full text-left text-xs mb-6 border-collapse">
-                <thead>
-                  <tr className="border-b-2 border-neutral-800">
-                    <th className="py-2 font-bold text-neutral-800">Item Produk</th>
-                    <th className="py-2 text-center font-bold text-neutral-800 w-16">Qty</th>
-                    {canViewAmount && (
-                      <>
-                        <th className="py-2 text-right font-bold text-neutral-800 w-24">Harga (NT$)</th>
-                        <th className="py-2 text-right font-bold text-neutral-800 w-24">Total (NT$)</th>
-                      </>
-                    )}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-neutral-200">
-                  {printInvoiceOrder.items?.map((item, idx) => (
-                    <tr key={idx}>
-                      <td className="py-2.5 font-medium">{item.bookName}</td>
-                      <td className="py-2.5 text-center font-numeric">{item.qty}</td>
-                      {canViewAmount && (
-                        <>
-                          <td className="py-2.5 text-right font-numeric">{formatNTD(item.unitPrice)}</td>
-                          <td className="py-2.5 text-right font-numeric font-bold">{formatNTD(item.lineTotal)}</td>
-                        </>
-                      )}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-
-              {/* Totals */}
-              {canViewAmount && (
-                <div className="w-64 ml-auto text-xs space-y-1.5 pt-2">
-                  <div className="flex justify-between">
-                    <span className="text-neutral-600">Subtotal:</span>
-                    <span className="font-numeric">{formatNTD(printInvoiceOrder.subtotal)}</span>
-                  </div>
-                  <div className="flex justify-between font-medium text-rose-500">
-                    <span>Diskon Platform:</span>
-                    <span className="font-numeric">{formatDiscount(printInvoiceOrder.discount || 0)}</span>
-                  </div>
-                  <div className="flex justify-between font-black text-sm text-neutral-900 border-t border-neutral-200 pt-2">
-                    <span>GRAND TOTAL (TWD):</span>
-                    <span className="font-numeric text-brand-600">{formatNTD(printInvoiceOrder.totalPrice)}</span>
-                  </div>
-                </div>
-              )}
-
-              <div className="pt-10 text-center text-[10px] text-neutral-400 italic">
-                Terima kasih atas pesanan Anda. Hubungi kami bila ada ketidaksesuaian barang.
-              </div>
-            </div>
+            {renderFaktur(printInvoiceOrder)}
           </div>
         </div>,
         document.body
@@ -6073,6 +6224,30 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
       {/* 1. Lanjutkan Proses Pengiriman? "Proses" Confirmation Modal */}
       {isProsesConfirmOpen && selectedOrderForProses && (() => {
         const { early: isEarlyShipping, short: insufficientItemsList } = getShipBlockers(selectedOrderForProses, stockOf, new Date(prosesDate));
+
+        if (isDesktopTier) {
+          return (
+            <ShipWindow
+              order={selectedOrderForProses} courier={orderCourier(selectedOrderForProses)}
+              coverOf={(it) => it.bookCover || books.find(b => b.id === it.bookId)?.cover || ''} stockOf={stockOf}
+              resi={prosesResi} setResi={(v) => setProsesResi(v.toUpperCase().replace(/\s/g, ''))}
+              date={prosesDate} setDate={setProsesDate}
+              early={isEarlyShipping} askedDate={shortDate(parseShippingDate(selectedOrderForProses.estimatedShippingDate)?.getTime())}
+              short={insufficientItemsList.map((it) => it.name)}
+              busy={isProsesSubmitting} showAmount={canViewAmount} copied={copiedOrderNo}
+              onScan={() => setIsScanning(true)}
+              onCopyOrderNo={() => {
+                const orderNo = (selectedOrderForProses.orderNumber || selectedOrderForProses.orderCode || selectedOrderForProses.id || '').replace(/^#+/, '');
+                if (orderNo) {
+                  navigator.clipboard.writeText(orderNo);
+                  setCopiedOrderNo(true);
+                  setTimeout(() => setCopiedOrderNo(false), 2000);
+                }
+              }}
+              onSave={handleSaveProsesResi} onShip={handleConfirmKirim} onClose={handleCloseProsesModal}
+            />
+          );
+        }
 
         return createPortal(
           <div
@@ -6308,39 +6483,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
                   <button
                     type="button"
                     disabled={isProsesSubmitting}
-                    onClick={async () => {
-                      if (isProsesSubmitting) return;
-                      const cleanResi = sanitizeResiNumber(prosesResi);
-                      setIsProsesSubmitting(true);
-                      try {
-                        const orderRef = doc(db, 'salesOrders', selectedOrderForProses.id);
-                        const finalOrderNo = selectedOrderForProses.orderNumber || '';
-                        const updateData: any = {
-                          orderNumber: finalOrderNo,
-                          updatedAt: Timestamp.now()
-                        };
-
-                        if (cleanResi) {
-                          updateData.shipment = {
-                            orderNumber: finalOrderNo,
-                            shippingNumber: cleanResi,
-                            shippingDate: Timestamp.fromDate(new Date(prosesDate)),
-                            arrangedAt: selectedOrderForProses.shipment?.arrangedAt || Timestamp.now()
-                          };
-                        }
-
-                        await updateDoc(orderRef, updateData);
-
-                        // Tutup modal sesuai kesepakatan 
-                        await stopScanning();
-                        setIsProsesConfirmOpen(false);
-                        setSelectedOrderForProses(null);
-                      } catch (err: any) {
-                        safeAlert(`Gagal menyimpan perubahan: ${err.message}`);
-                      } finally {
-                        setIsProsesSubmitting(false);
-                      }
-                    }}
+                    onClick={handleSaveProsesResi}
                     className="px-4 py-2 border border-brand-500 hover:bg-brand-50 text-xs font-bold rounded-lg text-brand-600 transition cursor-pointer"
                   >
                     Simpan
@@ -6461,6 +6604,15 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
         const isTransfer = targetOrder?.paymentMethod === 'Transfer';
         const transferAlreadyPaid = targetOrder?.paymentStatus === 'paid' || (targetOrder?.amountPaid || 0) >= (targetOrder?.totalPrice || 0) - 5;
         const blockedByUnpaidTransfer = isTransfer && !transferAlreadyPaid;
+        if (isDesktopTier && targetOrder) {
+          return (
+            <CompleteWindow
+              order={targetOrder} cover={coverOfOrder(targetOrder)} courier={orderCourier(targetOrder)} days={selesaiTermsDays} setDays={setSelesaiTermsDays}
+              blockedByUnpaidTransfer={blockedByUnpaidTransfer} busy={isSelesaiSubmitting} showAmount={canViewAmount}
+              onClose={() => setConfirmingSelesaiOrderId(null)} onConfirm={() => handleConfirmSelesai(blockedByUnpaidTransfer)}
+            />
+          );
+        }
         return createPortal(
           <div
             onClick={(e) => {
@@ -6513,20 +6665,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
                 </button>
                 <button
                   disabled={isSelesaiSubmitting || blockedByUnpaidTransfer}
-                  onClick={async () => {
-                    if (isSelesaiSubmitting || blockedByUnpaidTransfer) return;
-                    if (!(await promptDoubleConfirmation("Menyelesaikan Pembayaran dan Status Orderan"))) return;
-                    try {
-                      setIsSelesaiSubmitting(true);
-                      await completeSalesOrderTransaction(confirmingSelesaiOrderId!, user?.uid || 'anonymous', selesaiTermsDays);
-                      setConfirmingSelesaiOrderId(null);
-                    } catch (err: any) {
-                      console.error("Error setting order completed", err);
-                      alert(err?.message || 'Gagal menyelesaikan order.');
-                    } finally {
-                      setIsSelesaiSubmitting(false);
-                    }
-                  }}
+                  onClick={() => handleConfirmSelesai(blockedByUnpaidTransfer)}
                   className={`px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 rounded text-white font-bold cursor-pointer ${(isSelesaiSubmitting || blockedByUnpaidTransfer) ? 'opacity-50 cursor-not-allowed' : ''}`}
                 >
                   {isSelesaiSubmitting ? 'Memproses...' : 'Ya, Selesai & Berhasil'}
@@ -6539,7 +6678,15 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
       })()}
 
       {/* 3. Return "Diambil" Confirmation Modal */}
-      {confirmingDiambilOrder && createPortal(
+      {confirmingDiambilOrder && (isDesktopTier ? (
+        <PickedUpWindow
+          order={confirmingDiambilOrder} cover={coverOfOrder(confirmingDiambilOrder)} courier={orderCourier(confirmingDiambilOrder)}
+          mode={selectedReturnMode} setMode={setSelectedReturnMode} busy={isDiambilSubmitting}
+          onClose={() => setConfirmingDiambilOrder(null)}
+          onConfirm={async () => { setIsDiambilSubmitting(true); try { await handleProcessConfirmingDiambilOrder(); } finally { setIsDiambilSubmitting(false); } }}
+        />
+      ) : (
+createPortal(
         <div
           onClick={(e) => {
             if (e.target === e.currentTarget) {
@@ -6618,7 +6765,8 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
           </div>
         </div>,
         document.body
-      )}
+      )
+      ))}
 
       {/* Portalled to <body> for the same reason as the FAB above: `.kbi-main > *`
           carries a transform entrance animation, and Chromium keeps such an element
@@ -7458,7 +7606,19 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
       )}
 
       {/* Revert Status Confirmation Overlay */}
-      {revertConfirmState && createPortal(
+      {revertConfirmState && (isDesktopTier && revertConfirmState.kind && revertConfirmState.order ? (() => {
+        const st = revertConfirmState;
+        const confirmRevert = async () => {
+          setRevertBusy(true);
+          try { await runRevertConfirm(st); } finally { setRevertBusy(false); }
+        };
+        return st.kind === 'return' ? (
+          <ReturnWindow order={st.order!} cover={coverOfOrder(st.order!)} courier={orderCourier(st.order!)} busy={revertBusy} onClose={() => setRevertConfirmState(null)} onConfirm={confirmRevert} />
+        ) : (
+          <RevertWindow order={st.order!} cover={coverOfOrder(st.order!)} courier={orderCourier(st.order!)} target={st.target || ''} busy={revertBusy} onClose={() => setRevertConfirmState(null)} onConfirm={confirmRevert} />
+        );
+      })() : (
+createPortal(
         <div
           onClick={(e) => {
             if (e.target === e.currentTarget) {
@@ -7492,10 +7652,34 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
           </div>
         </div>,
         document.body
-      )}
+      )
+      ))}
 
       {/* Import Modal */}
-      {isImportModalOpen && createPortal(
+      {isImportModalOpen && (
+        <input
+          id="sales-csv-file-input"
+          type="file"
+          accept=".xlsx,.xls,.csv"
+          className="hidden"
+          onChange={(e) => {
+            if (e.target.files && e.target.files[0]) {
+              setSelectedFile(e.target.files[0]);
+            }
+          }}
+        />
+      )}
+      {isImportModalOpen && isDesktopTier && (
+        <ImportWindow
+          fileName={selectedFile?.name ?? null}
+          onTemplate={downloadExcelTemplate}
+          onPick={() => document.getElementById('sales-csv-file-input')?.click()}
+          onImport={handleProcessCSVImport}
+          onDropFile={setSelectedFile}
+          onClose={() => { setIsImportModalOpen(false); setSelectedFile(null); }}
+        />
+      )}
+      {isImportModalOpen && !isDesktopTier && createPortal(
         <div
           onClick={(e) => {
             if (e.target === e.currentTarget) {
@@ -7560,17 +7744,6 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
                       Klik untuk memilih file Excel (.xlsx) atau CSV (.csv)
                     </div>
                   )}
-                  <input
-                    id="sales-csv-file-input"
-                    type="file"
-                    accept=".xlsx,.xls,.csv"
-                    className="hidden"
-                    onChange={(e) => {
-                      if (e.target.files && e.target.files[0]) {
-                        setSelectedFile(e.target.files[0]);
-                      }
-                    }}
-                  />
                 </div>
               </div>
             </div>
@@ -7652,7 +7825,13 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
       )}
 
       {/* ================= MODAL: Konfirmasi Customer Pre-Kemas ================= */}
-      {confirmingCustomerPreKemasOrder && createPortal(
+      {confirmingCustomerPreKemasOrder && (isDesktopTier ? (
+        <PreKemasWindow
+          order={confirmingCustomerPreKemasOrder} cover={coverOfOrder(confirmingCustomerPreKemasOrder)} courier={orderCourier(confirmingCustomerPreKemasOrder)}
+          onClose={() => setConfirmingCustomerPreKemasOrder(null)} onConfirm={continuePreKemas}
+        />
+      ) : (
+createPortal(
         <div
           onClick={(e) => {
             if (e.target === e.currentTarget) {
@@ -7694,21 +7873,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  const ord = confirmingCustomerPreKemasOrder;
-                  if (ord && isShippingDateFuture(ord.estimatedShippingDate)) {
-                    safeAlert(`Belum Waktunya Untuk Dikemas, Request Customer Adalah ${ord.estimatedShippingDate?.replace(/-/g, '/')}`);
-                    setConfirmingCustomerPreKemasOrder(null);
-                    return;
-                  }
-                  if (ord && isUnpaidTransferOrder(ord)) {
-                    safeAlert(UNPAID_TRANSFER_KEMAS_MSG);
-                    setConfirmingCustomerPreKemasOrder(null);
-                    return;
-                  }
-                  setConfirmingCustomerPreKemasOrder(null);
-                  setConfirmingKemasOrder(ord);
-                }}
+                onClick={continuePreKemas}
                 className="flex-1 py-2 text-xs font-bold text-white bg-[#6366f1] hover:bg-[#4f46e5] rounded-xl shadow-xs transition cursor-pointer"
               >
                 Sudah
@@ -7717,7 +7882,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
           </div>
         </div>,
         document.body
-      )}
+      )))}
 
       {/* ================= MODAL: Auto Kemas ================= */}
       {autoKemasPlan && createPortal(
@@ -7837,35 +8002,14 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
       )}
 
       {/* ================= MODAL: Konfirmasi Kemas Orderan ================= */}
-      {confirmingKemasOrder && (() => {
-        const kemasItems = (confirmingKemasOrder.items || []).filter(it => !it.markedTertinggal && !it.markedRefund);
-        const kemasBookIds = new Set(kemasItems.map(it => it.bookId));
-
-        // Stok digudang per buku (rumus sama dengan menu Stok & Value), sekali per buku.
-        const stockByBook = new Map<string, { name: string; stock: number; needed: number }>();
-        for (const item of kemasItems) {
-          const prev = stockByBook.get(item.bookId);
-          if (prev) { prev.needed += item.qty; continue; }
-          stockByBook.set(item.bookId, {
-            name: item.bookName,
-            stock: getPhysicalOnHandStockForBook(item.bookId, inventories, ledgerEntries, purchaseOrders, orders, damagedRecords),
-            needed: item.qty
-          });
-        }
-        const insufficientKemasItems = [...stockByBook.values()].filter(b => b.stock < b.needed);
-        const hasStockError = insufficientKemasItems.length > 0;
-
-        // SO Pending yang tanggalnya lebih dulu dan memesan buku yang sama: ikut
-        // berebut stok yang sama, jadi ditampilkan supaya bisa dicek siapa didahulukan.
-        const kemasOrderMs = getOrderDateMs(confirmingKemasOrder);
-        const olderPendingOrders = orders
-          .filter(o =>
-            o.id !== confirmingKemasOrder.id &&
-            (o.status === 'draft' || !o.status) && !o.isDraft &&
-            getOrderDateMs(o) < kemasOrderMs &&
-            (o.items || []).some(it => kemasBookIds.has(it.bookId) && !it.markedTertinggal && !it.markedRefund)
-          )
-          .sort((a, b) => getOrderDateMs(a) - getOrderDateMs(b));
+      {confirmingKemasOrder && (isDesktopTier ? (
+        <KemasWindow
+          order={confirmingKemasOrder} cover={coverOfOrder(confirmingKemasOrder)} courier={orderCourier(confirmingKemasOrder)}
+          check={toKemasCheck(kemasCheckOf(confirmingKemasOrder))} busy={isKemasSubmitting}
+          onClose={() => setConfirmingKemasOrder(null)} onConfirm={handleConfirmKemas}
+        />
+      ) : (() => {
+        const { kemasItems, kemasBookIds, stockByBook, insufficientKemasItems, hasStockError, kemasOrderMs, olderPendingOrders } = kemasCheckOf(confirmingKemasOrder);
         const fmtYmd = (ms: number) => {
           const d = new Date(ms);
           return `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`;
@@ -8037,10 +8181,16 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
           </div>,
           document.body
         );
-      })()}
+      })())}
 
       {/* ================= MODAL: Konfirmasi Hapus Orderan ================= */}
-      {selectedOrderForDelete && createPortal(
+      {selectedOrderForDelete && (isDesktopTier ? (
+        <DeleteWindow
+          order={selectedOrderForDelete} cover={coverOfOrder(selectedOrderForDelete)} courier={orderCourier(selectedOrderForDelete)} journals={deleteJournals}
+          busy={isDeleteOrderSubmitting} onClose={() => setSelectedOrderForDelete(null)} onConfirm={handleConfirmDeleteOrder}
+        />
+      ) : (
+createPortal(
         <div
           onClick={(e) => {
             if (e.target === e.currentTarget && !isDeleteOrderSubmitting) {
@@ -8086,7 +8236,8 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
           </div>
         </div>,
         document.body
-      )}
+      )
+      ))}
 
       {/* ================= MODAL: 2D QR Code Nomor Resi ================= */}
       {qrCodeModalOrder && (() => {
@@ -8149,13 +8300,23 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
 
       {/* ================= MODAL: Opsi Kirim / Split Order ================= */}
       {splitOrderModalData && (() => {
-        const keptItems = (splitOrderModalData.items || []).filter(i => !selectedSplitBookIds.includes(i.bookId));
-        const splitItems = (splitOrderModalData.items || []).filter(i => selectedSplitBookIds.includes(i.bookId));
-
-        const splitTotal = splitItems.reduce((sum, i) => sum + i.lineTotal, 0);
-        // Uang yang sudah diterima milik SO awal: harga tidak boleh dipisah, SO sisa harus 0 NTD
-        const splitHasPayment = hasSalesOrderPayment(splitOrderModalData);
-        const effectivePricingMode = splitHasPayment && splitPricingMode === 'separate' ? null : splitPricingMode;
+        const { keptItems, splitItems, splitTotal, splitHasPayment, effectivePricingMode, availOf } = splitViewOf(splitOrderModalData);
+        if (isDesktopTier) {
+          return (
+            <SplitWindow
+              order={splitOrderModalData}
+              coverOf={(it) => it.bookCover || books.find(b => b.id === it.bookId)?.cover || ''}
+              availOf={availOf}
+              moved={selectedSplitBookIds} setMoved={setSelectedSplitBookIds}
+              pricing={effectivePricingMode} setPricing={setSplitPricingMode}
+              disabledPricing={splitHasPayment ? ['separate'] : []}
+              keptTotal={Math.max(0, (splitOrderModalData.totalPrice || 0) - splitTotal)} movedTotal={splitTotal}
+              busy={isSplitSubmitting}
+              onClose={() => setSplitOrderModalData(null)}
+              onConfirm={handleConfirmSplitOrder}
+            />
+          );
+        }
         const pricingOptions: { key: 'separate' | 'zero'; title: string; desc: string; disabled: boolean }[] = [
           {
             key: 'separate',
@@ -8217,9 +8378,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
                 <div className="divide-y divide-neutral-100 dark:divide-neutral-800 border border-neutral-200 dark:border-neutral-800 rounded-xl overflow-hidden">
                   {splitOrderModalData.items?.map((item) => {
                     const isSplit = selectedSplitBookIds.includes(item.bookId);
-                    const isOrderAlreadyDeducted = splitOrderModalData.status === 'packed' || splitOrderModalData.status === 'shipped' || splitOrderModalData.status === 'confirmed' || splitOrderModalData.status === 'completed';
-                    const physical = getPhysicalOnHandStockForBook(item.bookId, inventories, ledgerEntries, purchaseOrders, orders, damagedRecords);
-                    const avail = isOrderAlreadyDeducted ? physical + item.qty : physical;
+                    const avail = availOf(item);
                     const isSufficient = avail >= item.qty;
 
                     return (

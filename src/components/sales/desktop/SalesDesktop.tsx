@@ -1,7 +1,7 @@
 // Sales Orders di layar 1024px ke atas: antrian kerja (Pending -> Dikemas -> Dikirim) dengan panel rincian di samping.
 // SalesTab memegang data dan jendela lama; komponen ini memegang tampilan dan tindakan cepat.
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronRight, Inbox, MoreHorizontal, Plus, Search, ShoppingBag, SlidersHorizontal, X } from 'lucide-react';
+import { ChevronRight, Inbox, LayoutList, MoreHorizontal, Plus, Search, ShoppingBag, SlidersHorizontal, X } from 'lucide-react';
 import type { Book, SalesOrder } from '../../../types';
 import { useAuth } from '../../../lib/auth-context';
 import { formatPrintResult, getLabelBooks, getPrintSection, publishShipOrder, requestPrintLabels } from '../../../lib/auto-ship';
@@ -16,12 +16,14 @@ import {
 import { getEffectiveOrderLogistics, sanitizeResiNumber } from '../../../lib/sales-logistics-utils';
 import {
   ALL_GROUPS, STAGE_GROUPS, buildPendingQueue, canShipNow, countStage, getKemasItems, getOrderResi, getResiSource, groupOrders,
-  hasUnmatchedBook, isPendingOrder, matchesSearch, type GroupKey, type QueueEntry, type StageKey,
+  hasUnmatchedBook, isLateShipped, isPendingOrder, LATE_SHIPPED_DAYS, matchesSearch, type GroupKey, type QueueEntry, type StageKey,
 } from '../../../lib/sales-queue';
 import { displayCode, displayName, shownItems, type ActionKey, type Row } from '../../../lib/sales-row-view';
 import { getResolvedPlatform } from '../../../lib/shipping-order';
 // Sebelum komponennya: OrderWindows.css menimpa sebagian aturan dasar di sini
 import './SalesDesktop.css';
+import './ActionWindows.css';
+import { FilterPanel, type FilterModel } from './FilterPanel';
 import { OrderDetail } from './OrderDetail';
 import { OrderForm, type OrderFormProps } from './OrderForm';
 import { OrderPanel } from './OrderPanel';
@@ -50,11 +52,13 @@ export interface SalesDesktopProps {
   canIncome: boolean;
   initialQuery: string;
   filterCount: number;
-  filterPanel: React.ReactNode;
+  filter: FilterModel;
   pull: { busy: boolean; text: string; start: () => void; cancel?: () => void };
   /** Isi menu ⋯ atas; `run` menerima order yang sedang tampil (untuk Export CSV) */
   tools: { label: string; on?: boolean; run: (shown: SalesOrder[]) => void }[];
   onNewOrder: () => void;
+  /** Proses Massal untuk order Dikemas; tidak ada = pengguna tidak punya izin sales.prosesMassal */
+  bulk?: { count: number; open: () => void };
   onWindow: (key: OrderWindow, order: SalesOrder) => void;
   /** Order yang sedang dicetak atau dibuatkan order iOPEN dari SalesTab */
   working: { id: string; text: string } | null;
@@ -125,6 +129,9 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
     ) as Record<GroupKey, Row[]>;
   }, [groups, queue]);
 
+  // Order Dikirim lewat LATE_SHIPPED_DAYS hari: naik ke kotak sendiri, baris mendapat tombol Tandai return
+  const late = useMemo(() => rows.shipped.filter((r) => isLateShipped(r.order)).map((r): Row => ({ ...r, late: true })), [rows]);
+
   const find = useDeferredValue(query.trim());
   const found = useMemo(() => (find ? ALL_GROUPS.flatMap((g) => rows[g].filter((r) => matchesSearch(r.order, find))) : []), [rows, find]);
   const openRow = useMemo(() => (openId ? ALL_GROUPS.flatMap((g) => rows[g]).find((r) => r.order.id === openId) : undefined), [rows, openId]);
@@ -140,15 +147,24 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
 
   const keys = STAGE_GROUPS[stage].filter((g) => !(stage === 'pending' && g === 'draft' && !showDraft));
   const stockPending = stock !== 'ready' && !find && keys.some((g) => PENDING_QUEUE.includes(g));
-  const sections = find
+  const sections: { key: string; tone: string; title: string; hint: string; rows: Row[]; empty: string }[] = find
     ? [{ key: 'search', tone: 'search', title: 'Hasil pencarian', hint: 'Dicari di semua status, termasuk yang sudah selesai.', rows: found, empty: filterCount ? 'Tidak ada order yang cocok. Filter sedang aktif, jadi sebagian order disembunyikan.' : 'Tidak ada order yang cocok. Coba nama lain, nomor order, resi, atau judul buku.' }]
-    : keys
-        .filter((g) => !(stockPending && PENDING_QUEUE.includes(g)))
-        .filter((g) => rows[g].length || keys.length === 1 || (stage !== 'semua' && GROUPS[g].empty))
-        .map((g) => ({
-          key: g, tone: g, title: GROUPS[g].title, hint: GROUPS[g].hint, rows: rows[g],
-          empty: filterCount ? 'Tidak ada order yang cocok dengan Filter.' : GROUPS[g].empty || 'Tidak ada order di sini sekarang.',
-        }));
+    : [
+        ...(stage === 'dikirim' && late.length ? [{
+          key: 'late', tone: 'late', title: `Lewat ${LATE_SHIPPED_DAYS} hari, belum selesai`,
+          hint: `Sudah dikirim lebih dari ${LATE_SHIPPED_DAYS} hari. Cek ke pembeli atau kurir, lalu tandai Selesai atau Return.`,
+          rows: late, empty: '',
+        }] : []),
+        ...keys
+          .filter((g) => !(stockPending && PENDING_QUEUE.includes(g)))
+          .map((g) => ({ g, list: g === 'shipped' && stage === 'dikirim' ? rows.shipped.filter((r) => !isLateShipped(r.order)) : rows[g] }))
+          .filter(({ g, list }) => list.length || keys.length === 1 || (stage !== 'semua' && GROUPS[g].empty))
+          .map(({ g, list }) => ({
+            key: g, tone: g, title: g === 'shipped' && stage === 'dikirim' ? 'Menunggu diambil' : GROUPS[g].title,
+            hint: g === 'shipped' && stage === 'dikirim' ? 'Paling lama di atas.' : GROUPS[g].hint, rows: list,
+            empty: filterCount ? 'Tidak ada order yang cocok dengan Filter.' : GROUPS[g].empty || 'Tidak ada order di sini sekarang.',
+          })),
+      ];
   const shown = find ? found : STAGE_GROUPS[stage].flatMap((g) => rows[g]);
   const limitOf = (key: string) => limits[key] || PAGE;
 
@@ -371,6 +387,19 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
     return () => document.removeEventListener('pointerdown', close);
   }, [menu]);
 
+  // Pil filter aktif di bawah header; tiap pil menghapus bagiannya saja
+  const chips: { key: string; title: string; text: string; clear: () => void }[] = [];
+  {
+    const f = props.filter;
+    const fmt = (d: Date | null) => (d ? d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) : '…');
+    if (f.date.start || f.date.end) {
+      const text = f.date.label && f.date.label !== 'Semua' ? f.date.label : `${fmt(f.date.start)} – ${fmt(f.date.end)}`;
+      chips.push({ key: 'tanggal', title: 'tanggal', text, clear: () => f.date.set(null, null, 'Semua') });
+    }
+    for (const l of f.lists) if (l.selected.length) chips.push({ key: l.key, title: l.label, text: l.selected.join(', '), clear: () => l.set([]) });
+    if (f.details.value.trim()) chips.push({ key: 'alamat', title: 'alamat', text: `"${f.details.value.trim()}"`, clear: () => f.details.set('') });
+  }
+
   // Esc menutup menu, lalu panel. Fase capture: saat jendela lain terbuka, Esc itu milik jendelanya.
   useEffect(() => {
     if (!menu && !openId) return;
@@ -404,6 +433,11 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
   // ===== Tampilan =====
   const goStage = (next: StageKey) => { setStage(next); setQuery(''); setOpenId(''); setMenu(''); setShowDraft(false); setLimits({}); };
   const bulkOf = (key: string): { label: string; run: () => void; solid?: boolean }[] => {
+    if (key === 'late') {
+      if (find) return [];
+      const list = late.map((r) => getOrderResi(r.order)).filter(Boolean);
+      return list.length ? [{ label: 'Salin daftar resi', run: () => copy(list.join('\n'), `${list.length} resi`) }] : [];
+    }
     if (!canEdit || find) return [];
     if (key === 'ready') return groups.ready.length ? [{ label: `Kemas semua (${groups.ready.length})`, run: () => pack(groups.ready), solid: true }] : [];
     if (key === 'resi') {
@@ -421,10 +455,10 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
     return [];
   };
   const countOf = (key: StageKey) => (props.loading ? '–' : countStage(groups, key));
-  const stages: { key: StageKey; label: string; note: string; hot?: boolean }[] = [
+  const stages: { key: StageKey; label: string; note: string; hot?: boolean; alert?: boolean }[] = [
     { key: 'pending', label: 'Pending', note: props.loading ? 'memuat order' : stock === 'ready' ? `${groups.ready.length} siap dikemas` : 'mengecek stok', hot: stock === 'ready' && groups.ready.length > 0 },
     { key: 'dikemas', label: 'Dikemas', note: props.loading ? 'memuat order' : `${groups.resi.length} siap dikirim`, hot: groups.resi.length > 0 },
-    { key: 'dikirim', label: 'Dikirim', note: 'menunggu diambil' },
+    { key: 'dikirim', label: 'Dikirim', note: late.length ? `${late.length} lewat ${LATE_SHIPPED_DAYS} hari` : 'menunggu diambil', alert: late.length > 0 },
   ];
   const unmatched = groups.draft.filter(hasUnmatchedBook).length;
   const fromShopee = groups.draft.every((o) => o.platformChannel === 'Shopee') ? ' baru dari Shopee' : '';
@@ -443,15 +477,23 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
           />
           {query && <button type="button" className="kbi-sd-ghost" aria-label="Hapus pencarian" onClick={() => setQuery('')}><X size={16} /></button>}
         </div>
-        <button type="button" className="kbi-sd-btn kbi-sd-btn--big" data-on={filterCount > 0 || undefined} aria-expanded={showFilter} onClick={() => setShowFilter(!showFilter)}>
-          <SlidersHorizontal size={16} />Filter{filterCount > 0 && ` (${filterCount})`}
-        </button>
+        <span className="kbi-sd-more">
+          <button type="button" className="kbi-sd-btn kbi-sd-btn--big" data-kbi-sd-filter data-on={filterCount > 0 || undefined} aria-expanded={showFilter} onClick={() => setShowFilter(!showFilter)}>
+            <SlidersHorizontal size={16} />Filter{filterCount > 0 && ` (${filterCount})`}
+          </button>
+          {showFilter && <FilterPanel model={props.filter} count={visible.length} onClose={() => setShowFilter(false)} />}
+        </span>
         {canEdit && (
           <>
             <button type="button" className="kbi-sd-btn kbi-sd-btn--big" disabled={pull.busy} onClick={pull.start}>
               <ShoppingBag size={16} />{pull.busy ? pull.text || 'Menarik…' : 'Tarik Shopee'}
             </button>
             {pull.cancel && <button type="button" className="kbi-sd-btn kbi-sd-btn--big kbi-sd-btn--danger" onClick={pull.cancel}>Batal</button>}
+            {props.bulk && (
+              <button type="button" className="kbi-sd-btn kbi-sd-btn--big kbi-sd-btn--tint" onClick={() => { if (quiet()) props.bulk!.open(); }}>
+                <LayoutList size={16} />Proses Massal{props.bulk.count > 0 && <span className="kbi-sd-count">{props.bulk.count}</span>}
+              </button>
+            )}
             <button type="button" className="kbi-sd-btn kbi-sd-btn--big kbi-sd-btn--solid" onClick={props.onNewOrder}><Plus size={16} />Orderan Baru</button>
             <span className="kbi-sd-more" data-kbi-sd-menu>
               <button type="button" className="kbi-sd-btn kbi-sd-btn--big kbi-sd-btn--icon" aria-label="Menu lain" aria-expanded={menu === 'top'} onClick={() => setMenu(menu === 'top' ? '' : 'top')}><MoreHorizontal size={18} /></button>
@@ -461,14 +503,24 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
         )}
       </header>
 
-      {showFilter && props.filterPanel}
+      {chips.length > 0 && (
+        <div className="kbi-sd-chips" aria-label="Filter aktif">
+          {chips.map((c) => (
+            <span key={c.key} className="kbi-sd-fchip">
+              {c.text}
+              <button type="button" aria-label={`Hapus filter ${c.title}`} onClick={c.clear}><X size={13} /></button>
+            </span>
+          ))}
+          <button type="button" className="kbi-sd-chips-clear" onClick={props.filter.reset}>Hapus semua</button>
+        </div>
+      )}
 
       <div className="kbi-sd-stages">
         <div role="group" aria-label="Tahap kerja">
           {stages.map((s, i) => (
             <button key={s.key} type="button" aria-pressed={!find && stage === s.key} onClick={() => goStage(s.key)}>
               <b className="kbi-sd-num">{countOf(s.key)}</b>
-              <span><strong>{s.label}</strong><span data-tone={s.hot ? 'green' : undefined}>{s.note}</span></span>
+              <span><strong>{s.label}</strong><span data-tone={s.alert ? 'red' : s.hot ? 'green' : undefined}>{s.note}</span></span>
               {i < 2 && <ChevronRight size={20} aria-hidden="true" />}
             </button>
           ))}

@@ -5,15 +5,22 @@ import { useSidebar } from '../lib/sidebar-context';
 import { useModalEsc } from '../lib/use-modal-esc';
 import { db } from '../lib/firebase';
 import { collection, onSnapshot } from 'firebase/firestore';
+import { useAuth } from '../lib/auth-context';
+import { useMediaQuery } from '../lib/use-media-query';
+import { bookKey, isPacked, lastTouch } from '../lib/packing-progress';
+import { setPacked, usePackingProgress } from '../lib/packing-progress-store';
+import { ChecklistWindow } from './sales/desktop/ChecklistWindow';
 
-interface PackingItem {
+export interface PackingItem {
+  /** Kunci buku di order ini (lihat bookKey), dipakai sebagai kunci centang di ERP */
   id: string;
+  orderId: string;
   name: string;
   qty: number;
   img: string;
 }
 
-interface PackingOrder {
+export interface PackingOrder {
   id: string;
   orderNo: string;
   orderDate: string;
@@ -26,7 +33,7 @@ interface PackingOrder {
   items: PackingItem[];
 }
 
-interface PackingGroup {
+export interface PackingGroup {
   date: string;
   orders: PackingOrder[];
 }
@@ -209,6 +216,7 @@ export const PackingChecklist: React.FC<{ onClose: () => void, salesOrders: Sale
       const platformOrderVal = order.platformOrder || order.pickupLogistics || '-';
       const category = getResiSortCategory(resiValue, platformOrderVal);
 
+      const seen = new Map<string, number>();
       const pOrder: PackingOrder = {
         id: order.id,
         orderNo: order.orderNumber || order.orderCode,
@@ -219,13 +227,19 @@ export const PackingChecklist: React.FC<{ onClose: () => void, salesOrders: Sale
         resiPattern: category.groupName,
         socialAccount: order.customerPlatformName || order.customerName || '-',
         platformOrder: platformOrderVal,
-        // Barang tertinggal / refund tidak ikut dikemas; id tetap pakai indeks asli supaya centang packing tidak bergeser
+        // Barang tertinggal / refund tidak ikut dikemas.
+        // Kunci buku, bukan nomor urut, supaya centang tidak bergeser kalau isi order diubah.
+        // Kunci kosong (tanpa bookId dan nama) diganti nomor urut; buku yang sama dua kali di satu order diberi akhiran #2, #3.
         items: (order.items || []).flatMap((it, idx) => {
           if (it.markedTertinggal || it.markedRefund) return [];
           const liveCover = findCoverUrl(it);
+          const base = bookKey(it) || `#${idx}`;
+          const n = (seen.get(base) || 0) + 1;
+          seen.set(base, n);
 
           return [{
-            id: `${order.id}-${idx}`,
+            id: n === 1 ? base : `${base}#${n}`,
+            orderId: order.id,
             name: it.bookName,
             qty: it.qty,
             img: liveCover
@@ -298,7 +312,6 @@ export const PackingChecklist: React.FC<{ onClose: () => void, salesOrders: Sale
   }, [data, todayStr]);
 
   const [currentIndex, setCurrentIndex] = useState(defaultIndex);
-  const [packedItems, setPackedItems] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     setCurrentIndex(defaultIndex);
@@ -306,9 +319,23 @@ export const PackingChecklist: React.FC<{ onClose: () => void, salesOrders: Sale
 
   const currentGroup = data[currentIndex];
 
+  const { user } = useAuth();
+  const desktop = useMediaQuery('(min-width: 1024px)');
+  const groupOrderIds = useMemo(() => (currentGroup ? currentGroup.orders.map(o => o.id) : []), [currentGroup]);
+  const { map: progress, ready: progressReady, error: progressError } = usePackingProgress(groupOrderIds);
+  const [saveError, setSaveError] = useState('');
+  const by = user?.displayName || user?.email || '';
+  const save = async (orderId: string, keys: string[], on: boolean) => {
+    setSaveError('');
+    try { await setPacked(orderId, keys, on, by); } catch { setSaveError('Centang belum tersimpan, coba lagi'); }
+  };
+  const toggleItem = (orderId: string, key: string, on: boolean) => save(orderId, [key], on);
+  const toggleOrder = (order: PackingOrder, on: boolean) => save(order.id, order.items.map(i => i.id), on);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
   const totalOrders = currentGroup ? currentGroup.orders.length : 0;
   const totalItems = currentGroup ? currentGroup.orders.reduce((acc, o) => acc + o.items.length, 0) : 0;
-  const packedItemsCount = currentGroup ? currentGroup.orders.reduce((acc, o) => acc + o.items.filter(i => packedItems.has(i.id)).length, 0) : 0;
+  const packedItemsCount = currentGroup ? currentGroup.orders.reduce((acc, o) => acc + o.items.filter(i => isPacked(progress, o.id, i.id)).length, 0) : 0;
 
   const handlePrev = () => {
     if (currentIndex > 0) setCurrentIndex(currentIndex - 1);
@@ -318,22 +345,6 @@ export const PackingChecklist: React.FC<{ onClose: () => void, salesOrders: Sale
     if (currentIndex < data.length - 1) setCurrentIndex(currentIndex + 1);
   };
 
-  const toggleItem = (itemId: string, checked: boolean) => {
-    const newSet = new Set(packedItems);
-    if (checked) newSet.add(itemId);
-    else newSet.delete(itemId);
-    setPackedItems(newSet);
-  };
-
-  const toggleOrder = (order: PackingOrder, checked: boolean) => {
-    const newSet = new Set(packedItems);
-    order.items.forEach(i => {
-      if (checked) newSet.add(i.id);
-      else newSet.delete(i.id);
-    });
-    setPackedItems(newSet);
-  };
-
   const BookIcon = () => (
     <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" className="w-[18px] h-[18px]">
       <path d="M4 4.5C4 3.67 4.67 3 5.5 3H12V21H5.5C4.67 21 4 20.33 4 19.5V4.5Z" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round"/>
@@ -341,14 +352,32 @@ export const PackingChecklist: React.FC<{ onClose: () => void, salesOrders: Sale
     </svg>
   );
 
-  const [copiedId, setCopiedId] = useState<string | null>(null);
-
   const handleCopy = (text: string, id: string) => {
     if (!text || text === '-') return;
     navigator.clipboard.writeText(text);
     setCopiedId(id);
     setTimeout(() => setCopiedId(null), 1500);
   };
+
+  if (desktop) {
+    return (
+      <ChecklistWindow
+        group={currentGroup}
+        canPrev={currentIndex > 0}
+        canNext={currentIndex < data.length - 1}
+        onPrev={handlePrev}
+        onNext={handleNext}
+        ready={progressReady}
+        readError={progressError}
+        packedOf={(orderId, key) => isPacked(progress, orderId, key)}
+        onToggleItem={toggleItem}
+        onToggleOrder={toggleOrder}
+        saved={lastTouch(progress, groupOrderIds)}
+        error={saveError}
+        onClose={onClose}
+      />
+    );
+  }
 
   return (
     /* kbi-fullpage, not kbi-modal-backdrop: this is a full-screen page with its
@@ -399,6 +428,8 @@ export const PackingChecklist: React.FC<{ onClose: () => void, salesOrders: Sale
               <span className="text-[11.5px] font-medium bg-white/15 px-2.5 py-[3px] rounded-full font-text tracking-wide">
                 ({packedItemsCount}/{totalItems} Dikirim)
               </span>
+              {saveError && <span role="alert" className="text-[12px] font-semibold text-red-200">{saveError}</span>}
+              {progressError && <span role="alert" className="text-[12px] font-semibold text-red-200">Centang belum bisa dibaca, periksa koneksi</span>}
             </div>
             <button 
               onClick={handleNext} 
@@ -433,11 +464,11 @@ export const PackingChecklist: React.FC<{ onClose: () => void, salesOrders: Sale
                   {currentGroup.orders.map((order) => {
                     const rowSpan = order.items.length;
                     const consolidate = rowSpan > 1;
-                    const allPacked = order.items.every(i => packedItems.has(i.id));
+                    const allPacked = order.items.every(i => isPacked(progress, order.id, i.id));
 
                     return order.items.map((item, itemIdx) => {
-                      const isPacked = packedItems.has(item.id);
-                      const trClass = isPacked ? "bg-[#f7f8fa] italic text-[#a3aebb] line-through" : "";
+                      const packed = isPacked(progress, order.id, item.id);
+                      const trClass = packed ? "bg-[#f7f8fa] italic text-[#a3aebb] line-through" : "";
                       
                       return (
                         <tr key={`${order.id}-${item.id}`} className={`border-b border-[#dde6f4] last:border-b-0 ${trClass}`}>
@@ -476,7 +507,7 @@ export const PackingChecklist: React.FC<{ onClose: () => void, salesOrders: Sale
                           
                           <td className="px-3.5 py-3 min-w-[260px] border-r border-[#dde6f4]">
                             <div className="flex items-center gap-2.5">
-                              <div className={`w-[38px] h-[38px] shrink-0 rounded-[7px] bg-[#eaf1fb] flex items-center justify-center text-[#2b5a9e] overflow-hidden transition-opacity ${isPacked ? 'opacity-35' : ''}`}>
+                              <div className={`w-[38px] h-[38px] shrink-0 rounded-[7px] bg-[#eaf1fb] flex items-center justify-center text-[#2b5a9e] overflow-hidden transition-opacity ${packed ? 'opacity-35' : ''}`}>
                                 {item.img && !imgErrors[item.id] ? (
                                   <img 
                                     src={item.img} 
@@ -489,13 +520,13 @@ export const PackingChecklist: React.FC<{ onClose: () => void, salesOrders: Sale
                                   <BookIcon />
                                 )}
                               </div>
-                              <div className={`text-[13.5px] leading-snug ${isPacked ? 'text-[#a3aebb]' : 'text-[#1f2937]'}`}>
+                              <div className={`text-[13.5px] leading-snug ${packed ? 'text-[#a3aebb]' : 'text-[#1f2937]'}`}>
                                 {item.name}
                               </div>
                             </div>
                           </td>
                           
-                          <td className={`px-3.5 py-3 text-center font-semibold font-numeric whitespace-nowrap border-r border-[#dde6f4] ${isPacked ? 'text-[#a3aebb]' : 'text-[#1f2937]'}`}>
+                          <td className={`px-3.5 py-3 text-center font-semibold font-numeric whitespace-nowrap border-r border-[#dde6f4] ${packed ? 'text-[#a3aebb]' : 'text-[#1f2937]'}`}>
                             {item.qty} pcs
                           </td>
 
@@ -504,8 +535,9 @@ export const PackingChecklist: React.FC<{ onClose: () => void, salesOrders: Sale
                             <td className="px-3.5 py-3 text-center w-[110px]">
                               <input 
                                 type="checkbox" 
-                                checked={isPacked}
-                                onChange={(e) => toggleItem(item.id, e.target.checked)}
+                                checked={packed}
+                                disabled={!progressReady}
+                                onChange={(e) => toggleItem(order.id, item.id, e.target.checked)}
                                 className="appearance-none w-5 h-5 border-2 border-[#2b5a9e] rounded-[6px] cursor-pointer checked:bg-[#2b5a9e] checked:border-[#2b5a9e] relative align-middle transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d3f70]
                                 after:content-[''] after:absolute after:hidden checked:after:block after:left-[5px] after:top-[1px] after:w-[5px] after:h-[2.5px] after:border-solid after:border-white after:border-r-2 after:border-b-2 after:rotate-45 after:pb-[8px] after:pr-[2px]"
                               />
@@ -517,6 +549,7 @@ export const PackingChecklist: React.FC<{ onClose: () => void, salesOrders: Sale
                               <input 
                                 type="checkbox" 
                                 checked={allPacked}
+                                disabled={!progressReady}
                                 onChange={(e) => toggleOrder(order, e.target.checked)}
                                 className="appearance-none w-5 h-5 border-2 border-[#2b5a9e] rounded-[6px] cursor-pointer checked:bg-[#2b5a9e] checked:border-[#2b5a9e] relative align-middle transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d3f70]
                                 after:content-[''] after:absolute after:hidden checked:after:block after:left-[5px] after:top-[1px] after:w-[5px] after:h-[2.5px] after:border-solid after:border-white after:border-r-2 after:border-b-2 after:rotate-45 after:pb-[8px] after:pr-[2px]"
