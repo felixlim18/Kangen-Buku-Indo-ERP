@@ -63,6 +63,7 @@ import { SalesDesktop, type OrderWindow, type SalesDesktopProps } from './sales/
 import { phoneDigits } from '../lib/order-buyers';
 import { displayCode } from '../lib/sales-row-view';
 import { ShipWindow, SplitWindow } from './sales/desktop/ShipWindows';
+import { InvoiceFrame, ImportWindow } from './sales/desktop/SmallWindows';
 import { CompleteWindow, DeleteWindow, KemasWindow, PickedUpWindow, PreKemasWindow, RevertWindow, ReturnWindow } from './sales/desktop/ConfirmWindows';
 import type { KemasCheck } from './sales/desktop/ConfirmWindows';
 import { logSoWith, soSummary } from '../lib/so-activity';
@@ -2465,6 +2466,124 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
     setPhoneNumber(limited);
     setPhoneWarning('');
   };
+
+  const renderFaktur = (order: SalesOrder) => (
+    <div id="print-faktur-area" className="p-8 bg-white text-black font-text leading-tight">
+      <div className="flex justify-between items-center pb-6 border-b border-neutral-300">
+        <div className="flex flex-col gap-1">
+          <div className="h-14 flex items-center">
+            {branding.logoUrl ? (
+              <img src={branding.logoUrl} alt="Logo Usaha" className="h-[52px] max-w-[220px] object-contain" />
+            ) : (
+              <svg viewBox="0 0 450 120" className="h-[52px] w-auto" fill="none" xmlns="http://www.w3.org/2000/svg">
+                {/* Left: Book & Hands Icon */}
+                <g transform="translate(10, 10)">
+                  {/* Book cover (orange-red/coral fill, deep teal stroke) */}
+                  <path d="M42,20 C42,10 32,3 22,3 C12,3 2,10 2,20 L2,65 C2,75 12,82 22,82 L72,82 C82,82 92,75 92,65 L92,-5 L42,-5 Z" fill="#ea7462" stroke="#1d4d5e" strokeWidth="4.5" strokeLinejoin="round" />
+                  <path d="M42,20 L42,82" stroke="#1d4d5e" strokeWidth="4.5" strokeLinecap="round" />
+
+                  {/* Spine top page curve */}
+                  <path d="M42,-5 C42,5 32,12 22,12 C12,12 2,5 2,-5" fill="#ffffff" stroke="#1d4d5e" strokeWidth="4.5" strokeLinejoin="round" />
+                  <path d="M38,8 C38,8 30,14 22,14 C14,14 6,8 6,8" stroke="#1d4d5e" strokeWidth="2" strokeLinecap="round" />
+
+                  {/* Hands cradling the book */}
+                  <path d="M12,42 C-10,50 -5,88 28,95 C60,98 96,85 102,58 C104,46 90,43 87,50 C77,70 54,80 34,77 C18,75 18,48 28,42" stroke="#1d4d5e" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round" fill="#ffffff" />
+                  <path d="M94,52 C102,62 98,72 82,78 M89,66 C96,74 89,81 76,86" stroke="#1d4d5e" strokeWidth="4" strokeLinecap="round" />
+                  <path d="M14,58 C1,66 11,80 22,78 M23,68 C11,76 18,87 29,84 M33,75 C24,82 30,92 41,87" stroke="#1d4d5e" strokeWidth="3" strokeLinecap="round" />
+                  <path d="M68,28 C58,23 52,30 56,38 C60,46 80,52 87,50" stroke="#1d4d5e" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round" fill="#ffffff" />
+                </g>
+
+                {/* Right: Modern Typography */}
+                <g transform="translate(145, 0)">
+                  {/* Main brand text: KANGEN BUKU */}
+                  <text x="0" y="58" fontFamily="system-ui, -apple-system, sans-serif" fontSize="42" fontWeight="900" fill="#1d3f70" letterSpacing="1">
+                    KANGEN <tspan fill="#ff7a59">BUKU</tspan>
+                  </text>
+                  {/* Subtitle / Tagline: INDONESIA */}
+                  <text x="3" y="90" fontFamily="system-ui, -apple-system, sans-serif" fontSize="18" fontWeight="700" fill="#67707d" letterSpacing="9">
+                    INDONESIA
+                  </text>
+                </g>
+              </svg>
+            )}
+          </div>
+          <p className="text-xs text-neutral-800 font-semibold">{branding.namaUsaha}</p>
+          {brandLines(branding).map(line => <p key={line} className="text-[11px] text-neutral-500">{line}</p>)}
+        </div>
+        <div className="text-right">
+          <h2 className="text-2xl font-black tracking-tight text-neutral-900">FAKTUR PENJUALAN</h2>
+          <p className="text-sm font-numeric font-bold text-brand-600 mt-1">{order.orderCode}</p>
+          <p className="text-xs text-neutral-500 mt-1">Tgl: <strong className="font-bold text-neutral-900">{order.orderDate?.seconds ? new Date(order.orderDate.seconds * 1000).toLocaleDateString('zh-TW') : 'N/A'}</strong></p>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-6 my-6 text-xs">
+        <div className="p-3 bg-neutral-50 rounded-lg border border-neutral-200">
+          <p className="font-bold text-neutral-400 uppercase text-[10px] tracking-wider mb-1">Kepada Yth:</p>
+          <p className="text-sm font-bold text-neutral-900">{order.customerName}</p>
+          {order.phoneNumber && <p className="mt-1">Telp: {order.phoneNumber}</p>}
+        </div>
+        <div className="p-3 bg-neutral-50 rounded-lg border border-neutral-200">
+          <p className="font-bold text-neutral-400 uppercase text-[10px] tracking-wider mb-1">Metode Pengiriman:</p>
+          <p className="font-bold text-neutral-800">{order.pickupLogistics}</p>
+          <p className="mt-1">Metode Bayar: <strong className="uppercase">{order.paymentMethod}</strong></p>
+          <p className="mt-1 text-neutral-600">Keterangan: {order.pickupDetails || '-'}</p>
+        </div>
+      </div>
+
+      {/* Items Table */}
+      <table className="w-full text-left text-xs mb-6 border-collapse">
+        <thead>
+          <tr className="border-b-2 border-neutral-800">
+            <th className="py-2 font-bold text-neutral-800">Item Produk</th>
+            <th className="py-2 text-center font-bold text-neutral-800 w-16">Qty</th>
+            {canViewAmount && (
+              <>
+                <th className="py-2 text-right font-bold text-neutral-800 w-24">Harga (NT$)</th>
+                <th className="py-2 text-right font-bold text-neutral-800 w-24">Total (NT$)</th>
+              </>
+            )}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-neutral-200">
+          {order.items?.map((item, idx) => (
+            <tr key={idx}>
+              <td className="py-2.5 font-medium">{item.bookName}</td>
+              <td className="py-2.5 text-center font-numeric">{item.qty}</td>
+              {canViewAmount && (
+                <>
+                  <td className="py-2.5 text-right font-numeric">{formatNTD(item.unitPrice)}</td>
+                  <td className="py-2.5 text-right font-numeric font-bold">{formatNTD(item.lineTotal)}</td>
+                </>
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      {/* Totals */}
+      {canViewAmount && (
+        <div className="w-64 ml-auto text-xs space-y-1.5 pt-2">
+          <div className="flex justify-between">
+            <span className="text-neutral-600">Subtotal:</span>
+            <span className="font-numeric">{formatNTD(order.subtotal)}</span>
+          </div>
+          <div className="flex justify-between font-medium text-rose-500">
+            <span>Diskon Platform:</span>
+            <span className="font-numeric">{formatDiscount(order.discount || 0)}</span>
+          </div>
+          <div className="flex justify-between font-black text-sm text-neutral-900 border-t border-neutral-200 pt-2">
+            <span>GRAND TOTAL (TWD):</span>
+            <span className="font-numeric text-brand-600">{formatNTD(order.totalPrice)}</span>
+          </div>
+        </div>
+      )}
+
+      <div className="pt-10 text-center text-[10px] text-neutral-400 italic">
+        Terima kasih atas pesanan Anda. Hubungi kami bila ada ketidaksesuaian barang.
+      </div>
+    </div>
+  );
 
   const handleDownloadPDF = async () => {
     const element = document.getElementById('print-faktur-area');
@@ -6055,7 +6174,17 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
       </>}
 
       {/* Invoice Printer Window Overlay */}
-      {printInvoiceOrder && createPortal(
+      {printInvoiceOrder && isDesktopTier && (
+        <InvoiceFrame
+          code={printInvoiceOrder.orderCode || ''}
+          onPdf={handleDownloadPDF}
+          onPrint={() => window.print()}
+          onClose={() => setPrintInvoiceOrder(null)}
+        >
+          {renderFaktur(printInvoiceOrder)}
+        </InvoiceFrame>
+      )}
+      {printInvoiceOrder && !isDesktopTier && createPortal(
         <div
           onClick={(e) => {
             if (e.target === e.currentTarget) {
@@ -6085,154 +6214,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
             </div>
 
             {/* Print friendly document view */}
-            <div id="print-faktur-area" className="p-8 bg-white text-black font-text leading-tight">
-              <div className="flex justify-between items-center pb-6 border-b border-neutral-300">
-                <div className="flex flex-col gap-1">
-                  <div className="h-14 flex items-center">
-                    {branding.logoUrl ? (
-                      <img src={branding.logoUrl} alt="Logo Usaha" className="h-[52px] max-w-[220px] object-contain" />
-                    ) : (
-                      <svg viewBox="0 0 450 120" className="h-[52px] w-auto" fill="none" xmlns="http://www.w3.org/2000/svg">
-                        {/* Left: Book & Hands Icon */}
-                        <g transform="translate(10, 10)">
-                          {/* Book cover (orange-red/coral fill, deep teal stroke) */}
-                          <path d="M42,20 C42,10 32,3 22,3 C12,3 2,10 2,20 L2,65 C2,75 12,82 22,82 L72,82 C82,82 92,75 92,65 L92,-5 L42,-5 Z" fill="#ea7462" stroke="#1d4d5e" strokeWidth="4.5" strokeLinejoin="round" />
-                          <path d="M42,20 L42,82" stroke="#1d4d5e" strokeWidth="4.5" strokeLinecap="round" />
-
-                          {/* Spine top page curve */}
-                          <path d="M42,-5 C42,5 32,12 22,12 C12,12 2,5 2,-5" fill="#ffffff" stroke="#1d4d5e" strokeWidth="4.5" strokeLinejoin="round" />
-                          <path d="M38,8 C38,8 30,14 22,14 C14,14 6,8 6,8" stroke="#1d4d5e" strokeWidth="2" strokeLinecap="round" />
-
-                          {/* Hands cradling the book */}
-                          <path d="M12,42 C-10,50 -5,88 28,95 C60,98 96,85 102,58 C104,46 90,43 87,50 C77,70 54,80 34,77 C18,75 18,48 28,42" stroke="#1d4d5e" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round" fill="#ffffff" />
-                          <path d="M94,52 C102,62 98,72 82,78 M89,66 C96,74 89,81 76,86" stroke="#1d4d5e" strokeWidth="4" strokeLinecap="round" />
-                          <path d="M14,58 C1,66 11,80 22,78 M23,68 C11,76 18,87 29,84 M33,75 C24,82 30,92 41,87" stroke="#1d4d5e" strokeWidth="3" strokeLinecap="round" />
-                          <path d="M68,28 C58,23 52,30 56,38 C60,46 80,52 87,50" stroke="#1d4d5e" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round" fill="#ffffff" />
-                        </g>
-
-                        {/* Right Text: KANGEN BUKU INDO */}
-                        <g transform="translate(135, 10)">
-                          {/* K */}
-                          <path d="M15,15 L15,48 M35,15 L15,31 L35,48" stroke="#00829d" strokeWidth="9" strokeLinecap="round" strokeLinejoin="round" />
-                          {/* A */}
-                          <path d="M45,48 L58,15 L71,48 M51,36 L65,36" stroke="#00829d" strokeWidth="9" strokeLinecap="round" strokeLinejoin="round" />
-                          {/* N */}
-                          <path d="M82,48 L82,15 L102,48 L102,15" stroke="#00829d" strokeWidth="9" strokeLinecap="round" strokeLinejoin="round" />
-                          {/* G */}
-                          <path d="M135,24 C132,16 122,14 116,18 C110,22 108,31 112,39 C116,47 126,48 132,44 L132,32 L123,32" stroke="#00829d" strokeWidth="9" strokeLinecap="round" strokeLinejoin="round" />
-                          {/* E */}
-                          <path d="M145,15 L165,15 M145,31.5 L160,31.5 M145,48 L165,48 M145,15 L145,48" stroke="#00829d" strokeWidth="9" strokeLinecap="round" strokeLinejoin="round" />
-                          {/* N */}
-                          <path d="M175,48 L175,15 L195,48 L195,15" stroke="#00829d" strokeWidth="9" strokeLinecap="round" strokeLinejoin="round" />
-
-                          {/* B */}
-                          <path d="M15,62 L15,95 L28,95 C33,95 38,91 38,86.5 C38,82 34,78.5 28,78.5 C34,78.5 38,75 38,70.5 C38,65 33,62 28,62 Z" stroke="#ea7462" strokeWidth="9" strokeLinecap="round" strokeLinejoin="round" fill="#ea7462" />
-                          {/* U */}
-                          <path d="M48,62 L48,85 C48,91 53,95 59,95 C65,95 70,91 70,85 L70,62" stroke="#ea7462" strokeWidth="9" strokeLinecap="round" strokeLinejoin="round" />
-                          {/* K */}
-                          <path d="M80,62 L80,95 M100,62 L80,78 L100,95" stroke="#ea7462" strokeWidth="9" strokeLinecap="round" strokeLinejoin="round" />
-                          {/* U */}
-                          <path d="M110,62 L110,85 C110,91 115,95 121,95 C127,95 132,91 132,85 L132,62" stroke="#ea7462" strokeWidth="9" strokeLinecap="round" strokeLinejoin="round" />
-                          {/* I */}
-                          <path d="M150,62 L150,95" stroke="#ea7462" strokeWidth="9" strokeLinecap="round" strokeLinejoin="round" />
-                          <path d="M10 80C10 40 40 30 70 30C100 30 130 40 130 80C100 70 70 70 10 80Z" fill="#ff7a59" stroke="#1d3f70" strokeWidth="6" strokeLinejoin="round" />
-                          <path d="M70 30V75" stroke="#1d3f70" strokeWidth="6" strokeLinecap="round" />
-                          {/* Hands cradling */}
-                          <path d="M20 70C20 90 45 105 70 105C95 105 120 90 120 70" stroke="#1d3f70" strokeWidth="8" strokeLinecap="round" />
-                          {/* Warm sparkle / star */}
-                          <path d="M70 5L73 15L83 18L73 21L70 31L67 21L57 18L67 15L70 5Z" fill="#f59e0b" />
-                        </g>
-
-                        {/* Right: Modern Typography */}
-                        <g transform="translate(145, 0)">
-                          {/* Main brand text: KANGEN BUKU */}
-                          <text x="0" y="58" fontFamily="system-ui, -apple-system, sans-serif" fontSize="42" fontWeight="900" fill="#1d3f70" letterSpacing="1">
-                            KANGEN <tspan fill="#ff7a59">BUKU</tspan>
-                          </text>
-                          {/* Subtitle / Tagline: INDONESIA */}
-                          <text x="3" y="90" fontFamily="system-ui, -apple-system, sans-serif" fontSize="18" fontWeight="700" fill="#67707d" letterSpacing="9">
-                            INDONESIA
-                          </text>
-                        </g>
-                      </svg>
-                    )}
-                  </div>
-                  <p className="text-xs text-neutral-800 font-semibold">{branding.namaUsaha}</p>
-                  {brandLines(branding).map(line => <p key={line} className="text-[11px] text-neutral-500">{line}</p>)}
-                </div>
-                <div className="text-right">
-                  <h2 className="text-2xl font-black tracking-tight text-neutral-900">FAKTUR PENJUALAN</h2>
-                  <p className="text-sm font-numeric font-bold text-brand-600 mt-1">{printInvoiceOrder.orderCode}</p>
-                  <p className="text-xs text-neutral-500 mt-1">Tgl: <strong className="font-bold text-neutral-900">{printInvoiceOrder.orderDate?.seconds ? new Date(printInvoiceOrder.orderDate.seconds * 1000).toLocaleDateString('zh-TW') : 'N/A'}</strong></p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-6 my-6 text-xs">
-                <div className="p-3 bg-neutral-50 rounded-lg border border-neutral-200">
-                  <p className="font-bold text-neutral-400 uppercase text-[10px] tracking-wider mb-1">Kepada Yth:</p>
-                  <p className="text-sm font-bold text-neutral-900">{printInvoiceOrder.customerName}</p>
-                  {printInvoiceOrder.phoneNumber && <p className="mt-1">Telp: {printInvoiceOrder.phoneNumber}</p>}
-                </div>
-                <div className="p-3 bg-neutral-50 rounded-lg border border-neutral-200">
-                  <p className="font-bold text-neutral-400 uppercase text-[10px] tracking-wider mb-1">Metode Pengiriman:</p>
-                  <p className="font-bold text-neutral-800">{printInvoiceOrder.pickupLogistics}</p>
-                  <p className="mt-1">Metode Bayar: <strong className="uppercase">{printInvoiceOrder.paymentMethod}</strong></p>
-                  <p className="mt-1 text-neutral-600">Keterangan: {printInvoiceOrder.pickupDetails || '-'}</p>
-                </div>
-              </div>
-
-              {/* Items Table */}
-              <table className="w-full text-left text-xs mb-6 border-collapse">
-                <thead>
-                  <tr className="border-b-2 border-neutral-800">
-                    <th className="py-2 font-bold text-neutral-800">Item Produk</th>
-                    <th className="py-2 text-center font-bold text-neutral-800 w-16">Qty</th>
-                    {canViewAmount && (
-                      <>
-                        <th className="py-2 text-right font-bold text-neutral-800 w-24">Harga (NT$)</th>
-                        <th className="py-2 text-right font-bold text-neutral-800 w-24">Total (NT$)</th>
-                      </>
-                    )}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-neutral-200">
-                  {printInvoiceOrder.items?.map((item, idx) => (
-                    <tr key={idx}>
-                      <td className="py-2.5 font-medium">{item.bookName}</td>
-                      <td className="py-2.5 text-center font-numeric">{item.qty}</td>
-                      {canViewAmount && (
-                        <>
-                          <td className="py-2.5 text-right font-numeric">{formatNTD(item.unitPrice)}</td>
-                          <td className="py-2.5 text-right font-numeric font-bold">{formatNTD(item.lineTotal)}</td>
-                        </>
-                      )}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-
-              {/* Totals */}
-              {canViewAmount && (
-                <div className="w-64 ml-auto text-xs space-y-1.5 pt-2">
-                  <div className="flex justify-between">
-                    <span className="text-neutral-600">Subtotal:</span>
-                    <span className="font-numeric">{formatNTD(printInvoiceOrder.subtotal)}</span>
-                  </div>
-                  <div className="flex justify-between font-medium text-rose-500">
-                    <span>Diskon Platform:</span>
-                    <span className="font-numeric">{formatDiscount(printInvoiceOrder.discount || 0)}</span>
-                  </div>
-                  <div className="flex justify-between font-black text-sm text-neutral-900 border-t border-neutral-200 pt-2">
-                    <span>GRAND TOTAL (TWD):</span>
-                    <span className="font-numeric text-brand-600">{formatNTD(printInvoiceOrder.totalPrice)}</span>
-                  </div>
-                </div>
-              )}
-
-              <div className="pt-10 text-center text-[10px] text-neutral-400 italic">
-                Terima kasih atas pesanan Anda. Hubungi kami bila ada ketidaksesuaian barang.
-              </div>
-            </div>
+            {renderFaktur(printInvoiceOrder)}
           </div>
         </div>,
         document.body
@@ -7672,7 +7654,30 @@ createPortal(
       ))}
 
       {/* Import Modal */}
-      {isImportModalOpen && createPortal(
+      {isImportModalOpen && (
+        <input
+          id="sales-csv-file-input"
+          type="file"
+          accept=".xlsx,.xls,.csv"
+          className="hidden"
+          onChange={(e) => {
+            if (e.target.files && e.target.files[0]) {
+              setSelectedFile(e.target.files[0]);
+            }
+          }}
+        />
+      )}
+      {isImportModalOpen && isDesktopTier && (
+        <ImportWindow
+          fileName={selectedFile?.name ?? null}
+          onTemplate={downloadExcelTemplate}
+          onPick={() => document.getElementById('sales-csv-file-input')?.click()}
+          onImport={handleProcessCSVImport}
+          onDropFile={setSelectedFile}
+          onClose={() => { setIsImportModalOpen(false); setSelectedFile(null); }}
+        />
+      )}
+      {isImportModalOpen && !isDesktopTier && createPortal(
         <div
           onClick={(e) => {
             if (e.target === e.currentTarget) {
@@ -7737,17 +7742,6 @@ createPortal(
                       Klik untuk memilih file Excel (.xlsx) atau CSV (.csv)
                     </div>
                   )}
-                  <input
-                    id="sales-csv-file-input"
-                    type="file"
-                    accept=".xlsx,.xls,.csv"
-                    className="hidden"
-                    onChange={(e) => {
-                      if (e.target.files && e.target.files[0]) {
-                        setSelectedFile(e.target.files[0]);
-                      }
-                    }}
-                  />
                 </div>
               </div>
             </div>

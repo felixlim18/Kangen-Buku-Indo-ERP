@@ -1,0 +1,41 @@
+/* Jendela Invoice dan Import Excel desktop. Warna dari SalesDesktop.css. */
+
+/* Invoice */
+.kbi-sd-inv { max-height: calc(100vh - 40px); overflow: hidden; }
+.kbi-sd-inv__head { align-items: center; justify-content: space-between; padding-bottom: 14px; border-bottom: 1px solid var(--sd-edge); }
+.kbi-sd-inv__tools { display: flex; align-items: center; gap: 8px; }
+.kbi-sd-inv__scroll { overflow-y: auto; padding: 18px 22px 22px; background: var(--sd-row); border-radius: 0 0 16px 16px; }
+.kbi-sd-inv__paper { background: #fff; color: #000; border-radius: 10px; box-shadow: 0 1px 3px rgba(28, 24, 14, .12); overflow: hidden; }
+
+/* Import */
+.kbi-sd-imp__step { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--sd-line); border-radius: 12px; }
+.kbi-sd-imp__step--col { flex-direction: column; align-items: stretch; }
+.kbi-sd-imp__row { display: flex; align-items: center; gap: 12px; }
+.kbi-sd-imp__n { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%; background: var(--sd-tint); color: var(--sd-tint-ink); font-size: 12px; font-weight: 700; }
+.kbi-sd-imp__text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.kbi-sd-imp__text span { color: var(--sd-soft); font-size: 12.5px; }
+.kbi-sd-imp__drop {
+  display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 22px 14px; text-align: center;
+  border: 2px dashed var(--sd-line); border-radius: 12px; color: var(--sd-ink-2); cursor: pointer;
+}
+.kbi-sd-imp__drop:hover, .kbi-sd-imp__drop[data-over] { border-color: var(--sd-solid); background: var(--sd-tint); }
+.kbi-sd-imp__drop[data-filled] { border-color: var(--sd-solid); }
+.kbi-sd-imp__drop u { color: var(--sd-tint-ink); font-weight: 600; }
+.kbi-sd-imp__file { overflow-wrap: anywhere; color: var(--sd-ink); font-size: 13px; }
+
+/* Rekomendasi buku */
+.kbi-sd-reco__pills { display: flex; gap: 8px; }
+.kbi-sd-reco__list { display: flex; flex-direction: column; gap: 4px; }
+.kbi-sd-reco__row { display: flex; align-items: center; gap: 12px; padding: 8px 6px; border-radius: 10px; }
+.kbi-sd-reco__row:hover { background: var(--sd-row); }
+.kbi-sd-reco__title { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.kbi-sd-reco__title b { font-weight: 600; overflow-wrap: anywhere; }
+.kbi-sd-reco__title span { color: var(--sd-soft); font-size: 12.5px; }
+.kbi-sd-reco__price { flex: none; font-variant-numeric: tabular-nums; font-weight: 600; }
+.kbi-sd-reco__hint { margin-right: auto; align-self: center; color: var(--sd-soft); font-size: 12.5px; }
+
+/* Cetak: hanya faktur. Bingkai tidak boleh memotong atau menggeser faktur. */
+@media print {
+  .kbi-sd-inv-scrim { position: static !important; display: block !important; background: none !important; }
+  .kbi-sd-inv, .kbi-sd-inv__scroll, .kbi-sd-inv__paper { position: static !important; width: auto !important; max-height: none !important; overflow: visible !important; box-shadow: none !important; background: none !important; padding: 0 !important; }
+}

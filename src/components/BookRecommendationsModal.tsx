@@ -1,9 +1,13 @@
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { X, Check, Lightbulb } from 'lucide-react';
+import { X, Check, Lightbulb, BookHeart } from 'lucide-react';
 import { Book, InventoryRecord } from '../types';
 import { useSidebar } from '../lib/sidebar-context';
 import { useModalEsc, getModalOverlayClass, MODAL_TIERS } from '../lib/use-modal-esc';
+import { useMediaQuery } from '../lib/use-media-query';
+import { ActionWindow } from './sales/desktop/ActionWindow';
+import { Cover } from './sales/desktop/parts';
+import './sales/desktop/SmallWindows.css';
 
 interface BookRecommendationsModalProps {
   isOpen: boolean;
@@ -23,7 +27,11 @@ export const BookRecommendationsModal: React.FC<BookRecommendationsModalProps> =
   inventories
 }) => {
   const { sidebarHidden } = useSidebar();
-  useModalEsc(isOpen, onClose);
+  const desktop = useMediaQuery('(min-width: 1024px)');
+  const [tab, setTab] = useState<'ready' | 'hot'>('ready');
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  // Di desktop, Esc ditangani ActionWindow
+  useModalEsc(isOpen && !desktop, onClose);
 
   if (!isOpen) return null;
 
@@ -125,6 +133,73 @@ export const BookRecommendationsModal: React.FC<BookRecommendationsModalProps> =
       }
     }
   };
+
+  const buildCopyText = (book: any) => [
+    book.bookName,
+    '',
+    'Deskripsi:',
+    book.description || '-',
+    '',
+    `Harga Umum: ${formatPrice(book.generalPrice)}`,
+    ...(book.cover ? ['', `Gambar: ${book.cover}`] : []),
+  ].join('\n');
+
+  if (desktop) {
+    const active = tab === 'ready' ? finalReadyStockList : bestSellers;
+    const copyOne = async (book: any) => {
+      await copyBookInfo(book);
+      setCopiedId(book.id);
+      setTimeout(() => setCopiedId((c) => (c === book.id ? null : c)), 1500);
+    };
+    const copyTop = async () => {
+      const text = active.slice(0, 4).map(buildCopyText).join('\n');
+      try {
+        await navigator.clipboard.writeText(text);
+        setCopiedId('__top');
+        setTimeout(() => setCopiedId((c) => (c === '__top' ? null : c)), 1500);
+      } catch {
+        alert('Gagal menyalin ke clipboard. Coba lagi.');
+      }
+    };
+    return (
+      <ActionWindow
+        tone="blue"
+        icon={<BookHeart size={19} />}
+        title="Rekomendasi buku"
+        sub={`Dari kategori buku yang ia beli: ${referenceCategories.join(', ') || '-'}`}
+        width={600}
+        onClose={onClose}
+        foot={<>
+          <span className="kbi-sd-reco__hint">Teks siap ditempel di chat pembeli</span>
+          <button type="button" className="kbi-sd-btn kbi-sd-btn--solid" onClick={copyTop} disabled={active.length === 0}>
+            {copiedId === '__top' ? 'Tersalin' : 'Salin 4 teratas'}
+          </button>
+        </>}
+      >
+        <div className="kbi-sd-reco__pills">
+          <button type="button" className="kbi-sd-pill" aria-pressed={tab === 'ready'} onClick={() => setTab('ready')}>Stok ada ({finalReadyStockList.length})</button>
+          <button type="button" className="kbi-sd-pill" aria-pressed={tab === 'hot'} onClick={() => setTab('hot')}>Terlaris ({bestSellers.length})</button>
+        </div>
+        {active.length === 0 ? (
+          <p className="kbi-sd-act__hint">Tidak ada rekomendasi buku untuk kategori ini.</p>
+        ) : (
+          <ul className="kbi-sd-reco__list">
+            {active.map((b) => (
+              <li key={b.id} className="kbi-sd-reco__row">
+                <Cover src={b.cover} small />
+                <div className="kbi-sd-reco__title">
+                  <b>{b.bookName}</b>
+                  <span>Stok {b.readyStock}</span>
+                </div>
+                <span className="kbi-sd-reco__price">{formatPrice(b.generalPrice)}</span>
+                <button type="button" className="kbi-sd-btn" onClick={() => copyOne(b)}>{copiedId === b.id ? 'Tersalin' : 'Salin'}</button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </ActionWindow>
+    );
+  }
 
   const RecoCard: React.FC<{ book: any, type: 'ready' | 'hot' }> = ({ book, type }) => {
     const [copied, setCopied] = useState(false);
