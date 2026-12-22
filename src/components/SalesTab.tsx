@@ -62,7 +62,7 @@ import type { FilterModel } from './sales/desktop/FilterPanel';
 import { SalesDesktop, type OrderWindow, type SalesDesktopProps } from './sales/desktop/SalesDesktop';
 import { phoneDigits } from '../lib/order-buyers';
 import { displayCode } from '../lib/sales-row-view';
-import { ShipWindow } from './sales/desktop/ShipWindows';
+import { ShipWindow, SplitWindow } from './sales/desktop/ShipWindows';
 import { CompleteWindow, DeleteWindow, KemasWindow, PickedUpWindow, PreKemasWindow, RevertWindow, ReturnWindow } from './sales/desktop/ConfirmWindows';
 import type { KemasCheck } from './sales/desktop/ConfirmWindows';
 import { logSoWith, soSummary } from '../lib/so-activity';
@@ -637,6 +637,23 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
     setSelectedSplitBookIds(bookIdsToSplit);
     setSplitPricingMode(null);
     setSplitOrderModalData(order);
+  };
+
+  // Hitungan jendela Kirim sebagian, dipakai cabang desktop dan jendela lama (dipindah apa adanya dari JSX)
+  const splitViewOf = (order: SalesOrder) => {
+    const keptItems = (order.items || []).filter(i => !selectedSplitBookIds.includes(i.bookId));
+    const splitItems = (order.items || []).filter(i => selectedSplitBookIds.includes(i.bookId));
+
+    const splitTotal = splitItems.reduce((sum, i) => sum + i.lineTotal, 0);
+    // Uang yang sudah diterima milik SO awal: harga tidak boleh dipisah, SO sisa harus 0 NTD
+    const splitHasPayment = hasSalesOrderPayment(order);
+    const effectivePricingMode = splitHasPayment && splitPricingMode === 'separate' ? null : splitPricingMode;
+    const availOf = (item: SalesOrderItem) => {
+      const isOrderAlreadyDeducted = order.status === 'packed' || order.status === 'shipped' || order.status === 'confirmed' || order.status === 'completed';
+      const physical = getPhysicalOnHandStockForBook(item.bookId, inventories, ledgerEntries, purchaseOrders, orders, damagedRecords);
+      return isOrderAlreadyDeducted ? physical + item.qty : physical;
+    };
+    return { keptItems, splitItems, splitTotal, splitHasPayment, effectivePricingMode, availOf };
   };
 
   const handleConfirmSplitOrder = async () => {
@@ -8287,13 +8304,23 @@ createPortal(
 
       {/* ================= MODAL: Opsi Kirim / Split Order ================= */}
       {splitOrderModalData && (() => {
-        const keptItems = (splitOrderModalData.items || []).filter(i => !selectedSplitBookIds.includes(i.bookId));
-        const splitItems = (splitOrderModalData.items || []).filter(i => selectedSplitBookIds.includes(i.bookId));
-
-        const splitTotal = splitItems.reduce((sum, i) => sum + i.lineTotal, 0);
-        // Uang yang sudah diterima milik SO awal: harga tidak boleh dipisah, SO sisa harus 0 NTD
-        const splitHasPayment = hasSalesOrderPayment(splitOrderModalData);
-        const effectivePricingMode = splitHasPayment && splitPricingMode === 'separate' ? null : splitPricingMode;
+        const { keptItems, splitItems, splitTotal, splitHasPayment, effectivePricingMode, availOf } = splitViewOf(splitOrderModalData);
+        if (isDesktopTier) {
+          return (
+            <SplitWindow
+              order={splitOrderModalData}
+              coverOf={(it) => it.bookCover || books.find(b => b.id === it.bookId)?.cover || ''}
+              availOf={availOf}
+              moved={selectedSplitBookIds} setMoved={setSelectedSplitBookIds}
+              pricing={effectivePricingMode} setPricing={setSplitPricingMode}
+              disabledPricing={splitHasPayment ? ['separate'] : []}
+              keptTotal={Math.max(0, (splitOrderModalData.totalPrice || 0) - splitTotal)} movedTotal={splitTotal}
+              busy={isSplitSubmitting}
+              onClose={() => setSplitOrderModalData(null)}
+              onConfirm={handleConfirmSplitOrder}
+            />
+          );
+        }
         const pricingOptions: { key: 'separate' | 'zero'; title: string; desc: string; disabled: boolean }[] = [
           {
             key: 'separate',
@@ -8355,9 +8382,7 @@ createPortal(
                 <div className="divide-y divide-neutral-100 dark:divide-neutral-800 border border-neutral-200 dark:border-neutral-800 rounded-xl overflow-hidden">
                   {splitOrderModalData.items?.map((item) => {
                     const isSplit = selectedSplitBookIds.includes(item.bookId);
-                    const isOrderAlreadyDeducted = splitOrderModalData.status === 'packed' || splitOrderModalData.status === 'shipped' || splitOrderModalData.status === 'confirmed' || splitOrderModalData.status === 'completed';
-                    const physical = getPhysicalOnHandStockForBook(item.bookId, inventories, ledgerEntries, purchaseOrders, orders, damagedRecords);
-                    const avail = isOrderAlreadyDeducted ? physical + item.qty : physical;
+                    const avail = availOf(item);
                     const isSufficient = avail >= item.qty;
 
                     return (

@@ -1,7 +1,7 @@
 // Jendela Kirim Sales Orders desktop: nomor resi, tanggal kirim, dan cek stok. Aturan tolak kirim lebih awal dan stok kurang tetap dari getShipBlockers.
 import React, { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Copy, Loader2, ScanLine, Truck, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Copy, GitFork, Loader2, ScanLine, Truck, X } from 'lucide-react';
 import type { SalesOrder, SalesOrderItem } from '../../../types';
 import { displayCode, displayName } from '../../../lib/sales-row-view';
 import { formatNTDShort } from '../../../lib/decimal-utils';
@@ -131,6 +131,96 @@ export const ShipWindow: React.FC<{
           <button type="button" className="kbi-sd-btn" onClick={onClose} disabled={busy}>Batal</button>
           <button type="button" className="kbi-sd-btn kbi-sd-btn--solid" onClick={ship} disabled={locked}>
             {busy && <Loader2 size={15} className="kbi-sd-spin" aria-hidden="true" />}Kirim sekarang
+          </button>
+        </div>
+      </section>
+    </div>,
+    document.body,
+  );
+};
+
+export const SplitWindow: React.FC<{
+  order: SalesOrder; coverOf: (it: SalesOrderItem) => string;
+  /** Per buku: stok yang bisa dipakai order ini */
+  availOf: (it: SalesOrderItem) => number;
+  moved: string[]; setMoved: (bookIds: string[]) => void;
+  pricing: 'separate' | 'zero' | null; setPricing: (m: 'separate' | 'zero') => void;
+  /** Pilihan harga yang tidak boleh dipilih, mis. 'separate' kalau order sudah dibayar */
+  disabledPricing: ('separate' | 'zero')[];
+  keptTotal: number; movedTotal: number;
+  busy: boolean; onClose: () => void; onConfirm: () => void;
+}> = ({ order, coverOf, availOf, moved, setMoved, pricing, setPricing, disabledPricing, keptTotal, movedTotal, busy, onClose, onConfirm }) => {
+  useModalEsc(true, () => { if (!busy) onClose(); });
+  const items = order.items || [];
+  const kept = items.filter((it) => !moved.includes(it.bookId));
+  const out = items.filter((it) => moved.includes(it.bookId));
+  // Syarat sama dengan tombol jendela lama
+  const locked = busy || !pricing || moved.length === 0 || moved.length === items.length;
+  const hint = moved.length === 0
+    ? 'Pindahkan minimal 1 buku ke order baru.'
+    : moved.length === items.length ? 'Minimal 1 buku tetap dikirim di order ini.'
+    : !pricing ? 'Pilih dulu cara menentukan harga order baru.' : '';
+  const options: { key: 'separate' | 'zero'; title: string; desc: string }[] = [
+    { key: 'separate', title: 'Dipisah per buku', desc: `Order ini ${formatNTDShort(keptTotal)}, order baru ${formatNTDShort(movedTotal)}.` },
+    { key: 'zero', title: 'Order baru NT$ 0', desc: 'Semua tetap dibayar di order ini. Order baru hanya catatan buku tertinggal.' },
+  ];
+  return createPortal(
+    <div className="kbi-sd-theme kbi-sd-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
+      <section className="kbi-sd-act kbi-sd-split" role="dialog" aria-modal="true" aria-labelledby="kbi-sd-split-title" style={{ width: 900 }}>
+        <div className="kbi-sd-act__head">
+          <span className="kbi-sd-act__icon" data-tone="blue" aria-hidden="true"><GitFork size={19} /></span>
+          <div className="kbi-sd-ship__title">
+            <h2 id="kbi-sd-split-title">Kirim sebagian · {displayName(order)}</h2>
+            <p>{displayCode(order)} · {items.length} buku. Buku yang belum siap pindah ke order baru (Draft).</p>
+          </div>
+          <button type="button" className="kbi-sd-btn kbi-sd-btn--icon kbi-sd-ship__x" aria-label="Tutup" onClick={onClose} disabled={busy}><X size={18} /></button>
+        </div>
+        <div className="kbi-sd-act__body">
+          <div className="kbi-sd-split__cols">
+            <div className="kbi-sd-split__col">
+              <h3>Dikirim sekarang <small>{kept.length} buku · {formatNTDShort(keptTotal)}</small></h3>
+              <ul className="kbi-sd-act__books">
+                {kept.map((it) => (
+                  <li key={it.bookId}>
+                    <Cover src={coverOf(it)} small />
+                    <span>{it.bookName}<small className="kbi-sd-split__sub">{it.qty} × {formatNTDShort(it.unitPrice || 0)} · stok {availOf(it)}</small></span>
+                    <button type="button" className="kbi-sd-btn" disabled={busy} onClick={() => setMoved([...moved, it.bookId])}>Pindah <ArrowRight size={14} aria-hidden="true" /></button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div className="kbi-sd-split__col kbi-sd-split__col--new">
+              <h3>Pindah ke order baru <small>{out.length} buku · {formatNTDShort(movedTotal)}</small></h3>
+              <ul className="kbi-sd-act__books">
+                {out.map((it) => (
+                  <li key={it.bookId}>
+                    <button type="button" className="kbi-sd-btn" disabled={busy} onClick={() => setMoved(moved.filter((id) => id !== it.bookId))}><ArrowLeft size={14} aria-hidden="true" /> Kirim</button>
+                    <Cover src={coverOf(it)} small />
+                    <span>{it.bookName}{availOf(it) < it.qty && <small className="kbi-sd-split__bad">Stok habis</small>}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+          <div className="kbi-sd-act__label">Harga order baru</div>
+          <div className="kbi-sd-act__choices kbi-sd-split__prices">
+            {options.map((o) => {
+              const off = disabledPricing.includes(o.key);
+              return (
+                <label key={o.key} className="kbi-sd-choice" data-on={pricing === o.key ? '' : undefined} aria-disabled={off || undefined} style={off ? { opacity: .55, cursor: 'not-allowed' } : undefined}>
+                  <input type="radio" name="kbi-sd-split-price" checked={pricing === o.key} disabled={off || busy} onChange={() => setPricing(o.key)} />
+                  <span><b>{o.title}</b><small>{off ? 'Tidak bisa: SO ini sudah ada pembayaran.' : o.desc}</small></span>
+                </label>
+              );
+            })}
+          </div>
+          {hint && <p className="kbi-sd-act__hint">{hint}</p>}
+        </div>
+        <div className="kbi-sd-act__foot kbi-sd-split__foot">
+          <span className="kbi-sd-act__hint">Order baru masuk Pending sebagai Draft</span>
+          <button type="button" className="kbi-sd-btn" onClick={onClose} disabled={busy}>Batal</button>
+          <button type="button" className="kbi-sd-btn kbi-sd-btn--solid" onClick={onConfirm} disabled={locked}>
+            {busy && <Loader2 size={15} className="kbi-sd-spin" aria-hidden="true" />}Pisahkan order
           </button>
         </div>
       </section>
