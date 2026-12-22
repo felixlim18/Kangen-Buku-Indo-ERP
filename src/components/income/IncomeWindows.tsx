@@ -97,14 +97,14 @@ const DateField: React.FC<{ label: string; value: string; onChange: (v: string) 
 );
 
 const afterText = (t: TransferOrder, leftAfter: number) => {
-  if (leftAfter > 0) return `Masih kurang ${ntd(leftAfter)}. Order tetap tertahan transfer sampai lunas.`;
+  if (leftAfter > 0) return `Masih kurang ${ntd(leftAfter)}. Order tetap di Menunggu transfer sampai lunas.`;
   if (t.status === 'draft' && t.unconfirmed) return 'Order lunas. Masih draft, perlu dikonfirmasi.';
   if (t.status === 'draft' || t.status === 'confirmed') return 'Order lunas. Kalau stoknya ada, order pindah ke Siap dikemas.';
   return 'Order lunas.';
 };
 
 // ===== Terima transfer =====
-export const ReceiveWindow: React.FC<{ t: TransferOrder; env: IncomeEnv; cash?: Cash; onDone: Done; onClose: () => void }> = ({ t, env, cash: cash0, onDone, onClose }) => {
+export const ReceiveWindow: React.FC<{ t: TransferOrder; env: IncomeEnv; cash?: Cash; onDone: Done; onClose: () => void; after?: (leftAfter: number) => string | undefined }> = ({ t, env, cash: cash0, onDone, onClose, after }) => {
   const first: Cash = cash0 || '1101';
   const left = leftOf(t);
   const [cash, setCash] = useState<Cash>(first);
@@ -132,7 +132,7 @@ export const ReceiveWindow: React.FC<{ t: TransferOrder; env: IncomeEnv; cash?: 
       onClose={onClose}
       onSubmit={async () => {
         const [jid] = await receiveTransfers([{ t, plan }], { date, cash, rate: env.rate, note, closedPeriods: env.closed });
-        onDone(`${t.name}: ${idr ? rupiah(plan.rp) : ntd(plan.cashCents)} diterima (${jid}). ${afterText(t, plan.leftAfter)}`);
+        onDone(`${t.name}: ${idr ? rupiah(plan.rp) : ntd(plan.cashCents)} diterima (${jid}). ${after?.(plan.leftAfter) ?? afterText(t, plan.leftAfter)}`);
       }}
     >
       <Picks label="Masuk ke" value={cash} onPick={pick} options={[['1101', 'Cash NTD', 'Rekening Taiwan, NT$'], ['1102', 'Cash Rupiah', 'Rekening Indonesia, Rp']]} />

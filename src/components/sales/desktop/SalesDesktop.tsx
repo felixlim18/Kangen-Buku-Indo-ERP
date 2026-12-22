@@ -16,7 +16,7 @@ import {
 import { getEffectiveOrderLogistics, sanitizeResiNumber } from '../../../lib/sales-logistics-utils';
 import {
   ALL_GROUPS, STAGE_GROUPS, buildPendingQueue, canShipNow, countStage, getKemasItems, getOrderResi, getResiSource, groupOrders,
-  hasUnmatchedBook, isLateShipped, isPendingOrder, LATE_SHIPPED_DAYS, matchesSearch, type GroupKey, type QueueEntry, type StageKey,
+  hasUnmatchedBook, isLateShipped, isPendingOrder, LATE_SHIPPED_DAYS, matchesSearch, placeAfterPayment, type GroupKey, type QueueEntry, type StageKey,
 } from '../../../lib/sales-queue';
 import { displayCode, displayName, shownItems, type ActionKey, type Row } from '../../../lib/sales-row-view';
 import { getResolvedPlatform } from '../../../lib/shipping-order';
@@ -119,6 +119,13 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
   const [toast, setToast] = useState<ToastState | null>(null);
   // Jendela Penerimaan Transfer: terima transfer atau batalkan order yang sudah dibayar
   const [money, setMoney] = useState<{ kind: SalesMoneyKind; id: string } | null>(null);
+  // Pesan sesudah Terima transfer: sebut ke mana order Pending ini pindah. undefined = pakai teks bawaan jendela.
+  const afterPay = (o: SalesOrder) => (left: number): string | undefined => {
+    if (!isPendingOrder(o) || stock !== 'ready') return undefined;
+    if (left > 0) return `Masih kurang ${formatNTDShort(left)}. Order tetap di Menunggu transfer sampai lunas.`;
+    const g = placeAfterPayment(o, orders, { stockOf, isUnpaidTransfer: isUnpaidTransferOrder });
+    return `Order lunas, pindah ke ${GROUPS[g].title}.`;
+  };
   const [job, setJob] = useState(''); // kemajuan pekerjaan massal: "Mengemas 3/12"
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
 
@@ -652,6 +659,7 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
       {money && orders.some((o) => o.id === money.id) && (
         <SalesMoney
           key={`${money.kind}-${money.id}`} kind={money.kind} order={orders.find((o) => o.id === money.id)!} orders={orders}
+          after={money.kind === 'terima' ? afterPay(orders.find((o) => o.id === money.id)!) : undefined}
           onDone={(text) => { setMoney(null); setToast({ text }); }} onClose={() => setMoney(null)}
         />
       )}
