@@ -13,6 +13,8 @@ import { getEffectiveOrderLogistics, sanitizeResiNumber } from '../lib/sales-log
 import { getDefaultPlatformScore, getResolvedPlatform, getShippingPriorityScore } from '../lib/shipping-order';
 import { isPicked, lastTouch } from '../lib/packing-progress';
 import { buildShelfLists } from '../lib/shelf-list';
+import { dayKey, isPut, putLastTouch } from '../lib/shelf-putaway';
+import { setPut, useShelfPutaway } from '../lib/shelf-putaway-store';
 import { useMediaQuery } from '../lib/use-media-query';
 import { BulkWindow } from './sales/desktop/BulkWindow';
 import { ShelfWindow } from './sales/desktop/ShelfWindow';
@@ -329,6 +331,20 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
     }
   };
   const shelfError = pickError || (progressError ? 'Centang belum bisa dibaca, periksa koneksi' : '');
+
+  // Centang "Taruh di rak" disimpan per hari di ERP (koleksi shelfPutaway). Hanya dibaca selama daftar rak terbuka.
+  const shelfDay = dayKey(new Date());
+  const { data: putaway, ready: putReady, error: putReadError } = useShelfPutaway(shelfDay, isPickListOpen);
+  const [putError, setPutError] = useState('');
+  const togglePut = async (item: { bookId: string }, on: boolean) => {
+    setPutError('');
+    try {
+      await setPut(shelfDay, item.bookId, on, user?.displayName || user?.email || '');
+    } catch {
+      setPutError('Centang belum tersimpan, coba lagi');
+    }
+  };
+  const putawayError = putError || (putReadError ? 'Centang belum bisa dibaca, periksa koneksi' : '');
 
   // Nama kategori buku (buku hanya menyimpan id kategori), untuk pengelompokan di daftar rak desktop
   const [categoryNames, setCategoryNames] = useState<Record<string, string>>({});
@@ -880,6 +896,12 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
           onToggle={togglePicked}
           error={shelfError}
           savedAt={lastTouch(progress, pickOrderIds)}
+          put={pickList.toShelf}
+          putOf={(item) => isPut(putaway, item.bookId)}
+          putReady={putReady}
+          onTogglePut={togglePut}
+          putError={putawayError}
+          putSavedAt={putLastTouch(putaway)}
           onPrint={() => window.print()}
           onClose={() => setIsPickListOpen(false)}
         />

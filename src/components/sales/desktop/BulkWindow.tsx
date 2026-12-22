@@ -140,8 +140,8 @@ export const BulkWindow: React.FC<BulkWindowProps> = (p) => {
       </div>
 
       <div className="kbi-sd-bulk__tools">
-        <button type="button" className="kbi-sd-btn" onClick={p.onOpenShelf} disabled={rows.length === 0} title="Buku yang perlu diambil dari rak. Buku yang diterima hari ini tidak dihitung karena belum masuk rak.">
-          <Library size={16} aria-hidden="true" />Ambil dari rak
+        <button type="button" className="kbi-sd-btn" onClick={p.onOpenShelf} disabled={rows.length === 0} title="Buku yang perlu diambil dari rak, dan buku datang hari ini yang perlu ditaruh di rak.">
+          <Library size={16} aria-hidden="true" />Ambil &amp; taruh di rak
         </button>
         <button type="button" className="kbi-sd-btn" onClick={p.onSort} title="Urutkan order menurut nomor resi dan kurir">
           <ArrowUpDown size={16} aria-hidden="true" />Urutkan per kurir
