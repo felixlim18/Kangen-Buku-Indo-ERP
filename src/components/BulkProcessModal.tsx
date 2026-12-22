@@ -19,6 +19,8 @@ import { useMediaQuery } from '../lib/use-media-query';
 import { BulkWindow } from './sales/desktop/BulkWindow';
 import { ShelfWindow } from './sales/desktop/ShelfWindow';
 import { setPicked, usePackingProgress } from '../lib/packing-progress-store';
+import { revertOrder } from '../lib/sales-actions';
+import { bulkRowOrder, revertEffects, revertTarget } from '../lib/sales-row-view';
 import { AUTO_SHIP_LABELS, PRINT_SECTION_LABELS, autoShipConcurrency, formatPrintResult, getAutoShipPlatform, getLabelBooks, getPrintSection, isFamiStoreOrder, publishShipOrder, requestPrintLabels, requestTrackingNumber, type AutoShipPlatform, type PrintSection } from '../lib/auto-ship';
 
 interface BulkProcessModalProps {
@@ -134,6 +136,10 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
   // Segmen yang terbuka di jendela rak HP
   const [shelfTab, setShelfTab] = useState<'ambil' | 'taruh'>('ambil');
   const [hoverPreview, setHoverPreview] = useState<{ url: string, x: number, y: number, width: number, align?: 'center' | 'right' } | null>(null);
+  // Tombol kembalikan per baris (HP): order yang menunggu konfirmasi, dan apakah sedang berjalan
+  const [revertAsk, setRevertAsk] = useState<{ orderId: string; order: SalesOrder; target: string } | null>(null);
+  const [isReverting, setIsReverting] = useState(false);
+  const [revertError, setRevertError] = useState('');
 
   // Master checkbox element ref for indeterminate state
   const masterCheckboxRef = useRef<HTMLInputElement>(null);
@@ -143,7 +149,7 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
   // Track the latest resi value per order for the queue to pick up
   const latestResiRef = useRef<{ [orderId: string]: string }>({});
 
-  useModalEsc(isOpen, onClose, isProcessing || isSavingAll);
+  useModalEsc(isOpen, onClose, isProcessing || isSavingAll || isReverting);
 
   // Esc saat popup "Ambil dari Rak" terbuka hanya menutup popup itu. Ditangkap di
   // fase capture supaya handler Esc global (SalesTab, modal-stack) tidak ikut
@@ -159,6 +165,19 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [isPickListOpen]);
+
+  // Esc saat jendela "Kembalikan" terbuka hanya menutup jendela itu, dan tidak apa-apa selama sedang berjalan
+  useEffect(() => {
+    if (!revertAsk) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' && e.key !== 'Esc') return;
+      e.stopImmediatePropagation();
+      e.stopPropagation();
+      if (!isReverting) setRevertAsk(null);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [revertAsk, isReverting]);
   
   const gridRef = useRef<HTMLDivElement>(null);
 
@@ -648,17 +667,48 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
     }
   };
 
-  const handleRowRevert = async (rowIndex: number) => {
+  // Kembalikan satu baris lewat langkah kembali yang sama dengan layar Sales (revertOrder), jadi stok dan jurnal
+  // ikut dibalik: baris yang sudah dikirim dari jendela ini kembali ke Dikemas, yang belum dikirim kembali ke Pending.
+  const handleRowRevert = (rowIndex: number) => {
     const row = rows[rowIndex];
+    if (!row || isReverting) return;
+    const order = bulkRowOrder(row.order, row.status === 'success');
+    const target = revertTarget(order);
+    if (!target) return;
+    setRevertError('');
+    setRevertAsk({ orderId: row.orderId, order, target });
+  };
+
+  const confirmRowRevert = async () => {
+    if (!revertAsk || isReverting) return;
+    const { orderId, order } = revertAsk;
+    setIsReverting(true);
+    setRevertError('');
     try {
-      const orderRef = doc(db, 'salesOrders', row.order.id);
-      await updateDoc(orderRef, {
-        status: 'confirmed',
-        updatedAt: Timestamp.now()
-      });
-      setRows(prev => prev.filter((_, i) => i !== rowIndex));
+      // Tunggu resi yang masih tersimpan otomatis, supaya tidak tertulis lagi sesudah data kirim dikosongkan
+      await saveQueueRef.current[orderId];
+      await revertOrder(order, user?.uid || 'anonymous');
+      if (order.status === 'shipped') {
+        // Kembali ke Dikemas: tetap di daftar, tapi resi dan data kirimnya sudah dikosongkan
+        setRows(prev => prev.map(r => r.orderId === orderId
+          ? { ...r, status: 'idle', resi: '', deskripsi: 'Dikembalikan ke Dikemas', deskripsiType: 'ok', order: { ...r.order, status: 'packed', shipment: undefined } }
+          : r));
+        setSummary(prev => prev ? { ...prev, success: Math.max(0, prev.success - 1) } : prev);
+      } else {
+        // Kembali ke Pending: bukan order Dikemas lagi, jadi keluar dari daftar
+        setRows(prev => prev.filter(r => r.orderId !== orderId));
+        setSelectedIds(prev => {
+          const next = new Set(prev);
+          next.delete(orderId);
+          return next;
+        });
+      }
+      setRevertAsk(null);
     } catch (err: any) {
       console.error('Revert failed:', err);
+      setRevertError(err?.message || 'Gagal mengembalikan, coba lagi');
+    } finally {
+      setIsReverting(false);
     }
   };
 
@@ -1416,8 +1466,9 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
                             )}
                             <button
                               onClick={() => handleRowRevert(i)}
-                              className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
-                              title="Kembalikan ke status Confirmed"
+                              disabled={isReverting || isProcessing || autoShipIds.has(row.orderId)}
+                              className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg transition-colors disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                              title={row.status === 'success' ? 'Kembalikan ke Dikemas' : 'Kembalikan ke Pending'}
                             >
                               <Undo2 className="w-4 h-4" />
                             </button>
@@ -1631,6 +1682,46 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
               </span>
               <button type="button" onClick={() => setIsPickListOpen(false)} className="bg-white hover:bg-[#f3f7fc] text-[#525c6d] border border-[#dde4f0] font-semibold text-[12.5px] px-4 py-1.5 rounded-lg cursor-pointer">
                 Tutup
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {revertAsk && (
+        <div className="fixed inset-0 z-[10030] flex items-center justify-center bg-black/40 p-4" onClick={() => { if (!isReverting) setRevertAsk(null); }}>
+          <div role="dialog" aria-modal="true" className="bg-white rounded-xl shadow-2xl w-full max-w-sm p-5 space-y-3" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center gap-2 text-[#173a6b]">
+              <Undo2 className="w-5 h-5" />
+              <h3 className="font-bold text-[15px]">Kembalikan ke {revertAsk.target}?</h3>
+            </div>
+            <div className="text-[12.5px] font-semibold text-neutral-800">
+              {revertAsk.order.orderNumber || revertAsk.order.orderCode || '-'}
+              {(revertAsk.order.customerName || revertAsk.order.customerPlatformName) && (
+                <span className="font-normal text-neutral-500"> · {revertAsk.order.customerName || revertAsk.order.customerPlatformName}</span>
+              )}
+            </div>
+            <ul className="list-disc pl-5 space-y-1 text-[12.5px] text-neutral-600 leading-relaxed">
+              {revertEffects(revertAsk.order, revertAsk.target).map(t => <li key={t}>{t}</li>)}
+            </ul>
+            {revertError && <p className="text-[12px] font-semibold text-[#b8433a]">{revertError}</p>}
+            <div className="flex justify-end gap-2 pt-2 border-t border-neutral-100">
+              <button
+                type="button"
+                onClick={() => setRevertAsk(null)}
+                disabled={isReverting}
+                className="px-3.5 py-1.5 border border-neutral-300 hover:bg-neutral-50 rounded-lg text-[12.5px] font-semibold text-neutral-600 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={confirmRowRevert}
+                disabled={isReverting}
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 bg-[#173a6b] hover:bg-[#2b5a9e] rounded-lg text-[12.5px] font-semibold text-white cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+              >
+                {isReverting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                {isReverting ? 'Mengembalikan...' : 'Kembalikan'}
               </button>
             </div>
           </div>
