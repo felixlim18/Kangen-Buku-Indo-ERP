@@ -2,7 +2,7 @@
 import React from 'react';
 import { Check, Loader2, MessageCircleQuestion, Package, RotateCcw, Trash2, Undo2 } from 'lucide-react';
 import type { SalesOrder } from '../../../types';
-import { displayCode } from '../../../lib/sales-row-view';
+import { displayCode, revertEffects } from '../../../lib/sales-row-view';
 import { formatNTDShort } from '../../../lib/decimal-utils';
 import { ActionWindow } from './ActionWindow';
 import { Cover } from './parts';
@@ -73,28 +73,6 @@ export const ReturnWindow: React.FC<{ order: SalesOrder; cover: string; courier:
       <List items={['Order pindah ke tab Return, menunggu bukunya diambil dari toko.', 'Stok baru bertambah setelah kamu menekan Sudah diambil.']} />
     </ActionWindow>
   );
-
-/** Akibat tiap langkah kembali, ditulis sesuai revertOrder (src/lib/sales-actions.ts) dan fungsi yang dipanggilnya. */
-const revertEffects = (o: SalesOrder, target: string): string[] => {
-  switch (o.status) {
-    case 'shipped':
-    case 'confirmed':
-      return ['Jurnal pengiriman dihapus, resi dan tanggal kirim dikosongkan.', 'Stok gudang tidak berubah, bukunya masih terhitung keluar.'];
-    case 'packed':
-      return ['Stok buku order ini kembali ke gudang.', 'Data kirim dikosongkan.'];
-    case 'completed':
-      return ['Jurnal Selesai dihapus, order tidak lagi masuk Piutang Usaha.', 'Tidak bisa kalau sudah dilunasi lewat Piutang Usaha atau periodenya sudah ditutup.'];
-    case 'returned':
-      return ['Order kembali ke Dikirim.', 'Stok tidak berubah.'];
-    case 'cancelled':
-      if (o.precedingStatus !== 'returned') return [`Order kembali ke ${target}, data kirim dikosongkan.`, 'Stok tidak berubah.'];
-      return o.diambilAt
-        ? ['Catatan Sudah diambil dibatalkan: stok dan catatan buku rusak kembali seperti sebelum diambil.', `Order kembali ke ${target}.`]
-        : [`Order kembali ke ${target}.`, 'Stok tidak berubah.'];
-    default:
-      return [`Order kembali ke ${target}.`];
-  }
-};
 
 export const RevertWindow: React.FC<{ order: SalesOrder; cover: string; courier: string; target: string; busy: boolean; onClose: () => void; onConfirm: () => void }> =
   ({ order, cover, courier, target, busy, onClose, onConfirm }) => (
