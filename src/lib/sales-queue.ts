@@ -8,15 +8,18 @@ import {
 } from './order-dates';
 import { getDefaultPlatformScore, getResolvedPlatform, getShippingPriorityScore } from './shipping-order';
 
-/** Kelompok di daftar kerja. `draft` = draft dari Shopee/AI CS, `resi`/`noresi` = Dikemas sudah/belum ada resi. */
-export type GroupKey = 'draft' | 'ready' | 'hold' | 'wait' | 'resi' | 'noresi' | 'shipped' | 'done' | 'back' | 'cancel';
+/**
+ * Kelompok di daftar kerja. `draft` = draft dari Shopee/AI CS, `resi`/`noresi` = Dikemas sudah/belum ada resi.
+ * `transfer` = Transfer belum lunas (dari `QueueEntry.unpaid`), hanya untuk tampilan.
+ */
+export type GroupKey = 'draft' | 'ready' | 'transfer' | 'hold' | 'wait' | 'resi' | 'noresi' | 'shipped' | 'done' | 'back' | 'cancel';
 export type StageKey = 'pending' | 'dikemas' | 'dikirim' | 'selesai' | 'return' | 'cancel' | 'semua';
 
 /** Urutan kelompok di hasil pencarian dan di tab Semua. */
-export const ALL_GROUPS: GroupKey[] = ['draft', 'ready', 'hold', 'wait', 'resi', 'noresi', 'shipped', 'done', 'back', 'cancel'];
+export const ALL_GROUPS: GroupKey[] = ['draft', 'ready', 'transfer', 'hold', 'wait', 'resi', 'noresi', 'shipped', 'done', 'back', 'cancel'];
 
 export const STAGE_GROUPS: Record<StageKey, GroupKey[]> = {
-  pending: ['draft', 'ready', 'hold', 'wait'],
+  pending: ['draft', 'ready', 'transfer', 'hold', 'wait'],
   dikemas: ['resi', 'noresi'],
   dikirim: ['shipped'],
   selesai: ['done'],
@@ -44,6 +47,8 @@ export interface QueueEntry {
   hold?: HoldKind;
   /** Buku yang stoknya kurang; hanya terisi di kelompok `wait` */
   missing: MissingBook[];
+  /** Transfer belum lunas: tampil di grup Menunggu transfer. `group` tetap hasil stoknya (jatah stok tidak berubah). */
+  unpaid?: true;
 }
 
 export interface QueueDeps {
@@ -114,11 +119,13 @@ export const buildPendingQueue = (orders: SalesOrder[], { stockOf, isUnpaidTrans
       .map(([bookId, { name, qty }]) => ({
         bookId, bookName: name, need: qty, physical: physicalOf(bookId), heldFor: heldFor.get(bookId) || [],
       }));
-    if (missing.length > 0) return { order, group: 'wait', missing };
+    const isUnpaid = isUnpaidTransfer(order);
+    const unpaid = isUnpaid ? { unpaid: true as const } : {};
+    if (missing.length > 0) return { order, group: 'wait', missing, ...unpaid };
 
     let hold: HoldKind | undefined;
     if (order.isPinned) hold = 'pin';
-    else if (isUnpaidTransfer(order)) hold = 'transfer';
+    else if (isUnpaid) hold = 'transfer';
     else if (isShippingDateFuture(order.estimatedShippingDate)) hold = 'date';
     else if (order.perluKonfirmasiSebelumKirim) hold = 'confirm';
 
@@ -126,7 +133,7 @@ export const buildPendingQueue = (orders: SalesOrder[], { stockOf, isUnpaidTrans
       left.set(bookId, leftOf(bookId) - qty);
       if (hold) heldFor.set(bookId, [...(heldFor.get(bookId) || []), order.orderCode]);
     });
-    return { order, group: hold ? 'hold' : 'ready', hold, missing: [] };
+    return { order, group: hold ? 'hold' : 'ready', hold, missing: [], ...unpaid };
   });
 };
 
@@ -182,7 +189,7 @@ const groupOf = (o: SalesOrder, entry?: QueueEntry): GroupKey => {
     case 'completed': return 'done';
     case 'returned': return 'back';
     case 'cancelled': return 'cancel';
-    default: return o.isDraft ? 'draft' : entry?.group || 'wait';
+    default: return o.isDraft ? 'draft' : entry?.unpaid ? 'transfer' : entry?.group || 'wait';
   }
 };
 
@@ -194,6 +201,7 @@ const score = (of: (o: SalesOrder) => number): Compare => (a, b) =>
 const GROUP_SORT: Record<GroupKey, Compare> = {
   draft: byOldest,
   ready: byOldest,
+  transfer: byOldest,
   hold: byOldest,
   wait: (a, b) => Number(!!b.isPinned) - Number(!!a.isPinned) || byOldest(a, b),
   resi: score((o) => getShippingPriorityScore(getOrderResi(o), o)),
@@ -219,6 +227,14 @@ export const groupOrders = (visible: SalesOrder[], queue: QueueEntry[]): OrderGr
 
 export const countStage = (groups: OrderGroups, stage: StageKey): number =>
   STAGE_GROUPS[stage].reduce((n, k) => n + groups[k].length, 0);
+
+/** Ke grup mana order Pending ini pindah kalau transfernya lunas sekarang (untuk pesan setelah Terima). */
+export const placeAfterPayment = (order: SalesOrder, orders: SalesOrder[], deps: QueueDeps): GroupKey => {
+  const paid: SalesOrder = { ...order, paymentStatus: 'paid', amountPaid: order.totalPrice || 0 };
+  const queue = buildPendingQueue([...orders.filter((o) => o.id !== order.id), paid], deps);
+  const groups = groupOrders([paid], queue);
+  return ALL_GROUPS.find((g) => groups[g].length > 0) || 'wait';
+};
 
 /** Cocokkan teks pencarian dengan pembeli, nomor order, resi, telepon, alamat, dan judul buku. */
 export const matchesSearch = (o: SalesOrder, text: string): boolean => {

@@ -68,6 +68,7 @@ export interface RowText {
 export const GROUP_STATUS: Record<GroupKey, { label: string; tone: string }> = {
   draft: { label: 'Draft', tone: 'pending' },
   ready: { label: 'Pending', tone: 'pending' },
+  transfer: { label: 'Pending', tone: 'pending' },
   hold: { label: 'Pending', tone: 'pending' },
   wait: { label: 'Pending', tone: 'pending' },
   resi: { label: 'Dikemas', tone: 'dikemas' },

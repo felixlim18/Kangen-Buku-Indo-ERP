@@ -85,6 +85,7 @@ const PAGE = 50;
 const GROUPS: Record<GroupKey, { title: string; hint: string; empty?: string }> = {
   draft: { title: 'Draft', hint: 'Konfirmasi dulu supaya masuk antrian.' },
   ready: { title: 'Siap dikemas', hint: 'Stok ada di gudang. Yang paling lama di atas.', empty: 'Semua yang siap sudah dikemas.' },
+  transfer: { title: 'Menunggu transfer', hint: 'Belum dibayar. Begitu diterima, pindah sendiri ke tempatnya.' },
   hold: { title: 'Tertahan', hint: 'Ada yang perlu kamu bereskan dulu.' },
   wait: { title: 'Menunggu stok', hint: 'Pindah sendiri ke Siap dikemas begitu bukunya datang.' },
   resi: { title: 'Siap dikirim', hint: 'Resi sudah ada. Urut per kurir.', empty: 'Belum ada order yang siap dikirim.' },
