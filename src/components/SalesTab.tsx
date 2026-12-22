@@ -595,6 +595,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
   const [splitOrderModalData, setSplitOrderModalData] = useState<SalesOrder | null>(null);
   const [selectedSplitBookIds, setSelectedSplitBookIds] = useState<string[]>([]);
   const [isSplitSubmitting, setIsSplitSubmitting] = useState(false);
+  const [isDiambilSubmitting, setIsDiambilSubmitting] = useState(false);
   // Cara menentukan harga SO sisa: wajib dipilih tiap kali modal Kirim Sebagian dibuka
   const [splitPricingMode, setSplitPricingMode] = useState<'separate' | 'zero' | null>(null);
   const [cancellingTertinggalId, setCancellingTertinggalId] = useState<string | null>(null);
@@ -6607,7 +6608,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
           return (
             <CompleteWindow
               order={targetOrder} cover={coverOfOrder(targetOrder)} courier={orderCourier(targetOrder)} days={selesaiTermsDays} setDays={setSelesaiTermsDays}
-              blockedByUnpaidTransfer={blockedByUnpaidTransfer} busy={isSelesaiSubmitting}
+              blockedByUnpaidTransfer={blockedByUnpaidTransfer} busy={isSelesaiSubmitting} showAmount={canViewAmount}
               onClose={() => setConfirmingSelesaiOrderId(null)} onConfirm={() => handleConfirmSelesai(blockedByUnpaidTransfer)}
             />
           );
@@ -6680,8 +6681,9 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
       {confirmingDiambilOrder && (isDesktopTier ? (
         <PickedUpWindow
           order={confirmingDiambilOrder} cover={coverOfOrder(confirmingDiambilOrder)} courier={orderCourier(confirmingDiambilOrder)}
-          mode={selectedReturnMode} setMode={setSelectedReturnMode} busy={false}
-          onClose={() => setConfirmingDiambilOrder(null)} onConfirm={handleProcessConfirmingDiambilOrder}
+          mode={selectedReturnMode} setMode={setSelectedReturnMode} busy={isDiambilSubmitting}
+          onClose={() => setConfirmingDiambilOrder(null)}
+          onConfirm={async () => { setIsDiambilSubmitting(true); try { await handleProcessConfirmingDiambilOrder(); } finally { setIsDiambilSubmitting(false); } }}
         />
       ) : (
 createPortal(

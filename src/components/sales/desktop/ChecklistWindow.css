@@ -42,5 +42,6 @@
 
 @media print {
   .kbi-sd-ck .kbi-sd-ck__noprint { display: none; }
-  .kbi-sd-ck { position: static; padding: 0; background: #fff; }
+  .kbi-sd-ck { position: absolute; top: 0; left: 0; width: 100%; padding: 0; background: #fff; }
+  .kbi-sd-ck, .kbi-sd-ck * { visibility: visible; }
 }

@@ -51,7 +51,7 @@ export const ImportWindow: React.FC<{
       tone="blue"
       icon={<Upload size={19} />}
       title="Import orderan dari Excel"
-      sub="Tambah banyak order sekaligus dari file .xlsx atau .csv."
+      sub="Tambah banyak order sekaligus dari file .xlsx, .xls, atau .csv."
       width={520}
       onClose={onClose}
       foot={<>
@@ -91,9 +91,9 @@ export const ImportWindow: React.FC<{
           }}
         >
           <FileSpreadsheet size={26} aria-hidden="true" />
-          <span>Tarik file .xlsx atau .csv ke sini, atau <u>pilih file</u></span>
+          <span>Tarik file .xlsx, .xls, atau .csv ke sini, atau <u>pilih file</u></span>
           {fileName && <b className="kbi-sd-imp__file">{fileName}</b>}
-          {badFile && <span className="kbi-sd-imp__bad">Hanya file .xlsx atau .csv</span>}
+          {badFile && <span className="kbi-sd-imp__bad">Hanya file .xlsx, .xls, atau .csv</span>}
         </div>
       </div>
     </ActionWindow>

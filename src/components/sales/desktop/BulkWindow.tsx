@@ -82,6 +82,9 @@ const State: React.FC<{ row: BulkRow; index: number; busyAuto: boolean; locked: 
     main = <span className="kbi-sd-bulk__badge">Terkirim</span>;
   } else if (row.status === 'error') {
     main = <span className="kbi-sd-bulk__msg" data-tone="red" title={row.deskripsi}>{row.deskripsi || 'Gagal memproses'}</span>;
+  } else if (row.resi.trim() && !row.orderNo.trim()) {
+    // handleRowProcess diam kalau nomor order kosong, jadi jangan tawarkan Kirim
+    main = <span className="kbi-sd-bulk__msg" data-tone="amber">Nomor order kosong</span>;
   } else if (row.resi.trim()) {
     main = (
       <>

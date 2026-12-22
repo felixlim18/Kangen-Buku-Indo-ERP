@@ -78,7 +78,7 @@ export const ShipWindow: React.FC<{
                 <li key={`${it.bookId}-${i}`}>
                   <Cover src={coverOf(it)} small />
                   <span>{it.bookName}</span>
-                  <em>{it.qty} × {formatNTDShort(it.unitPrice || 0)}</em>
+                  <em>{showAmount ? `${it.qty} × ${formatNTDShort(it.unitPrice || 0)}` : `${it.qty} buku`}</em>
                   <i className="kbi-sd-ship__badge" data-tone={bad ? 'bad' : 'ok'} title={`Stok ${stockOf(it.bookId)}`}>{bad ? 'Stok kurang' : 'Stok ada'}</i>
                 </li>
               );

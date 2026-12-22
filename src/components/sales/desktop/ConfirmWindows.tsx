@@ -39,11 +39,11 @@ const dueText = (days: number): string =>
 
 export const CompleteWindow: React.FC<{
   order: SalesOrder; cover: string; courier: string; days: 30 | 60 | 90; setDays: (d: 30 | 60 | 90) => void;
-  blockedByUnpaidTransfer: boolean; busy: boolean; onClose: () => void; onConfirm: () => void;
-}> = ({ order, cover, courier, days, setDays, blockedByUnpaidTransfer, busy, onClose, onConfirm }) => (
+  blockedByUnpaidTransfer: boolean; busy: boolean; showAmount?: boolean; onClose: () => void; onConfirm: () => void;
+}> = ({ order, cover, courier, days, setDays, blockedByUnpaidTransfer, busy, showAmount = false, onClose, onConfirm }) => (
   <ActionWindow
     tone="green" icon={<Check size={19} />} title="Tandai order ini selesai?" sub="Pembeli sudah mengambil paket."
-    order={order} line={lineOf(order, courier)} amount={formatNTDShort(order.totalPrice || 0)} coverOf={() => cover} busy={busy} onClose={onClose}
+    order={order} line={lineOf(order, courier)} amount={showAmount ? formatNTDShort(order.totalPrice || 0) : undefined} coverOf={() => cover} busy={busy} onClose={onClose}
     foot={<Foot busy={busy} onClose={onClose} onConfirm={onConfirm} label="Tandai selesai" cls="kbi-sd-btn--green" locked={blockedByUnpaidTransfer} />}
   >
     {order.paymentMethod !== 'Transfer' && (

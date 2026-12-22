@@ -3,6 +3,7 @@
 
 /* Kotak order Dikirim lewat 30 hari */
 .kbi-sd-card:has(> .kbi-sd-card__head > i[data-tone='late']) { border-color: #f1c9c4; }
+.dark .kbi-sd-card:has(> .kbi-sd-card__head > i[data-tone='late']) { border-color: #5a2f2b; }
 .kbi-sd-card__head > i[data-tone='late'] { background: var(--sd-red); }
 .kbi-sd-card:has(> .kbi-sd-card__head > i[data-tone='late']) > .kbi-sd-card__head { background: #fdf3f1; border-radius: 14px 14px 0 0; }
 .dark .kbi-sd-card:has(> .kbi-sd-card__head > i[data-tone='late']) > .kbi-sd-card__head { background: rgba(180, 35, 24, .14); }
@@ -10,6 +11,7 @@
 /* Tombol Proses Massal di deretan atas */
 .kbi-sd-btn--tint { border-color: var(--sd-tint-line); background: var(--sd-tint); color: var(--sd-tint-ink); }
 .kbi-sd-count { margin-left: 2px; padding: 1px 7px; border-radius: 999px; background: var(--sd-tint-ink); color: #fff; font-size: 11px; font-variant-numeric: tabular-nums; }
+.dark .kbi-sd-count { color: #0f1b2b; }
 
 /* ===== Panel Filter desktop ===== */
 .kbi-sd-filter {
@@ -40,9 +42,9 @@
 
 /* Pil filter aktif di bawah header */
 .kbi-sd-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.kbi-sd-chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 6px 0 12px; border-radius: 999px; background: var(--sd-tint); color: var(--sd-tint-ink); border: 1px solid var(--sd-tint-line); font-size: 13px; font-weight: 600; max-width: 360px; }
-.kbi-sd-chip button { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; }
-.kbi-sd-chip button:hover { background: var(--sd-tint-line); }
+.kbi-sd-fchip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 6px 0 12px; border-radius: 999px; background: var(--sd-tint); color: var(--sd-tint-ink); border: 1px solid var(--sd-tint-line); font-size: 13px; font-weight: 600; max-width: 360px; }
+.kbi-sd-fchip button { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; }
+.kbi-sd-fchip button:hover { background: var(--sd-tint-line); }
 .kbi-sd-chips-clear { background: none; border: 0; color: var(--sd-red); font-weight: 600; font-size: 13px; cursor: pointer; }
 
 /* ===== Bingkai jendela tindakan dan lima konfirmasi ===== */

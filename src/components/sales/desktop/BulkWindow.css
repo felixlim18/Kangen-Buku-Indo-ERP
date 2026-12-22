@@ -124,7 +124,8 @@
 /* Cetak: hanya daftar rak, tanpa jendela Proses Massal dan halaman di belakangnya */
 @media print {
   body:has(> .kbi-sd-shelfwrap) > :not(.kbi-sd-shelfwrap) { display: none !important; }
-  .kbi-sd-scrim.kbi-sd-shelfwrap { position: static; display: block; padding: 0; background: none; }
+  .kbi-sd-scrim.kbi-sd-shelfwrap { position: absolute; top: 0; left: 0; width: 100%; display: block; padding: 0; background: none; }
+  .kbi-sd-shelfwrap, .kbi-sd-shelfwrap * { visibility: visible; }
   .kbi-sd-shelfwrap .kbi-sd-shelf { width: auto; max-height: none; box-shadow: none; }
   .kbi-sd-shelfwrap .kbi-sd-shelf__list { overflow: visible; }
   .kbi-sd-shelfwrap .kbi-sd-shelf__noprint { display: none !important; }

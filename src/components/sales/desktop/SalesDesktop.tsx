@@ -506,7 +506,7 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
       {chips.length > 0 && (
         <div className="kbi-sd-chips" aria-label="Filter aktif">
           {chips.map((c) => (
-            <span key={c.key} className="kbi-sd-chip">
+            <span key={c.key} className="kbi-sd-fchip">
               {c.text}
               <button type="button" aria-label={`Hapus filter ${c.title}`} onClick={c.clear}><X size={13} /></button>
             </span>
