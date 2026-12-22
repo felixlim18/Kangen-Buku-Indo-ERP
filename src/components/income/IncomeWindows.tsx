@@ -97,7 +97,8 @@ const DateField: React.FC<{ label: string; value: string; onChange: (v: string) 
 );
 
 const afterText = (t: TransferOrder, leftAfter: number) => {
-  if (leftAfter > 0) return `Masih kurang ${ntd(leftAfter)}. Order tetap di Menunggu transfer sampai lunas.`;
+  // Hanya order Pending (bukan draft) yang ada di grup Menunggu transfer; order lain cukup disebut kurangnya
+  if (leftAfter > 0) return `Masih kurang ${ntd(leftAfter)}.${t.status === 'draft' && !t.unconfirmed ? ' Order tetap di Menunggu transfer sampai lunas.' : ''}`;
   if (t.status === 'draft' && t.unconfirmed) return 'Order lunas. Masih draft, perlu dikonfirmasi.';
   if (t.status === 'draft' || t.status === 'confirmed') return 'Order lunas. Kalau stoknya ada, order pindah ke Siap dikemas.';
   return 'Order lunas.';
