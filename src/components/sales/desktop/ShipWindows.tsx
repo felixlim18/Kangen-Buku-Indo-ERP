@@ -1,5 +1,5 @@
 // Jendela Kirim Sales Orders desktop: nomor resi, tanggal kirim, dan cek stok. Aturan tolak kirim lebih awal dan stok kurang tetap dari getShipBlockers.
-import React from 'react';
+import React, { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Copy, Loader2, ScanLine, Truck, X } from 'lucide-react';
 import type { SalesOrder, SalesOrderItem } from '../../../types';
@@ -23,6 +23,19 @@ export const ShipWindow: React.FC<{
   onScan, onCopyOrderNo, onSave, onShip, onClose, showAmount = true, copied,
 }) => {
   useModalEsc(true, () => { if (!busy) onClose(); });
+  const [tried, setTried] = useState(false);
+  const resiRef = useRef<HTMLInputElement>(null);
+  const dateRef = useRef<HTMLInputElement>(null);
+  const noResi = !resi.trim();
+  const noDate = !date;
+  const ship = () => {
+    if (noResi || noDate) {
+      setTried(true);
+      (noResi ? resiRef : dateRef).current?.focus();
+      return;
+    }
+    onShip();
+  };
   const items = (order.items || []).filter((it) => !it.markedTertinggal && !it.markedRefund);
   const pcs = items.reduce((n, it) => n + (it.qty || 0), 0);
   const cod = order.paymentMethod === 'COD';
@@ -89,16 +102,18 @@ export const ShipWindow: React.FC<{
             <label htmlFor="kbi-sd-ship-resi">Nomor resi</label>
             <div className="kbi-sd-ship__resi">
               <input
-                id="kbi-sd-ship-resi" className="kbi-sd-in" type="text" inputMode="text" autoFocus autoComplete="off"
+                id="kbi-sd-ship-resi" ref={resiRef} className="kbi-sd-in" aria-invalid={tried && noResi ? 'true' : undefined} type="text" inputMode="text" autoFocus autoComplete="off"
                 placeholder="Ketik atau scan resi" value={resi} onChange={(e) => setResi(e.target.value)}
               />
               <button type="button" className="kbi-sd-btn kbi-sd-btn--icon" aria-label="Scan resi" onClick={onScan}><ScanLine size={18} /></button>
             </div>
+            {tried && noResi && <p className="kbi-sd-ship__err">Isi nomor resi dulu.</p>}
           </div>
           <div className="kbi-sd-ship__two">
             <div className="kbi-sd-field">
               <label htmlFor="kbi-sd-ship-date">Tanggal dikirim</label>
-              <input id="kbi-sd-ship-date" className="kbi-sd-in" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+              <input id="kbi-sd-ship-date" ref={dateRef} className="kbi-sd-in" type="date" value={date} aria-invalid={tried && noDate ? 'true' : undefined} onChange={(e) => setDate(e.target.value)} />
+              {tried && noDate && <p className="kbi-sd-ship__err">Isi tanggal dikirim dulu.</p>}
             </div>
             <div className="kbi-sd-field">
               <span className="kbi-sd-lab">Nomor order</span>
@@ -114,7 +129,7 @@ export const ShipWindow: React.FC<{
         <div className="kbi-sd-act__foot kbi-sd-ship__foot">
           <button type="button" className="kbi-sd-btn kbi-sd-btn--main" onClick={onSave} disabled={busy}>Simpan resi saja</button>
           <button type="button" className="kbi-sd-btn" onClick={onClose} disabled={busy}>Batal</button>
-          <button type="button" className="kbi-sd-btn kbi-sd-btn--solid" onClick={onShip} disabled={locked}>
+          <button type="button" className="kbi-sd-btn kbi-sd-btn--solid" onClick={ship} disabled={locked}>
             {busy && <Loader2 size={15} className="kbi-sd-spin" aria-hidden="true" />}Kirim sekarang
           </button>
         </div>

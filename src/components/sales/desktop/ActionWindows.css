@@ -126,3 +126,7 @@
 .kbi-sd-ship__no { display: flex; align-items: center; background: var(--sd-hover); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kbi-sd-ship__two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .kbi-sd-ship__foot .kbi-sd-btn--main { margin-right: auto; }
+.kbi-sd-ship .kbi-sd-in:focus { outline: 2px solid var(--sd-brand); outline-offset: -1px; border-color: var(--sd-brand); }
+.kbi-sd-ship .kbi-sd-in[aria-invalid='true'] { border-color: var(--sd-red); }
+.kbi-sd-ship .kbi-sd-in[aria-invalid='true']:focus { outline-color: var(--sd-red); border-color: var(--sd-red); }
+.kbi-sd-ship__err { margin-top: 5px; color: var(--sd-red); font-size: 12.5px; }
