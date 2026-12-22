@@ -317,7 +317,7 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
   // Centang "Ambil dari Rak" disimpan di ERP (koleksi packingProgress), jadi tidak hilang saat jendela ditutup
   // dan sama di semua perangkat. Hanya dibaca selama daftar rak terbuka.
   const pickOrderIds = useMemo(() => rows.filter(r => r.status !== 'success').map(r => r.orderId), [rows]);
-  const { map: progress, error: progressError } = usePackingProgress(isPickListOpen ? pickOrderIds : []);
+  const { map: progress, ready: progressReady, error: progressError } = usePackingProgress(isPickListOpen ? pickOrderIds : []);
   const [pickError, setPickError] = useState('');
   const togglePicked = async (item: { bookId: string; orderIds: string[] }, on: boolean) => {
     setPickError('');
@@ -908,7 +908,6 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
         onResiKeyDown={handleResiKeyDown}
         onPaste={handlePaste}
         onRowProcess={handleRowProcess}
-        onRowRevert={handleRowRevert}
         onAutoShip={(r) => handleAutoShipAction(getAutoShipPlatform(r.orderNo)!, r.orderId, r.orderNo)}
         autoShipIds={autoShipIds}
         autoShipCount={autoShipTargets.length}
@@ -942,6 +941,7 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
           items={pickList.fromShelf}
           fromToday={pickList.fromToday}
           pickedOf={(item) => isPicked(progress, item.bookId, item.orderIds)}
+          ready={progressReady}
           onToggle={togglePicked}
           error={shelfError}
           savedAt={lastTouch(progress, pickOrderIds)}

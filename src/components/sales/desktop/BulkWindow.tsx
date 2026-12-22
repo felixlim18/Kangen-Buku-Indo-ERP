@@ -33,7 +33,6 @@ export interface BulkWindowProps {
   /** Tempel dari Excel: dipasang di wadah tabel, membaca data-row kotak resi */
   onPaste: (e: React.ClipboardEvent<HTMLDivElement>) => void;
   onRowProcess: (index: number) => void;
-  onRowRevert: (index: number) => void;
   onAutoShip: (row: BulkRow) => void;
   autoShipIds: Set<string>;
   autoShipCount: number;
@@ -67,8 +66,8 @@ const payText = (o: SalesOrder): string => {
 };
 
 /** Lencana, tombol, atau teks di kolom Keadaan. */
-const State: React.FC<{ row: BulkRow; index: number; busyAuto: boolean; locked: boolean } & Pick<BulkWindowProps, 'onRowProcess' | 'onRowRevert' | 'onAutoShip'>> = ({
-  row, index, busyAuto, locked, onRowProcess, onRowRevert, onAutoShip,
+const State: React.FC<{ row: BulkRow; index: number; busyAuto: boolean; locked: boolean } & Pick<BulkWindowProps, 'onRowProcess' | 'onAutoShip'>> = ({
+  row, index, busyAuto, locked, onRowProcess, onAutoShip,
 }) => {
   // Pesan sementara (menyimpan, gagal menyimpan, gagal ambil resi) tetap terlihat di bawahnya
   const working = row.deskripsiType === 'warn' && (row.deskripsi === 'Menyimpan...' || row.deskripsi === 'Memproses...');
@@ -79,12 +78,8 @@ const State: React.FC<{ row: BulkRow; index: number; busyAuto: boolean; locked: 
     : null;
   let main: React.ReactNode;
   if (row.status === 'success') {
-    main = (
-      <>
-        <span className="kbi-sd-bulk__badge">Terkirim</span>
-        <button type="button" className="kbi-sd-btn kbi-sd-bulk__small" onClick={() => onRowRevert(index)} title="Kembalikan ke status Confirmed">Urungkan</button>
-      </>
-    );
+    // Tanpa tombol balik: handleRowRevert tidak membalik stok dan jurnal; balik kirim lewat layar Sales utama
+    main = <span className="kbi-sd-bulk__badge">Terkirim</span>;
   } else if (row.status === 'error') {
     main = <span className="kbi-sd-bulk__msg" data-tone="red" title={row.deskripsi}>{row.deskripsi || 'Gagal memproses'}</span>;
   } else if (row.resi.trim()) {
@@ -121,7 +116,8 @@ export const BulkWindow: React.FC<BulkWindowProps> = (p) => {
   const selectedCount = open.filter((r) => selectedIds.has(r.orderId)).length;
   const allSelected = open.length > 0 && selectedCount === open.length;
   const filledCount = rows.filter((r) => r.resi.trim()).length;
-  const processableCount = rows.filter((r) => selectedIds.has(r.orderId) && r.resi.trim() && r.status !== 'success').length;
+  // Saringan sama dengan handleProcess, jadi angkanya tepat jumlah order yang dikirim
+  const processableCount = rows.filter((r) => selectedIds.has(r.orderId) && r.orderNo.trim() && r.resi.trim() && r.status !== 'success').length;
   const printing = printingScope !== null;
   const busy = isProcessing || isSavingAll;
 
@@ -244,7 +240,7 @@ export const BulkWindow: React.FC<BulkWindowProps> = (p) => {
                   <td>
                     <State
                       row={row} index={i} busyAuto={p.autoShipIds.has(row.orderId)} locked={busy}
-                      onRowProcess={p.onRowProcess} onRowRevert={p.onRowRevert} onAutoShip={p.onAutoShip}
+                      onRowProcess={p.onRowProcess} onAutoShip={p.onAutoShip}
                     />
                   </td>
                 </tr>

@@ -20,6 +20,8 @@ export interface ShelfWindowProps {
   items: ShelfItem[];
   fromToday: { bookId: string; name: string; fromToday: number }[];
   pickedOf: (item: ShelfItem) => boolean;
+  /** Centang dari ERP sudah termuat; sebelum itu kotak centang dikunci */
+  ready: boolean;
   onToggle: (item: ShelfItem, on: boolean) => void;
   /** Centang gagal disimpan atau dibaca */
   error: string;
@@ -37,7 +39,7 @@ const savedText = (s: { by: string; at: number }): string => {
 };
 
 /** Esc ditangani BulkProcessModal (fase capture), supaya hanya jendela ini yang tertutup. */
-export const ShelfWindow: React.FC<ShelfWindowProps> = ({ items, fromToday, pickedOf, onToggle, error, savedAt, onPrint, onClose }) => {
+export const ShelfWindow: React.FC<ShelfWindowProps> = ({ items, fromToday, pickedOf, ready, onToggle, error, savedAt, onPrint, onClose }) => {
   const [byCategory, setByCategory] = useState(true);
   const [hideDone, setHideDone] = useState(false);
 
@@ -66,10 +68,10 @@ export const ShelfWindow: React.FC<ShelfWindowProps> = ({ items, fromToday, pick
 
         <div className="kbi-sd-shelf__progress">
           <div className="kbi-sd-shelf__progline">
-            <span><b>{done} dari {items.length}</b> judul sudah diambil</span>
+            {ready ? <span><b>{done} dari {items.length}</b> judul sudah diambil</span> : <span>Memuat centang…</span>}
             {error
               ? <span data-tone="red" role="alert">{error}</span>
-              : <span data-tone="green">✓ Tersimpan{savedAt ? ` · ${savedText(savedAt)}` : ''}</span>}
+              : ready && <span data-tone="green">✓ Tersimpan{savedAt ? ` · ${savedText(savedAt)}` : ''}</span>}
           </div>
           <div className="kbi-sd-shelf__bar" aria-hidden="true"><i style={{ width: `${items.length ? (done / items.length) * 100 : 0}%` }} /></div>
         </div>
@@ -96,7 +98,7 @@ export const ShelfWindow: React.FC<ShelfWindowProps> = ({ items, fromToday, pick
                 const picked = pickedOf(it);
                 return (
                   <label key={it.bookId} className="kbi-sd-shelf__row" data-on={picked || undefined}>
-                    <input type="checkbox" checked={picked} onChange={() => onToggle(it, !picked)} />
+                    <input type="checkbox" checked={picked} disabled={!ready} onChange={() => onToggle(it, !picked)} />
                     <Cover src={it.cover} small />
                     <span className="kbi-sd-shelf__text">
                       <b title={it.name}>{it.name}</b>
