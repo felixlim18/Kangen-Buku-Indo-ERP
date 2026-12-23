@@ -7,19 +7,21 @@ import {
   isShippingDateFuture, parseShippingDate,
 } from './order-dates';
 import { getDefaultPlatformScore, getResolvedPlatform, getShippingPriorityScore } from './shipping-order';
+import { isWaitingReturn } from './wrong-ship';
 
 /**
  * Kelompok di daftar kerja. `draft` = draft dari Shopee/AI CS, `resi`/`noresi` = Dikemas sudah/belum ada resi.
  * `transfer` = Transfer belum lunas (dari `QueueEntry.unpaid`), hanya untuk tampilan.
+ * `retur` = buku salah kirim yang resi returnnya belum diisi (-SK, disimpan sebagai Dikirim).
  */
-export type GroupKey = 'draft' | 'ready' | 'transfer' | 'hold' | 'wait' | 'resi' | 'noresi' | 'shipped' | 'done' | 'back' | 'cancel';
+export type GroupKey = 'draft' | 'ready' | 'transfer' | 'retur' | 'hold' | 'wait' | 'resi' | 'noresi' | 'shipped' | 'done' | 'back' | 'cancel';
 export type StageKey = 'pending' | 'dikemas' | 'dikirim' | 'selesai' | 'return' | 'cancel' | 'semua';
 
 /** Urutan kelompok di hasil pencarian dan di tab Semua. */
-export const ALL_GROUPS: GroupKey[] = ['draft', 'ready', 'transfer', 'hold', 'wait', 'resi', 'noresi', 'shipped', 'done', 'back', 'cancel'];
+export const ALL_GROUPS: GroupKey[] = ['draft', 'ready', 'transfer', 'retur', 'hold', 'wait', 'resi', 'noresi', 'shipped', 'done', 'back', 'cancel'];
 
 export const STAGE_GROUPS: Record<StageKey, GroupKey[]> = {
-  pending: ['draft', 'ready', 'transfer', 'hold', 'wait'],
+  pending: ['draft', 'ready', 'transfer', 'retur', 'hold', 'wait'],
   dikemas: ['resi', 'noresi'],
   dikirim: ['shipped'],
   selesai: ['done'],
@@ -82,7 +84,7 @@ export const LATE_SHIPPED_DAYS = 30;
 export const shippedAge = (o: SalesOrder, now: number = Date.now()): number => ageDays(getShippedDateMs(o), now);
 
 export const isLateShipped = (o: SalesOrder, now: number = Date.now()): boolean =>
-  (o.status === 'shipped' || o.status === 'confirmed') && shippedAge(o, now) > LATE_SHIPPED_DAYS;
+  (o.status === 'shipped' || o.status === 'confirmed') && !isWaitingReturn(o) && shippedAge(o, now) > LATE_SHIPPED_DAYS;
 
 /**
  * Bagi order Pending jadi siap / tertahan / menunggu stok, dari yang paling lama.
@@ -185,7 +187,7 @@ const groupOf = (o: SalesOrder, entry?: QueueEntry): GroupKey => {
   switch (o.status) {
     case 'packed': return getOrderResi(o) ? 'resi' : 'noresi';
     case 'shipped':
-    case 'confirmed': return 'shipped';
+    case 'confirmed': return isWaitingReturn(o) ? 'retur' : 'shipped';
     case 'completed': return 'done';
     case 'returned': return 'back';
     case 'cancelled': return 'cancel';
@@ -202,6 +204,7 @@ const GROUP_SORT: Record<GroupKey, Compare> = {
   draft: byOldest,
   ready: byOldest,
   transfer: byOldest,
+  retur: byOldest,
   hold: byOldest,
   wait: (a, b) => Number(!!b.isPinned) - Number(!!a.isPinned) || byOldest(a, b),
   resi: score((o) => getShippingPriorityScore(getOrderResi(o), o)),

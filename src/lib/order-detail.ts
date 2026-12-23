@@ -5,6 +5,7 @@ import { AUTO_SHIP_LABELS } from './auto-ship';
 import { isIopenManualCandidate } from './iopen-order';
 import { ageDays, getOrderDateMs, getShippedDateMs, getTimestampMs, isShippingDateFuture, shortDate } from './order-dates';
 import { getOrderResi, getResiSource, isPendingOrder, type MissingBook } from './sales-queue';
+import { isKu, isSk, isUnbilled, tagCode } from './wrong-ship';
 import { askedDate, draftIssue, mainAction, menuActions, orderSteps, type ActionOptions, type Row, type RowAction, type Step } from './sales-row-view';
 
 const MARKETPLACES = ['Shopee', 'Tokopedia', 'TikTok Shop', 'Lazada'];
@@ -96,6 +97,7 @@ export const orderReason = ({ order: o, group, entry }: Row, { purchaseOrders, s
           : 'Stoknya ada dan disisihkan. Begitu diterima, langsung Siap dikemas.',
       };
     }
+    case 'retur': return { tone: 'warn', head: 'Menunggu resi return.', text: 'Bukunya masih di pembeli. Isi nomor order dan resinya, lalu order ini pindah sendiri ke Return.' };
     case 'hold':
       switch (entry?.hold) {
         case 'pin': return { tone: 'warn', head: 'Di-pin.', text: 'Stoknya ada. Lepas pin supaya bisa dikemas.' };
@@ -125,11 +127,13 @@ export const orderReason = ({ order: o, group, entry }: Row, { purchaseOrders, s
       return { tone: 'ok', head: `Menunggu diambil pembeli${sent > 0 ? `, sudah ${sent} hari` : ''}.`, text: 'Tandai selesai setelah paketnya diambil.' };
     }
     case 'done': {
-      const money = !canViewAmount || !o.paymentStatus ? '' : o.paymentStatus === 'paid' ? 'Uangnya sudah tercatat masuk.' : 'Uangnya belum lunas di Piutang.';
+      const money = isUnbilled(o) ? 'Kiriman ini tidak ditagih.' : !canViewAmount || !o.paymentStatus ? '' : o.paymentStatus === 'paid' ? 'Uangnya sudah tercatat masuk.' : 'Uangnya belum lunas di Piutang.';
       return { tone: 'ok', head: 'Order selesai.', text: money };
     }
-    case 'back': return { tone: 'bad', head: 'Tidak diambil pembeli.', text: 'Tandai Sudah diambil setelah paketnya kembali ke kamu.' };
+    case 'back': if (isSk(o)) return { tone: 'warn', head: 'Buku salah kirim sedang kembali.', text: 'Tandai Sudah diambil setelah bukunya sampai. Stoknya baru bertambah waktu itu.' };
+      return { tone: 'bad', head: 'Tidak diambil pembeli.', text: 'Tandai Sudah diambil setelah paketnya kembali ke kamu.' };
     case 'cancel':
+      if (isSk(o)) return o.precedingStatus === 'returned' ? { tone: 'ok', head: 'Buku sudah kembali.', text: 'Stoknya sudah bertambah.' } : { tone: 'bad', head: 'Dibatalkan.', text: `Pilihan di ${tagCode(o.wrongShipOf!.code)} sudah diganti.` };
       if (o.tertinggalCancelApplied) return { tone: 'bad', head: 'Dibatalkan.', text: 'Buku tertinggal ini tidak jadi dikirim.' };
       return { tone: 'bad', head: 'Dibatalkan.', text: o.precedingStatus === 'returned' ? `Paketnya tidak diambil pembeli dan sudah kembali${o.diambilAt ? ` ${shortDate(getTimestampMs(o.diambilAt), now)}` : ''}.` : '' };
   }
@@ -137,7 +141,7 @@ export const orderReason = ({ order: o, group, entry }: Row, { purchaseOrders, s
 
 /** Perjalanan order. Order yang dibatalkan setelah paketnya kembali ditulis lengkap sampai paketnya diambil. */
 export const detailSteps = (o: SalesOrder, author: string, now?: number): Step[] => {
-  const steps = o.status === 'cancelled' && o.precedingStatus === 'returned'
+  const steps = o.status === 'cancelled' && o.precedingStatus === 'returned' && !isSk(o)
     ? [...orderSteps({ ...o, status: 'returned' }, now).map((s): Step => ({ ...s, state: 'done' })), { label: 'Paket kembali', date: shortDate(getTimestampMs(o.diambilAt || o.cancelledAt), now), state: 'now' as const }]
     : orderSteps(o, now);
   return steps.map((s, i) => (i === 0 && author ? { ...s, date: [s.date, `oleh ${author}`].filter(Boolean).join(', ') } : s));
@@ -228,7 +232,7 @@ export const detailFacts = (o: SalesOrder, { courier, unpaidTransfer, bankAccoun
         copyable('Nomor order', text(o.orderNumber)),
         ...[iopenFact(o)].filter((f): f is DetailFact => !!f),
         copyable('Nama akun', text(o.customerName) ? account : '', false),
-        { label: 'Bayar', value: o.paymentMethod === 'Transfer' ? (unpaidTransfer ? 'Transfer, belum lunas' : 'Transfer, lunas') : text(o.paymentMethod), tone: unpaidTransfer ? 'amber' : undefined },
+        { label: 'Bayar', value: isKu(o) ? 'Tidak ditagih, kirim ulang' : isSk(o) ? 'Tidak ditagih' : o.paymentMethod === 'Transfer' ? (unpaidTransfer ? 'Transfer, belum lunas' : 'Transfer, lunas') : text(o.paymentMethod), tone: unpaidTransfer ? 'amber' : undefined },
         { label: 'Platform order', value: text(o.platformOrder) },
         { label: 'Campaign', value: text(o.orderType) },
         ...tail,
@@ -260,7 +264,7 @@ export const detailActions = (row: Row, { canEdit, canIncome, isOwner }: DetailA
   const processed = !!o.status && o.status !== 'draft';
   const pending = !processed;
   const extra: (RowAction | false)[] = canEdit ? [
-    processed && isOwner && { key: 'edit', label: 'Edit data order' },
+    processed && isOwner && !isSk(o) && { key: 'edit', label: 'Edit data order' },
     pending && isIopenManualCandidate(o) && { key: 'iopenTry', label: 'Latihan order iOPEN' },
     o.status === 'confirmed' && (o.items || []).length > 1 && { key: 'split', label: 'Kirim sebagian' },
     canDropLeftover(o) && { key: 'dropLeft', label: 'Tidak jadi dikirim', danger: true },

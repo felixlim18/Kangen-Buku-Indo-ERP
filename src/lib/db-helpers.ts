@@ -22,6 +22,7 @@ import {
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './firebase';
 import { logSo } from './so-activity';
+import { EXTRA_PAY_REF, EXTRA_REFUND_REF, heldLines, isKu, isSk, isUnbilled, returnBlock, revertBlock, removeBlock, WRONG_SHIP_REF } from './wrong-ship';
 import { suppliesReverted, suppliesShipped } from './supplies-posting';
 import { 
   Book, 
@@ -599,6 +600,10 @@ export async function completeSalesOrderTransaction(
       )
     );
     const shippedJournalRefs = shippedJournalSnap.docs.map(doc => doc.ref);
+    // Salah kirim memindahkan buku masuk dan keluar 1202 sesudah jurnal kirim: modal SO ini = saldo 1202 seluruh jurnalnya
+    const wrongShipRefs = (await getDocs(
+      query(collection(db, 'journalEntries'), where('refId', '==', orderId), where('refType', '==', WRONG_SHIP_REF))
+    )).docs.map(doc => doc.ref);
 
     // Ensure standard Revenue (4100) and Beban Hadiah Pelanggan (5310) exists
     await ensureAutoAccountExists(AUTO_ACCOUNTS.REVENUE);
@@ -625,6 +630,7 @@ export async function completeSalesOrderTransaction(
       if (order.status !== 'shipped' && order.status !== 'confirmed') {
         throw new Error('Order is not in shipped or confirmed status');
       }
+      if (isSk(order)) throw new Error('Order ini berisi buku yang harus kembali, jadi tidak bisa Selesai. Isi resi returnnya.');
 
       // isUnpaid diturunkan otomatis dari paymentMethod, bukan pilihan manual:
       // COD -> masuk Piutang Usaha (belum dibayar saat barang dikirim).
@@ -663,8 +669,16 @@ export async function completeSalesOrderTransaction(
         }
       }
 
+      if (wrongShipRefs.length > 0) {
+        lockedCogsAmount = 0;
+        for (const ref of [...shippedJournalRefs, ...wrongShipRefs]) {
+          const lines: any[] = (await transaction.get(ref)).data()?.lines || [];
+          lockedCogsAmount += lines.reduce((n, l) => n + (l.accountCode === '1202' ? (l.debit || 0) - (l.credit || 0) : 0), 0);
+        }
+      }
+
       // Fallback to order items' cogsSnapshot if the journal is not found or has 0
-      if (lockedCogsAmount === 0) {
+      if (lockedCogsAmount === 0 && wrongShipRefs.length === 0) {
         lockedCogsAmount = (order.items || []).reduce((acc, it) => 
           new Decimal(acc).plus(new Decimal(it.cogsSnapshot || 0).mul(it.qty)).toNumber(), 0);
       }
@@ -775,8 +789,11 @@ export async function completeSalesOrderTransaction(
         }
         journalADesc = `Sales Order [${order.orderCode} - Barang Selesai (Lunas)]`;
       }
+      // Uang selisih salah kirim yang sudah dicatat sebelum Selesai ikut menjadi pendapatan
+      journalALines.push(...heldLines(order));
 
-      transaction.set(journalARef, {
+      // Kirim ulang tidak ditagih: tidak ada pendapatan yang dicatat
+      if (!isKu(order)) transaction.set(journalARef, {
         id: journalAId,
         date: Timestamp.now(),
         description: journalADesc,
@@ -797,7 +814,8 @@ export async function completeSalesOrderTransaction(
         { account: 'Inventory in Delivery', accountCode: '1202', debit: 0, credit: lockedCogsAmount }
       ];
 
-      transaction.set(journalBRef, {
+      // Semua bukunya dikirim lewat -KU: tidak ada modal di SO ini
+      if (lockedCogsAmount !== 0 || wrongShipRefs.length === 0) transaction.set(journalBRef, {
         id: journalBId,
         date: Timestamp.now(),
         description: `Sales Order ${order.orderCode} - Barang Selesai`,
@@ -852,6 +870,7 @@ export async function completeSalesOrderTransaction(
 
       // Decrement shippedStock in inventory
       for (const item of order.items || []) {
+        if (item.sentVia) continue;
         const entry = invSnapsMap.get(item.bookId);
         if (entry && entry.snap.exists()) {
           const invData = entry.snap.data() as InventoryRecord;
@@ -878,7 +897,7 @@ export async function completeSalesOrderTransaction(
  * Handles Reversal of Sales Order (Return / Cancel) with physical inventory options
  */
 /** Jurnal penerimaan uang dari pembeli (dan pengembaliannya): tidak boleh ikut terhapus saat status order dibalik. */
-const PAYMENT_REF_TYPES = ['sales_order_payment', 'sales_order_transfer_payment', 'sales_order_transfer_refund'];
+const PAYMENT_REF_TYPES = ['sales_order_payment', 'sales_order_transfer_payment', 'sales_order_transfer_refund', EXTRA_PAY_REF, EXTRA_REFUND_REF];
 
 /**
  * Uang order yang ikut diselesaikan dalam transaksi pembatalan yang sama (Penerimaan Transfer: kembalikan uang
@@ -934,6 +953,9 @@ export async function reverseSalesOrderTransaction(
       if (originalStatus === 'cancelled') {
         throw new Error('Sales order is already cancelled');
       }
+      // Salah kirim harus dibereskan dari jendelanya sendiri, supaya stok dan SO kirim ulangnya ikut
+      const wrongShip = originalStatus === 'returned' ? '' : targetStatus === 'returned' || targetStatus === 'cancelled' ? removeBlock(order) || returnBlock(order) : revertBlock(order);
+      if (wrongShip) throw new Error(wrongShip);
 
       // ── PHASE 1: ALL READS FIRST ──────────────────────────
       const journalSnaps = [];
@@ -1294,6 +1316,8 @@ export async function revertCompletedSalesOrderToShipped(
       if (order.status !== 'completed') {
         throw new Error('Sales order is not in completed status');
       }
+      const corrected = revertBlock(order);
+      if (corrected) throw new Error(corrected);
 
       // Check order's completedAt date against closed periods as well
       if (order.completedAt && isPeriodClosed(order.completedAt, closedPeriods)) {
@@ -1327,7 +1351,7 @@ export async function revertCompletedSalesOrderToShipped(
       const keptPaid = order.amountPaid || 0;
       const updateData = {
         status: 'shipped',
-        paymentStatus: keptPaid >= (order.totalPrice || 0) - 5 && keptPaid > 0 ? 'paid' : keptPaid > 0 ? 'partial' : 'unpaid',
+        paymentStatus: isUnbilled(order) ? 'paid' : keptPaid >= (order.totalPrice || 0) - 5 && keptPaid > 0 ? 'paid' : keptPaid > 0 ? 'partial' : 'unpaid',
         isUnpaid: false,
         amountPaid: keptPaid,
         completedAt: null,
@@ -1351,6 +1375,7 @@ export async function revertCompletedSalesOrderToShipped(
 
       // Increment shippedStock in inventory
       for (const item of order.items || []) {
+        if (item.sentVia) continue;
         const invSnap = invSnapsMap.get(item.bookId);
         if (invSnap && invSnap.exists()) {
           const invRef = doc(db, 'inventory', item.bookId);

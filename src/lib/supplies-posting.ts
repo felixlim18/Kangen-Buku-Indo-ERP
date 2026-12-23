@@ -1,5 +1,6 @@
 // Perlengkapan menulis ke Firestore: beli, terima, hitung stok, isi paket, dan pemotongan stok waktu order dikirim.
 // Hitungannya di supplies.ts. Semua melempar Error berbahasa Indonesia, kecuali pemotongan otomatis (hanya dicatat di console).
+import { isSk } from './wrong-ship';
 import { collection, doc, getDoc, getDocs, query, runTransaction, setDoc, Timestamp, updateDoc, where, type Transaction } from 'firebase/firestore';
 import type { SalesOrder } from '../types';
 import { logActivity } from './activity-logger';
@@ -246,7 +247,7 @@ export async function useSuppliesFor(orderId: string): Promise<boolean> {
   const rule = readRule((await getDoc(ruleRef())).data());
   if (!rule?.on) return false;
   const ref = doc(db, 'salesOrders', orderId), first = (await getDoc(ref)).data() as SalesOrder | undefined;
-  const skip = (o?: SalesOrder) => !o || o.isDraft || !!o.suppliesUsed || !SENT.includes(o.status) || (o.status !== 'confirmed' && getShippedDateMs(o) < rule.since);
+  const skip = (o?: SalesOrder) => !o || o.isDraft || isSk(o) || !!o.suppliesUsed || !SENT.includes(o.status) || (o.status !== 'confirmed' && getShippedDateMs(o) < rule.since);
   if (skip(first)) return false;
   const closed = await closedPeriods(), sentDay = first!.status === 'confirmed' ? dayKey(Date.now()) : dayKey(getTimestampMs(first!.shippedAt) || Date.now());
   const day = isPeriodClosed(sentDay, closed) ? dayKey(Date.now()) : sentDay;
@@ -307,7 +308,7 @@ export async function catchUpSupplies(): Promise<void> {
   if (!rule?.on) return;
   const from = Math.max(rule.since, Date.now() - 14 * 86_400_000);
   const snap = await getDocs(query(collection(db, 'salesOrders'), where('shippedAt', '>=', Timestamp.fromMillis(from))));
-  for (const d of snap.docs) if (!d.data().suppliesUsed && SENT.includes(d.data().status)) void suppliesShipped(d.id);
+  for (const d of snap.docs) if (!d.data().suppliesUsed && !isSk(d.data() as SalesOrder) && SENT.includes(d.data().status)) void suppliesShipped(d.id);
   await queue;
 }
 /** Dipakai uji: tunggu antrean kosong */

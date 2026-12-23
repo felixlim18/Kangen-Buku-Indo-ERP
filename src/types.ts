@@ -47,6 +47,11 @@ export interface SalesOrderItem {
   markedTertinggal?: boolean; // flag if item was left behind / split to child SO
   tertinggalPriceMoved?: boolean; // harga item tertinggal ikut pindah ke SO sisa (opsi "Harga dipisah"), tidak dihitung di total SO ini
   tertinggalCancelled?: boolean;  // item tertinggal tidak jadi dikirim (SO sisa di-cancel), tidak dihitung di total SO ini
+  // Salah kirim (lib/wrong-ship.ts). sentVia dan chargeOnly selalu bersama markedTertinggal: barisnya tidak keluar dari SO ini
+  sentVia?: string;           // kode SO yang mengirim buku ini (-KU)
+  chargeOnly?: boolean;       // hanya tagihan, bukan buku ("Kekurangan Buku B" di SO -BL)
+  fromWrongShip?: boolean;    // buku yang salah terkirim, jadi milik pembeli (gift atau dibeli)
+  replaces?: string;          // judul buku yang digantikan
   // Skenario C: komisi per-item (diinput manual di BusinessPartner tab)
   itemKomisiMode?: 'persen' | 'nominal'; // 'persen' = % dari lineTotal, 'nominal' = NT$ per unit
   itemKomisiValue?: number;              // nilai komisi
@@ -86,6 +91,55 @@ export interface LogisticsConfig {
   name: string;
   hidden?: boolean;
   createdAt?: any;
+}
+
+export type WrongShipChoice = 'gift' | 'return' | 'buy';
+/** Selisih harga waktu buku yang salah dibeli: lebih mahal (store/transfer/bl), lebih murah (bl/keep/refund) */
+export type WrongShipDiff = 'same' | 'store' | 'transfer' | 'bl' | 'keep' | 'refund';
+export interface WrongShipBook {
+  bookId: string;
+  bookName: string;
+  bookCover: string;
+  qty: number;
+  price: number; // harga satuan, sen
+  cost: number;  // modal satuan, sen
+}
+/** Satu kejadian salah kirim, disimpan di SO induk */
+export interface WrongShip {
+  id: string;
+  choice: WrongShipChoice;
+  /** Buku yang seharusnya dikirim: baris ke berapa di `before.items`, dan berapa */
+  wanted: { index: number; qty: number; bookId: string; bookName: string }[];
+  sent: WrongShipBook[];
+  diff: WrongShipDiff;
+  /** Isi SO induk sebelum kejadian ini, untuk Batalkan dan Ganti pilihan */
+  before: { items: SalesOrderItem[]; subtotal: number; discount: number; discountNote: string; separateCents: number };
+  sk?: { id: string; code: string } | null;
+  ku?: { id: string; code: string } | null;
+  bl?: { id: string; code: string } | null;
+  /** -SK sudah ditandai Sudah diambil */
+  returned?: boolean;
+  at: any;
+  by: string;
+}
+/** Uang selisih harga salah kirim, di luar total SO. extra = pembeli menambah, refund = kelebihan dikembalikan */
+export interface ExtraBill {
+  id: string;
+  /** WrongShip.id yang membuatnya */
+  of: string;
+  kind: 'extra' | 'refund';
+  cents: number;
+  /** Buku yang selisihnya ditagih */
+  label: string;
+  status: 'open' | 'paid';
+  at: any;
+  date?: string;
+  cash?: '1101' | '1102';
+  rp?: number;
+  note?: string;
+  journalId?: string;
+  /** Akun lawan kas waktu dicatat: 2110 sebelum SO Selesai, 4100 sesudahnya */
+  held?: '2110' | '4100';
 }
 
 export interface SalesOrder {
@@ -148,6 +202,17 @@ export interface SalesOrder {
   tertinggalCancelApplied?: boolean; // SO sisa sudah diproses "Tidak jadi dikirim" (SO awal sudah dikurangi)
   isMarketplaceRefunded?: boolean; // Flag if marketplace refund journal has been processed for missing item
   refundJournalId?: string;   // Linked journal ID for marketplace refund
+  // Salah kirim
+  wrongShip?: WrongShip | null;       // kejadian terakhir di SO induk
+  wrongShipHistory?: WrongShip[];     // kejadian sebelumnya
+  /** SO ini dibuat dari salah kirim: sk = harus kembali, ku = kirim ulang gratis, bl = beli lagi */
+  wrongShipOf?: { id: string; code: string; role: 'sk' | 'ku' | 'bl' };
+  returnShipping?: boolean;           // -SK: ongkir returnnya ditanggung toko
+  discountNote?: string;
+  separateCents?: number;             // bagian harga yang dibayar terpisah (extraBills), tidak termasuk totalPrice
+  extraBills?: ExtraBill[];
+  extraLocked?: boolean;              // uang selisih dibalik sesudah Selesai: status tidak boleh mundur
+  completedItems?: SalesOrderItem[] | null; // isi SO waktu Selesai, kalau isinya dikoreksi sesudahnya
   shippedAt?: any;
   returnedAt?: any;
   diambilAt?: any;

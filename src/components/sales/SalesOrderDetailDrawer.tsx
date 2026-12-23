@@ -26,6 +26,8 @@ import { SalesOrder, Book } from '../../types';
 import { formatDiscount, formatNTD } from '../../lib/decimal-utils';
 import { nominalNote } from '../../lib/receivables';
 import { getEffectiveOrderLogistics } from '../../lib/sales-logistics-utils';
+import { isSk, isUnbilled, isWaitingReturn, itemNote, startBlock } from '../../lib/wrong-ship';
+import { WrongTag } from './wrong-ship/WrongShipPart';
 
 interface SalesOrderDetailDrawerProps {
   order: SalesOrder | null;
@@ -46,6 +48,9 @@ interface SalesOrderDetailDrawerProps {
   onPreviewImage?: (image: { url: string; title?: string }) => void;
   onOpenRecommendations?: (recoData: { bookIds: string[]; categories: string[] }) => void;
   onPrintInvoice?: (order: SalesOrder) => void;
+  onWrong?: (kind: 'start' | 'resi', order: SalesOrder) => void;
+  /** Bagian Salah Kirim, kosong kalau ordernya tidak pernah salah kirim */
+  wrongPart?: React.ReactNode;
 }
 
 export const SalesOrderDetailDrawer: React.FC<SalesOrderDetailDrawerProps> = ({
@@ -67,6 +72,8 @@ export const SalesOrderDetailDrawer: React.FC<SalesOrderDetailDrawerProps> = ({
   onPreviewImage,
   onOpenRecommendations,
   onPrintInvoice,
+  onWrong,
+  wrongPart,
 }) => {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
@@ -149,7 +156,7 @@ export const SalesOrderDetailDrawer: React.FC<SalesOrderDetailDrawerProps> = ({
     return { label: 'Direct', bg: 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800' };
   };
 
-  const statusBadge = getStatusBadge(order.status);
+  const statusBadge = isWaitingReturn(order) ? { ...getStatusBadge('returned'), label: 'Menunggu resi return' } : getStatusBadge(order.status);
   const categoryBadge = getCategoryBadge(order);
   const totalQty = order.items?.reduce((sum, item) => sum + (Number(item.qty) || 0), 0) || 0;
   const rawCode = order.orderCode || '';
@@ -161,7 +168,7 @@ export const SalesOrderDetailDrawer: React.FC<SalesOrderDetailDrawerProps> = ({
   const phoneFormatted = order.phoneNumber?.trim() || '–';
   const logisticsFormatted = getEffectiveOrderLogistics(order, availableLogistics, '–');
   const pickupDetailsFormatted = order.pickupDetails?.trim() || '–';
-  const paymentMethodFormatted = order.paymentMethod?.trim() || '–';
+  const paymentMethodFormatted = isUnbilled(order) ? 'Tidak ditagih' : order.paymentMethod?.trim() || '–';
   const platformOrderFormatted = order.platformOrder?.trim() || '–';
   const sumberCampaignFormatted = order.orderType?.trim() || '–';
   const orderNumberFormatted = order.orderNumber?.trim() || '–';
@@ -255,6 +262,7 @@ export const SalesOrderDetailDrawer: React.FC<SalesOrderDetailDrawerProps> = ({
                   <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10.5px] font-semibold border ${categoryBadge.bg}`}>
                     {categoryBadge.label}
                   </span>
+                  <span className="kbi-sd-theme"><WrongTag order={order} /></span>
                 </div>
                 <p className="text-xs text-neutral-500 dark:text-neutral-400 truncate mt-0.5">
                   {order.customerName || order.platformChannel || 'Tanpa Nama'} · {orderDateFormatted}
@@ -533,7 +541,7 @@ export const SalesOrderDetailDrawer: React.FC<SalesOrderDetailDrawerProps> = ({
                           </span>
                           {isTertinggal && (
                             <span className="px-1.5 py-0.2 rounded text-[9.5px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
-                              Tertinggal
+                              {itemNote(it) || 'Tertinggal'}
                             </span>
                           )}
                           {it.tertinggalCancelled && (
@@ -593,8 +601,11 @@ export const SalesOrderDetailDrawer: React.FC<SalesOrderDetailDrawerProps> = ({
                   {formatNTD(order.totalPrice)}
                 </span>
               </div>
+              {!!order.discountNote && <p className="text-neutral-500 dark:text-neutral-400">{order.discountNote}</p>}
               {nominalNote(order) && <p className="text-neutral-500 dark:text-neutral-400">{nominalNote(order)}</p>}
             </div>
+
+            {wrongPart}
 
             {/* 4. Timeline Status */}
             {timelineEvents.length > 0 && (
@@ -626,7 +637,7 @@ export const SalesOrderDetailDrawer: React.FC<SalesOrderDetailDrawerProps> = ({
           </div>
 
           {/* Sticky Bottom Action Bar */}
-          <div data-vaul-no-drag className="flex-shrink-0 bg-white dark:bg-neutral-900 border-t border-neutral-200/80 dark:border-neutral-800 p-3 pb-[calc(12px+env(safe-area-inset-bottom,0px))] flex items-center gap-2">
+          <div data-vaul-no-drag className="flex-shrink-0 bg-white dark:bg-neutral-900 border-t border-neutral-200/80 dark:border-neutral-800 p-3 pb-[calc(12px+env(safe-area-inset-bottom,0px))] flex items-center flex-wrap gap-2">
             {/* Cetak */}
             {onPrintInvoice && (
               <button
@@ -669,8 +680,18 @@ export const SalesOrderDetailDrawer: React.FC<SalesOrderDetailDrawerProps> = ({
               </button>
             )}
 
+            {isStaffValue && onWrong && (isWaitingReturn(order) || !startBlock(order)) && (
+              <button
+                type="button"
+                onClick={() => onWrong(isWaitingReturn(order) ? 'resi' : 'start', order)}
+                className="h-11 px-3 rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 text-xs font-bold flex items-center justify-center active:scale-95 transition cursor-pointer whitespace-nowrap"
+              >
+                {isWaitingReturn(order) ? 'Isi resi return' : 'Salah kirim'}
+              </button>
+            )}
+
             {/* Edit Metadata */}
-            {role === 'owner' && onEditOrder && (
+            {role === 'owner' && onEditOrder && !isSk(order) && (
               <button
                 type="button"
                 onClick={() => {
@@ -685,8 +706,8 @@ export const SalesOrderDetailDrawer: React.FC<SalesOrderDetailDrawerProps> = ({
             )}
 
             {/* Selesai & Return for Shipped */}
-            {isStaffValue && (order.status === 'shipped' || order.status === 'confirmed') && onOpenSelesaiConfirm && onTransitionToReturned && (
-              <div className="flex-1 flex gap-2">
+            {isStaffValue && (order.status === 'shipped' || order.status === 'confirmed') && !isSk(order) && onOpenSelesaiConfirm && onTransitionToReturned && (
+              <div className="flex-1 min-w-[190px] flex gap-2">
                 <button
                   type="button"
                   onClick={() => {
@@ -712,7 +733,7 @@ export const SalesOrderDetailDrawer: React.FC<SalesOrderDetailDrawerProps> = ({
             )}
 
             {/* Close Button fallback for full width if no primary state actions */}
-            {!(isStaffValue && (order.status === 'shipped' || order.status === 'confirmed')) && (
+            {!(isStaffValue && (order.status === 'shipped' || order.status === 'confirmed') && !isSk(order)) && (
               <button
                 type="button"
                 onClick={onClose}

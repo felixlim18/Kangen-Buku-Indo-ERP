@@ -4,6 +4,7 @@ import React, { useMemo, useState } from 'react';
 import type { SalesOrder } from '../types';
 import type { Kas } from '../lib/bank-kas';
 import { formatInputWithCommas } from '../lib/decimal-utils';
+import './sales/wrong-ship/WrongShip.css';
 import { ntExact, ongkirOpen, ongkirPayments, ongkirSince, shortDay, type OngkirPayment, type OngkirRow } from '../lib/expense-list';
 import { cancelOngkir, deleteOngkirNote, payManualOngkir, payOngkir } from '../lib/expense-posting';
 import { shortDate } from '../lib/order-dates';
@@ -98,7 +99,7 @@ export function OngkosKirimTab({ setTab, can }: ExpensePageProps) {
                           return (
                             <tr key={r.id} data-on={on || undefined}>
                               <td><input type="checkbox" aria-label={`Pilih ${r.code}`} checked={on} disabled={v === ''} onChange={() => setOff({ ...off, [r.id]: on })} /></td>
-                              <th scope="row"><b className="kbi-sd-num kbi-sd-cut">{r.code}</b><span className="kbi-sd-sub kbi-sd-cut">{[r.who, mobile ? r.kurir : ''].filter(Boolean).join(', ')}</span></th>
+                              <th scope="row"><b className="kbi-sd-num kbi-sd-cut">{r.code}</b>{r.tag && <span className="kbi-ws-tag" data-tag="amber">{r.tag}</span>}<span className="kbi-sd-sub kbi-sd-cut">{[r.who, mobile ? r.kurir : ''].filter(Boolean).join(', ')}</span></th>
                               <td className="x2">
                                 <span className="kbi-sd-cut">{r.kurir || '–'}</span>
                                 {r.saved && !r.soId && !r.resi ? <button type="button" className="kbi-sd-link" disabled={desk.busy} onClick={() => desk.confirm({ title: 'Hapus catatan ini?', body: `${r.code}. Belum dibayar, jadi kas tidak berubah.`, yes: 'Hapus', no: 'Tidak jadi', danger: true, run: () => { void desk.track('Catatan dihapus', () => deleteOngkirNote(r)); } })}>Hapus catatan</button> : <span className="kbi-sd-sub kbi-sd-num kbi-sd-cut">{r.resi}</span>}

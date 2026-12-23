@@ -11,6 +11,8 @@ import { detailActions, detailFacts, detailSteps, isMarketplaceOrder, orderReaso
 import { isPendingOrder } from '../../../lib/sales-queue';
 import { displayCode, displayName, GROUP_STATUS, missingText, type ActionKey, type Row, type RowAction } from '../../../lib/sales-row-view';
 import type { RowView } from './OrderRow';
+import { itemNote } from '../../../lib/wrong-ship';
+import { WrongShipPart, WrongTag, type WrongShipPartProps } from '../wrong-ship/WrongShipPart';
 import { BigWindow, Cover, Menu } from './parts';
 import './OrderWindows.css';
 
@@ -30,6 +32,8 @@ interface OrderDetailProps {
   menuOpen: boolean;
   /** Jendela lain sedang di depannya */
   covered: boolean;
+  onWrong: WrongShipPartProps['onAct'];
+  onOpenOrder: WrongShipPartProps['onOpenOrder'];
   onCopy: (text: string, label: string) => void;
   onPreview: (image: { url: string; title: string }) => void;
   onOpenCode: (orderCode: string) => void;
@@ -56,7 +60,8 @@ export const OrderDetail: React.FC<OrderDetailProps> = (props) => {
   const status = GROUP_STATUS[group];
   const reason = orderReason(row, { purchaseOrders, stockReady, canShip, canViewAmount });
   const groups = detailFacts(o, { courier: view.courierOf(o), unpaidTransfer, bankAccount: props.bankAccount, name });
-  const actions = detailActions(row, { canEdit, canIncome, isOwner: props.isOwner });
+  const all = detailActions(row, { canEdit, canIncome, isOwner: props.isOwner });
+  const actions = { ...all, more: all.more.filter((a) => a.key !== 'wrongChange' && a.key !== 'wrongCancel') };
   const past = useMemo(() => buyerHistory(orders, o), [orders, o]);
 
   const items = o.items || [];
@@ -73,6 +78,7 @@ export const OrderDetail: React.FC<OrderDetailProps> = (props) => {
             <span className="kbi-sd-num">{displayCode(o)}</span>
             <button type="button" className="kbi-sd-link" aria-label="Salin kode order" onClick={() => onCopy(displayCode(o), 'Kode order')}>Salin</button>
             <span className="kbi-sd-chip" data-tone={status.tone}>{status.label}</span>
+            <WrongTag order={o} />
             {o.isMarketplaceRefunded && <span className="kbi-sd-chip" data-tone="return">Sudah di-refund</span>}
           </div>
           <h2 id="kbi-sd-detail-title">{name}</h2>
@@ -99,10 +105,11 @@ export const OrderDetail: React.FC<OrderDetailProps> = (props) => {
             <ul className="kbi-sd-detail__books">
               {items.map((it, i) => {
                 const cover = it.bookCover || props.coverOfBook(it.bookId);
-                const out = it.tertinggalCancelled ? 'Tidak jadi dikirim' : it.markedRefund ? 'Di-refund' : it.markedTertinggal ? 'Tidak ikut dikirim' : '';
-                const short = out ? undefined : entry?.missing.find((m) => m.bookId === it.bookId);
+                const from = itemNote(it, o);
+                const out = from ? '' : it.tertinggalCancelled ? 'Tidak jadi dikirim' : it.markedRefund ? 'Di-refund' : it.markedTertinggal ? 'Tidak ikut dikirim' : '';
+                const short = out || from ? undefined : entry?.missing.find((m) => m.bookId === it.bookId);
                 const unknown = it.bookId === 'unknown';
-                const note = out || (unknown ? 'Belum cocok dengan katalog' : short ? missingText(short) : isPendingOrder(o) && stockReady && !o.isDraft ? 'Stok ada' : '');
+                const note = from || out || (unknown ? 'Belum cocok dengan katalog' : short ? missingText(short) : isPendingOrder(o) && stockReady && !o.isDraft ? 'Stok ada' : '');
                 return (
                   <li key={`${it.bookId}-${i}`} className={out ? 'is-out' : undefined}>
                     {cover
@@ -122,8 +129,10 @@ export const OrderDetail: React.FC<OrderDetailProps> = (props) => {
             </ul>
             {canViewAmount && (
               <div className="kbi-sd-totals kbi-sd-num">
-                {(!!o.discount || !!o.platformFee) && <div><span>Subtotal</span><span>{formatNTDShort(subtotal)}</span></div>}
+                {(!!o.discount || !!o.platformFee || !!o.separateCents) && <div><span>Subtotal</span><span>{formatNTDShort(subtotal)}</span></div>}
+                {!!o.separateCents && <div><span>Dibayar terpisah</span><span>−{formatNTDShort(o.separateCents)}</span></div>}
                 {!!o.discount && <div><span>Diskon</span><span>{formatDiscount(o.discount).replace(/\.00$/, '')}</span></div>}
+                {!!o.discountNote && <p className="kbi-sd-sub">{o.discountNote}</p>}
                 {!!o.platformFee && (
                   <>
                     <div><span>Dibayar pembeli</span><span>{formatNTDShort((o.totalPrice || 0) + o.platformFee)}</span></div>
@@ -134,6 +143,7 @@ export const OrderDetail: React.FC<OrderDetailProps> = (props) => {
                 {nominalNote(o) && <p className="kbi-sd-sub">{nominalNote(o)}</p>}
               </div>
             )}
+            <WrongShipPart order={o} orders={orders} canEdit={canEdit} canIncome={canIncome} canViewAmount={canViewAmount} onAct={props.onWrong} onOpenOrder={props.onOpenOrder} />
             {past && <div className="kbi-sd-detail__past"><h3>Riwayat pembeli</h3><p>{past}</p></div>}
           </section>
 

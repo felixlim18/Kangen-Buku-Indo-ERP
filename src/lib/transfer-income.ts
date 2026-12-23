@@ -1,9 +1,10 @@
 // Aturan Penerimaan Transfer tanpa Firestore dan React: daftar order, riwayat uang masuk, hitungan terima transfer
 // (pembulatan rupiah, kurang, lebih), dan rencana pengembalian uang. Yang menulis ke Firestore: transfer-posting.ts.
 // Semua jumlah NT$ dalam sen. Selisih apa pun (pembulatan rupiah, kurang yang dianggap lunas, lebih) masuk 5500 Beban Lain-lain.
-import type { SalesOrder } from '../types';
+import type { ExtraBill, SalesOrder } from '../types';
 import { getOrderDateMs, getTimestampMs } from './order-dates';
 import { displayCode, displayName } from './sales-row-view';
+import { EXTRA_PAY_REF, EXTRA_REFUND_REF, isUnbilled } from './wrong-ship';
 
 /** Sisa di bawah ini hanya pembulatan (5 sen), sama dengan isUnpaidTransferOrder */
 export const ROUNDING = 5;
@@ -24,6 +25,8 @@ export interface TransferOrder {
   channel: string;
   via: string;
   status: string;
+  /** Ditagih lewat transfer. False = SO COD yang hanya punya uang selisih salah kirim, atau kirim ulang yang tidak ditagih */
+  billed: boolean;
   /** Draft yang belum dikonfirmasi (isDraft) */
   unconfirmed: boolean;
   total: number;
@@ -39,7 +42,7 @@ export const fromSalesOrder = (o: SalesOrder): TransferOrder => {
   const paid = o.amountPaid || 0, total = o.totalPrice || 0;
   return {
     id: o.id, code: displayCode(o), name: displayName(o), channel: o.platformChannel || (o as any).platformOrder || 'Lainnya', via: (o as any).pickupLogistics || '',
-    status: o.status || 'draft', unconfirmed: !!(o as any).isDraft, total, paid,
+    billed: o.paymentMethod === 'Transfer' && !isUnbilled(o), status: o.status || 'draft', unconfirmed: !!(o as any).isDraft, total, paid,
     settled: o.paymentStatus === 'paid' || paid >= total - ROUNDING,
     orderMs: getOrderDateMs(o), books: (o.items || []).map((it) => it.bookName).filter(Boolean), order: o,
   };
@@ -48,11 +51,17 @@ export const fromSalesOrder = (o: SalesOrder): TransferOrder => {
 export const leftOf = (t: Pick<TransferOrder, 'total' | 'paid'>) => Math.max(0, t.total - t.paid);
 const OPEN = ['draft', 'confirmed', 'packed', 'shipped', 'returned'];
 /** Masih bisa menerima transfer di sini. Order Return tidak ditagih lagi. */
-export const isOwing = (t: TransferOrder) => OPEN.includes(t.status) && t.status !== 'returned' && !t.settled;
+export const isOwing = (t: TransferOrder) => t.billed && OPEN.includes(t.status) && t.status !== 'returned' && !t.settled;
 /** Sudah dibayar (atau total NT$ 0) tapi belum Selesai: uangnya masih di 2110 dan bisa dikembalikan */
-export const isPaidOpen = (t: TransferOrder) => OPEN.includes(t.status) && (t.settled ? t.paid > 0 || t.total <= 0 : false);
+export const isPaidOpen = (t: TransferOrder) => t.billed && OPEN.includes(t.status) && (t.settled ? t.paid > 0 || t.total <= 0 : false);
 /** Bisa dikembalikan uangnya. Order Dikirim harus Return dulu. */
 export const canRefund = (t: TransferOrder) => t.paid > 0 && ['draft', 'confirmed', 'packed', 'returned'].includes(t.status);
+
+/** Uang selisih salah kirim: `extra` ditambah pembeli, `refund` dikembalikan ke pembeli. Total SO-nya tidak ikut berubah. */
+export interface BillRow { t: TransferOrder; bill: ExtraBill; ms: number }
+export const billRows = (orders: TransferOrder[], status: ExtraBill['status']): BillRow[] => orders.flatMap((t) => (t.order.extraBills || [])
+  .filter((b) => b.status === status && (t.status === 'shipped' || (t.status === 'completed' && status === 'open')))
+  .map((bill) => ({ t, bill, ms: getTimestampMs(bill.at) || t.orderMs }))).sort((a, b) => a.ms - b.ms);
 
 export const statusText = (t: TransferOrder): string => {
   switch (t.status) {
@@ -82,6 +91,8 @@ export interface Payment {
   refundedBy: string;
   movedFrom: string;
   createdMs: number;
+  /** Uang selisih salah kirim, bukan pembayaran total SO */
+  extra?: boolean;
 }
 
 const dayOf = (v: any): string => {
@@ -93,18 +104,19 @@ const dayOf = (v: any): string => {
 
 /** Baca jurnal penerimaan/pengembalian transfer. null kalau bukan jurnal itu. */
 export const fromJournal = (id: string, j: any): Payment | null => {
-  if (j.refType !== PAY_REF && j.refType !== REFUND_REF) return null;
+  const extra = j.refType === EXTRA_PAY_REF || j.refType === EXTRA_REFUND_REF;
+  if (!extra && j.refType !== PAY_REF && j.refType !== REFUND_REF) return null;
   const lines: any[] = j.lines || [];
   const cashLine = lines.find((l) => l.accountCode === '1101' || l.accountCode === '1102');
-  const dp = lines.filter((l) => l.accountCode === '2110');
+  const dp = lines.filter((l) => l.accountCode === '2110' || (extra && l.accountCode === '4100'));
   if (!cashLine) return null;
-  const out = j.refType === REFUND_REF;
+  const out = j.refType === REFUND_REF || j.refType === EXTRA_REFUND_REF;
   const cashCents = out ? (cashLine.credit || 0) - (cashLine.debit || 0) : (cashLine.debit || 0) - (cashLine.credit || 0);
   const credited = dp.reduce((a, l) => a + (out ? (l.debit || 0) - (l.credit || 0) : (l.credit || 0) - (l.debit || 0)), 0);
   const rp = cashLine.accountCode === '1102' ? (out ? cashLine.originalCreditIDR || 0 : cashLine.originalDebitIDR || 0) : 0;
   return {
     journalId: id, orderId: j.refId || '', kind: out ? 'out' : 'in', date: dayOf(j.date), cash: cashLine.accountCode, cashCents, credited, rp,
-    note: j.transferNote || '', refundedBy: j.refundedBy || '', movedFrom: j.movedFrom?.code || '', createdMs: getTimestampMs(j.createdAt) || 0,
+    note: j.transferNote || '', refundedBy: j.refundedBy || '', movedFrom: j.movedFrom?.code || '', createdMs: getTimestampMs(j.createdAt) || 0, ...(extra ? { extra } : {}),
   };
 };
 
@@ -113,9 +125,9 @@ export const gapOf = (p: Pick<Payment, 'credited' | 'cashCents' | 'kind'>) => (p
 /** Nilai bersih kas: masuk positif, keluar negatif */
 export const netCash = (p: Payment) => (p.kind === 'in' ? p.cashCents : -p.cashCents);
 /** Uang masuk yang belum dikembalikan: dasar pengembalian dan pemindahan */
-export const liveIns = (list: Payment[]) => list.filter((p) => p.kind === 'in' && !p.refundedBy);
+export const liveIns = (list: Payment[]) => list.filter((p) => p.kind === 'in' && !p.refundedBy && !p.extra);
 /** Boleh dihapus sebagai salah catat */
-export const canDelete = (p: Payment, t?: TransferOrder) => p.kind === 'in' && !p.refundedBy && !!t && !['completed', 'cancelled'].includes(t.status);
+export const canDelete = (p: Payment, t?: TransferOrder) => p.kind === 'in' && !p.extra && !p.refundedBy && !!t && !['completed', 'cancelled'].includes(t.status);
 
 // ===== Terima transfer =====
 export type Mode = 'tagih' | 'beban';

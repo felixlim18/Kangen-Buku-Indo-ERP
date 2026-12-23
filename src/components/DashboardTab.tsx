@@ -1,3 +1,4 @@
+import { extraNet, isUnbilled } from '../lib/wrong-ship';
 import { useLowSupplies } from '../lib/use-low-supplies';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { formatDate } from '../lib/date-utils';
@@ -432,12 +433,12 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({ setTab }) => {
 
   const todayOmsetNTD = useMemo(() => {
     return todaySalesOrders.reduce((sum, so) => {
-      const cents = typeof so.totalPrice === 'number' ? so.totalPrice : (typeof so.subtotal === 'number' ? so.subtotal : 0);
+      const cents = (typeof so.totalPrice === 'number' ? so.totalPrice : (typeof so.subtotal === 'number' ? so.subtotal : 0)) + extraNet(so);
       return sum + (cents / 100);
     }, 0);
   }, [todaySalesOrders]);
 
-  const todayTxCount = todaySalesOrders.length;
+  const todayTxCount = todaySalesOrders.filter(so => !isUnbilled(so)).length;
 
   // Yesterday's Omset for Delta
   const yesterdayOmsetNTD = useMemo(() => {
@@ -450,7 +451,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({ setTab }) => {
       return dateStr === yStr;
     });
     return yesterdayOrders.reduce((sum, so) => {
-      const cents = typeof so.totalPrice === 'number' ? so.totalPrice : (typeof so.subtotal === 'number' ? so.subtotal : 0);
+      const cents = (typeof so.totalPrice === 'number' ? so.totalPrice : (typeof so.subtotal === 'number' ? so.subtotal : 0)) + extraNet(so);
       return sum + (cents / 100);
     }, 0);
   }, [salesOrders]);
@@ -489,7 +490,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({ setTab }) => {
       });
 
       const val = dayOrders.reduce((sum, so) => {
-        const cents = typeof so.totalPrice === 'number' ? so.totalPrice : (typeof so.subtotal === 'number' ? so.subtotal : 0);
+        const cents = (typeof so.totalPrice === 'number' ? so.totalPrice : (typeof so.subtotal === 'number' ? so.subtotal : 0)) + extraNet(so);
         return sum + (cents / 100);
       }, 0);
 
@@ -513,7 +514,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({ setTab }) => {
 
   const monthlySOTotalNTD = useMemo(() => {
     return monthlySO.reduce((sum, so) => {
-      const cents = typeof so.totalPrice === 'number' ? so.totalPrice : (typeof so.subtotal === 'number' ? so.subtotal : 0);
+      const cents = (typeof so.totalPrice === 'number' ? so.totalPrice : (typeof so.subtotal === 'number' ? so.subtotal : 0)) + extraNet(so);
       return sum + (cents / 100);
     }, 0);
   }, [monthlySO]);
@@ -564,7 +565,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({ setTab }) => {
       Boolean(so.orderType && so.orderType.trim() !== '')
     );
     return attributedSO.reduce((sum, so) => {
-      const cents = typeof so.totalPrice === 'number' ? so.totalPrice : (typeof so.subtotal === 'number' ? so.subtotal : 0);
+      const cents = (typeof so.totalPrice === 'number' ? so.totalPrice : (typeof so.subtotal === 'number' ? so.subtotal : 0)) + extraNet(so);
       return sum + (cents / 100);
     }, 0);
   }, [monthlySO]);
@@ -1448,7 +1449,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({ setTab }) => {
                     <ShoppingBag className="w-4 h-4" />
                   </div>
                   <div className="font-numeric text-xl font-extrabold tracking-tight leading-none text-neutral-900 dark:text-white mt-0.5">
-                    {monthlySO.length} <span className="text-[11px] font-semibold text-neutral-500 dark:text-neutral-400">Order</span>
+                    {monthlySO.filter(so => !isUnbilled(so)).length} <span className="text-[11px] font-semibold text-neutral-500 dark:text-neutral-400">Order</span>
                   </div>
                   <div className="flex flex-col items-center leading-tight gap-0.5 mb-0.5">
                     <div className="font-numeric text-xs font-bold text-[#2b5a9e] dark:text-blue-400" title="Total Revenue">

@@ -1,3 +1,4 @@
+import { isSk } from '../lib/wrong-ship';
 import React, { useState, useMemo, useEffect } from 'react';
 import { ChevronLeft, ChevronRight, X, Copy, Check } from 'lucide-react';
 import { SalesOrder, Book } from '../types';
@@ -174,7 +175,7 @@ export const PackingChecklist: React.FC<{ onClose: () => void, salesOrders: Sale
 
   const data = useMemo(() => {
     // Filter orders with status 'shipped' only
-    const toPack = salesOrders.filter(o => o.status === 'shipped');
+    const toPack = salesOrders.filter(o => o.status === 'shipped' && !isSk(o));
     
     const grouped = new Map<string, PackingOrder[]>();
 

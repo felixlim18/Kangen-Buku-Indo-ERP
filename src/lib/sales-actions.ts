@@ -11,6 +11,8 @@ import { db } from './firebase';
 import { sanitizeResiNumber } from './sales-logistics-utils';
 import { getKemasItems, getOrderResi, getResiSource } from './sales-queue';
 import { logSoWith } from './so-activity';
+import { returnBlock, revertBlock } from './wrong-ship';
+import { markReturned } from './wrong-ship-posting';
 
 const patchOrder = (id: string, data: Record<string, unknown>) =>
   updateDoc(doc(db, 'salesOrders', id), { ...data, updatedAt: Timestamp.now() });
@@ -56,6 +58,8 @@ export const revertOrder = async (o: SalesOrder, uid: string): Promise<void> => 
   // akan menambah stok dua kali. Order lama tanpa status tidak punya langkah kembali, jadi tidak terpengaruh.
   const live = await getDoc(doc(db, 'salesOrders', o.id));
   if (live.data()?.status !== o.status) throw new Error('Statusnya sudah berubah, jadi tidak dikembalikan');
+  const no = revertBlock(live.data() as SalesOrder);
+  if (no) throw new Error(no);
   switch (o.status) {
     case 'packed': return reverseSalesOrderTransaction(o.id, uid, 'draft', 'stock');
     case 'shipped': return reverseSalesOrderTransaction(o.id, uid, 'packed', 'stock');
@@ -63,8 +67,17 @@ export const revertOrder = async (o: SalesOrder, uid: string): Promise<void> => 
     case 'returned': return patchOrder(o.id, { status: 'shipped', returnedAt: null });
     case 'cancelled':
       if (o.precedingStatus !== 'returned') return patchOrder(o.id, { status: 'draft', shipment: null });
-      return o.diambilAt ? revertDiambilToReturned(o.id, uid) : patchOrder(o.id, { status: 'returned' });
+      if (!o.diambilAt) return patchOrder(o.id, { status: 'returned' });
+      await revertDiambilToReturned(o.id, uid);
+      return markReturned(o, false);
   }
+};
+
+/** Paket tidak diambil. Order dengan salah kirim bisa punya buku atau uang yang harus dibereskan dulu. */
+export const markOrderReturned = async (o: SalesOrder): Promise<void> => {
+  const live = (await getDoc(doc(db, 'salesOrders', o.id))).data() as SalesOrder, no = returnBlock(live);
+  if (no) throw new Error(no);
+  await patchOrder(o.id, { status: 'returned', returnedAt: Timestamp.now(), precedingStatus: 'shipped' });
 };
 
 export interface BatchResult {

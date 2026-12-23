@@ -2,6 +2,7 @@
 // SalesTab (dipakai juga oleh form di HP); komponen ini memegang tampilan, pembeli lama, dan pemeriksaan sebelum simpan.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, Loader2, Minus, Plus, Search, X } from 'lucide-react';
+import { isKu, itemNote } from '../../../lib/wrong-ship';
 import type { Book, BusinessPartner, SalesOrder, SalesOrderItem } from '../../../types';
 import { isUnpaidTransferOrder } from '../../../lib/db-helpers';
 import { formatNTDShort } from '../../../lib/decimal-utils';
@@ -139,7 +140,9 @@ export const OrderForm: React.FC<OrderFormProps> = (props) => {
   const { values: v, onChange: set, cart, money, lists, orders, books, editing, lock, stockReady, stockOf, controlOf, saving } = props;
   const market = v.buyerType === 'marketplace';
   const locked = lock === 'all';
-  const fixed = lock !== 'none'; // buku dan harga
+  const processed = lock !== 'none';
+  const resend = !!editing && isKu(editing); // kirim ulang tidak ditagih: buku, harga, dan bayarnya tidak diubah di sini
+  const fixed = processed || resend; // buku dan harga
   const [tried, setTried] = useState(false);
   const [asking, setAsking] = useState(false);
   const [focus, setFocus] = useState<'' | 'buyer' | 'book'>('');
@@ -152,7 +155,7 @@ export const OrderForm: React.FC<OrderFormProps> = (props) => {
   const olds = focus === 'buyer' && !editing && !filled ? findBuyers(buyers, v.customerName) : [];
   const key = market ? '' : buyerKey({ buyerType: v.buyerType, phoneNumber: v.phone, customerPlatformName: v.customerPlatformName, platformChannel: v.channel } as SalesOrder);
   const known = key ? buyers.find((b) => b.key === key) : undefined;
-  const notes = known && !fixed ? buyerNotes(known, v.payment === 'COD', editing?.id) : [];
+  const notes = known && !processed ? buyerNotes(known, v.payment === 'COD', editing?.id) : [];
   const usePast = (b: Buyer) => {
     set.buyer(b.last);
     setFilled(b);
@@ -176,7 +179,7 @@ export const OrderForm: React.FC<OrderFormProps> = (props) => {
     buyerType: v.buyerType, paymentMethod: v.payment, pickupLogistics: v.courier, estimatedShippingDate: v.askedDate,
     perluKonfirmasiSebelumKirim: v.confirmFirst, orderNumber: v.orderNumber, items: v.items, totalPrice: money.total,
   } as SalesOrder), [editing, v.date, v.buyerType, v.payment, v.courier, v.askedDate, v.confirmFirst, v.orderNumber, v.items, money.total]);
-  const outcome = useMemo((): Outcome | null => (stockReady && !fixed && v.items.length ? orderOutcome(draft, orders, deps) : null), [draft, orders, deps, stockReady, fixed, v.items.length]);
+  const outcome = useMemo((): Outcome | null => (stockReady && !processed && v.items.length ? orderOutcome(draft, orders, deps) : null), [draft, orders, deps, stockReady, processed, v.items.length]);
   const iopen = !editing && willOrderIopen(draft, props.autoIopen);
   /** Kontrol Stok tanpa order ini sendiri */
   const controlWithout = (bookId: string) => controlOf(bookId)
@@ -185,7 +188,8 @@ export const OrderForm: React.FC<OrderFormProps> = (props) => {
     if (it.bookId === 'unknown') return { text: 'Belum cocok dengan katalog', low: true };
     if (it.tertinggalCancelled) return { text: 'Tidak jadi dikirim' };
     if (it.markedTertinggal || it.markedRefund) return { text: 'Tidak ikut dikirim' };
-    if (!stockReady || fixed) return { text: '' };
+    if (it.chargeOnly) return { text: itemNote(it) };
+    if (!stockReady || processed) return { text: '' };
     const missing = outcome?.missing.find((m) => m.bookId === it.bookId);
     if (missing) return { text: `${missingText(missing)}, ${controlWithout(it.bookId) >= missing.need ? 'sudah ada PO' : 'perlu PO'}`, low: true };
     return { text: `Stok ${physicalOf(it.bookId)}` };
@@ -201,7 +205,7 @@ export const OrderForm: React.FC<OrderFormProps> = (props) => {
   };
   const save = async (isDraft: boolean) => {
     if (saving || locked) return;
-    const blocking = problems.filter((p) => !(p.draftOk && (isDraft || fixed)) && !(fixed && p.field === 'books'));
+    const blocking = problems.filter((p) => !(p.draftOk && (isDraft || processed)) && !(fixed && p.field === 'books'));
     if (blocking.length) {
       setTried(true);
       goTo(blocking[0].field);
@@ -209,7 +213,7 @@ export const OrderForm: React.FC<OrderFormProps> = (props) => {
     }
     const place = isDraft ? 'ada di Draft' : outcome ? `masuk ${outcome.place}` : 'masuk Pending';
     const code = await props.onSubmit(isDraft);
-    if (code) props.onSaved(fixed ? `Data order ${code} disimpan` : `Order ${code} tersimpan, ${place}`);
+    if (code) props.onSaved(processed ? `Data order ${code} disimpan` : `Order ${code} tersimpan, ${place}`);
   };
 
   // Yang diketik sendiri. Platform dan kanal tidak ikut: keduanya bisa berubah sendiri mengikuti daftar di Pengaturan.
@@ -310,7 +314,8 @@ export const OrderForm: React.FC<OrderFormProps> = (props) => {
 
       <div className="kbi-sd-form__body">
         <div className="kbi-sd-form__left"><fieldset disabled={locked}>
-          {fixed && <p className="kbi-sd-note" data-tone="ok">Order ini sudah diproses, jadi buku dan harganya terkunci. Data lain masih bisa diubah.</p>}
+          {resend && !processed && <p className="kbi-sd-note" data-tone="ok">Kirim ulang karena salah kirim. Tidak ditagih, jadi buku dan harganya terkunci.</p>}
+          {processed && <p className="kbi-sd-note" data-tone="ok">Order ini sudah diproses, jadi buku dan harganya terkunci. Data lain masih bisa diubah.</p>}
 
           <section className="kbi-sd-sec" aria-label="Pembeli">
             <h3>Pembeli</h3>
@@ -387,7 +392,9 @@ export const OrderForm: React.FC<OrderFormProps> = (props) => {
               </div>
               <div className="kbi-sd-field">
                 <span className="kbi-sd-lab">Bayar</span>
-                <Segments label="Bayar" options={[['COD', 'COD'], ['Transfer', 'Transfer']]} value={v.payment} onPick={set.payment} />
+                {resend
+                  ? <input className="kbi-sd-in" aria-label="Bayar" disabled value="Tidak ditagih, kirim ulang" />
+                  : <Segments label="Bayar" options={[['COD', 'COD'], ['Transfer', 'Transfer']]} value={v.payment} onPick={set.payment} />}
               </div>
               <Field id="kbi-sd-store" label={store.label} wide={tall ? 3 : undefined}>
                 <textarea id="kbi-sd-store" className="kbi-sd-in" rows={tall ? 2 : 1} data-one-line={tall ? undefined : 'ya'} value={v.store} onChange={text('store')} placeholder={store.hint} />
@@ -497,7 +504,7 @@ export const OrderForm: React.FC<OrderFormProps> = (props) => {
                           <button type="button" className="kbi-sd-mini" onClick={() => cart.addToCatalog(i)}>Tambah ke katalog</button>
                         </div>
                       )}
-                      {!fixed && (
+                      {!fixed && !it.chargeOnly && (
                         <div className="kbi-sd-tools">
                           <span className="kbi-sd-qty">
                             <button type="button" aria-label={`Kurangi ${it.bookName}`} onClick={() => cart.qty(i, -1)}><Minus size={14} /></button>
@@ -547,7 +554,7 @@ export const OrderForm: React.FC<OrderFormProps> = (props) => {
 
       <div className="kbi-sd-form__foot">
         <div className="kbi-sd-next" role="status">
-          {fixed ? <span className="kbi-sd-soft">Status, stok, dan jurnal tidak berubah.</span> : problems.length ? (
+          {processed ? <span className="kbi-sd-soft">Status, stok, dan jurnal tidak berubah.</span> : problems.length ? (
             <>
               <i data-tone="amber" aria-hidden="true" /><b>Lengkapi dulu:</b>
               {problems.map((p) => <button key={p.field} type="button" className="kbi-sd-link" onClick={() => { setTried(true); goTo(p.field); }}>{p.short}</button>)}
@@ -559,7 +566,7 @@ export const OrderForm: React.FC<OrderFormProps> = (props) => {
             </>
           )}
         </div>
-        {!fixed && <button type="button" className="kbi-sd-btn kbi-sd-btn--big" disabled={saving} onClick={() => save(true)}>Simpan draft</button>}
+        {!processed && <button type="button" className="kbi-sd-btn kbi-sd-btn--big" disabled={saving} onClick={() => save(true)}>Simpan draft</button>}
         {!locked && (
           <button type="button" className="kbi-sd-btn kbi-sd-btn--big kbi-sd-btn--solid" disabled={saving} onClick={() => save(false)}>
             {saving ? <><Loader2 size={16} className="animate-spin" aria-hidden="true" />Menyimpan…</> : editing && !editing.isDraft ? 'Simpan perubahan' : 'Konfirmasi order'}

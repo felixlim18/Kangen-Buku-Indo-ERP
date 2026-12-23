@@ -46,7 +46,9 @@ import {
 } from 'firebase/firestore';
 import { Book, SalesOrder, SalesOrderItem, InventoryRecord, OrderTypeConfig, ChannelConfig, PlatformOrderConfig, LogisticsConfig, BusinessPartner } from '../types';
 import { confirmSalesOrderTransaction, isUnpaidTransferOrder, generateOrderCode, completeSalesOrderTransaction, reverseSalesOrderTransaction, splitSalesOrderTransaction, processMarketplaceRefundTransaction, hasSalesOrderPayment, cancelTertinggalChildOrderTransaction } from '../lib/db-helpers';
-import { packOrders, revertOrder, setPinned, shipOrder, type BatchResult } from '../lib/sales-actions';
+import { isKu, isSk, isUnbilled, isWaitingReturn, itemNote, leaves, removeBlock, returnBlock, revertBlock, startBlock, tagCode } from '../lib/wrong-ship';
+import { markReturned } from '../lib/wrong-ship-posting';
+import { markOrderReturned, packOrders, revertOrder, setPinned, shipOrder, type BatchResult } from '../lib/sales-actions';
 import { autoKemasSkipReason, buildPendingQueue, getKemasItems, getOrderResi, getShipBlockers, hasUnmatchedBook, matchesSearch } from '../lib/sales-queue';
 import { revertTarget } from '../lib/sales-row-view';
 import { formatNTD, formatDiscount, formatInputWithCommas, cleanCommas } from '../lib/decimal-utils';
@@ -57,6 +59,9 @@ import { useSidebar } from '../lib/sidebar-context';
 import { useModalEsc, getModalOverlayClass, MODAL_TIERS } from '../lib/use-modal-esc';
 import { SalesOrderDetailDrawer } from './sales/SalesOrderDetailDrawer';
 import { SalesOrderMobileCard } from './sales/SalesOrderMobileCard';
+import { WrongShipHost, type WrongOpen } from './sales/wrong-ship/WrongShipSmall';
+import { WrongShipPart, WrongTag } from './sales/wrong-ship/WrongShipPart';
+import { Toast } from './sales/desktop/parts';
 import { SalesOrderMobileFilter } from './sales/SalesOrderMobileFilter';
 import type { FilterModel } from './sales/desktop/FilterPanel';
 import { SalesDesktop, type OrderWindow, type SalesDesktopProps } from './sales/desktop/SalesDesktop';
@@ -571,7 +576,9 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
   const isOwner = profile?.role === 'owner';
   const canEditMetadata = isLockedOrder && isOwner;
   const isFormLockedForMetadata = isLockedOrder && !isOwner;
-  const isFinancialsLocked = !!isLockedOrder;
+  // Kirim ulang (-KU) tidak ditagih: buku, harga, dan cara bayarnya ikut SO induk
+  const isResend = !!editingOrder && isKu(editingOrder);
+  const isFinancialsLocked = !!isLockedOrder || isResend;
 
 
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
@@ -1143,6 +1150,15 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
   const [appliedDetails, setAppliedDetails] = useState('');
 
   const [viewingOrderDetail, setViewingOrderDetail] = useState<SalesOrder | null>(null);
+  // Jendela Salah Kirim di HP dan tablet; di desktop dipegang SalesDesktop
+  const [wrongOpen, setWrongOpen] = useState<WrongOpen | null>(null);
+  const [wrongToast, setWrongToast] = useState('');
+  useEffect(() => { if (!wrongToast) return; const t = setTimeout(() => setWrongToast(''), 8000); return () => clearTimeout(t); }, [wrongToast]);
+  /** True = tidak boleh, dan jendelanya sudah menjelaskan kenapa */
+  const stopWrong = (order: SalesOrder, title: string, text: string): boolean => {
+    if (text) setWrongOpen({ kind: 'block', id: order.id, block: { title, text, ...(order.wrongShipOf ? { openId: order.wrongShipOf.id, openCode: tagCode(order.wrongShipOf.code) } : {}) } });
+    return !!text;
+  };
 
   // Overflow sheet holding the masthead's secondary actions on mobile, where
   // six buttons will not fit on one row.
@@ -2231,7 +2247,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
       const finalPhone = isMarketplace ? '' : cleanPhone;
       const finalPickupLogistics = isMarketplace ? '' : (pickupLogistics || '');
       const finalPickupDetails = isMarketplace ? '' : (pickupDetails || '');
-      const finalPaymentMethod = isMarketplace ? '' : (paymentMethod || '');
+      const finalPaymentMethod = isResend ? editingOrder!.paymentMethod || '' : isMarketplace ? '' : (paymentMethod || '');
       const finalOrderType = isMarketplace ? '' : (orderType || '');
       const finalPlatformOrder = isMarketplace ? '' : (platformOrder || '');
       const finalPlatformChannel = isMarketplace ? (platformChannel || 'Shopee') : (platformChannel || '');
@@ -2325,8 +2341,10 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
           platformFee: platformFeeCents,
           totalPrice: cartTotalPrice,
           partnerProfitShare: partnerProfitShareVal,
+          ...(editingOrder.discountNote && !discountCents ? { discountNote: '' } : {}),
           updatedAt: Timestamp.now()
         };
+        if (isResend) for (const k of ['items', 'subtotal', 'discount', 'discountNote', 'platformFee', 'totalPrice', 'partnerProfitShare']) delete updatePayload[k];
         // Nomor Order bisa diisi/diganti Auto Order iOPEN selagi form ini terbuka: kalau user tidak mengubahnya, pakai yang terbaru
         if (updatePayload.orderNumber.trim() === (editingOrder.orderNumber || '').trim()) {
           const latest = (await getDoc(orderRef)).data();
@@ -3005,6 +3023,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
 
   // Kembali satu langkah ke status sebelumnya, setelah konfirmasi
   const openRevertConfirm = (order: SalesOrder) => {
+    if (stopWrong(order, 'Belum bisa dikembalikan', revertBlock(order))) return;
     const target = revertTarget(order);
     if (!target) return;
     setRevertConfirmState({
@@ -3024,18 +3043,14 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
   };
 
   const handleTransitionToReturned = async (orderId: string) => {
+    const seen = orders.find(o => o.id === orderId);
+    if (seen && stopWrong(seen, 'Tidak bisa ditandai Return', returnBlock(seen))) return;
     setRevertConfirmState({
       kind: 'return', order: orders.find(o => o.id === orderId),
       message: "Apakah kamu yakin ingin menandai orderan ini sebagai 'Return'?",
       onConfirm: async () => {
         try {
-          const orderRef = doc(db, 'salesOrders', orderId);
-          await updateDoc(orderRef, {
-            status: 'returned',
-            returnedAt: Timestamp.now(),
-            precedingStatus: 'shipped',
-            updatedAt: Timestamp.now()
-          });
+          await markOrderReturned({ id: orderId } as SalesOrder);
         } catch (err: any) {
           console.error("Error setting return status", err);
           safeAlert(`Gagal menandai return: ${err.message || err}`);
@@ -3055,8 +3070,16 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
   };
 
   const handleDeleteOrder = (order: SalesOrder) => {
+    if (stopWrong(order, 'Belum bisa dihapus', removeBlock(order))) return;
     setSelectedOrderForDelete(order);
   };
+
+  /** Bagian Salah Kirim di rincian HP dan tablet */
+  const wrongPartOf = (o: SalesOrder) => (
+    <div className="kbi-sd-theme">
+      <WrongShipPart order={o} orders={orders} canEdit={isStaffValue} canIncome={hasPerm('income')} canViewAmount={canViewAmount} onAct={setWrongOpen} onOpenOrder={setViewingOrderDetail} />
+    </div>
+  );
 
   // Isi tombol "Ya, Selesai & Berhasil", dipakai jendela lama dan jendela desktop
   const handleConfirmSelesai = async (blockedByUnpaidTransfer: boolean) => {
@@ -3119,11 +3142,12 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
         diambilAt: Timestamp.now(),
         precedingStatus: 'returned'
       });
+      await markReturned(confirmingDiambilOrder, true);
 
       if (!isStock) {
         // When Rusak/Hilang selected, record damaged stock so "Stok" is reduced and "Stok digudang" stays unchanged
         try {
-        for (const item of confirmingDiambilOrder.items || []) {
+        for (const item of (confirmingDiambilOrder.items || []).filter(leaves)) {
           if (item.bookId && item.qty > 0) {
             const damagedId = doc(collection(db, 'damagedStock')).id;
             const ledgerId = `LEDGER-${damagedId}`;
@@ -3199,6 +3223,8 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
 
   const handleConfirmDeleteOrder = async () => {
     if (!selectedOrderForDelete || isDeleteOrderSubmitting) return;
+    const partOfWrongShip = removeBlock(selectedOrderForDelete);
+    if (partOfWrongShip) return safeAlert(partOfWrongShip);
     setIsDeleteOrderSubmitting(true);
     try {
       // Order yang sudah punya jurnal (mis. transfer sudah diterima -> D Kas / K 2110) tidak boleh dihapus:
@@ -3309,7 +3335,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
   // Status card arrays using event-specific timestamps
   const pendingOrders = useMemo(() => {
     return orders.filter(o => {
-      if (o.status !== 'draft' && o.status) return false;
+      if (o.status !== 'draft' && o.status && !isWaitingReturn(o)) return false;
       return isDateInRange(getOrderDateMs(o), globalStartDate, globalEndDate);
     });
   }, [orders, globalStartDate, globalEndDate]);
@@ -3323,7 +3349,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
 
   const shippedOrders = useMemo(() => {
     return orders.filter(o => {
-      if (o.status !== 'shipped' && o.status !== 'confirmed') return false;
+      if ((o.status !== 'shipped' && o.status !== 'confirmed') || isWaitingReturn(o)) return false;
       return isDateInRange(getShippedDateMs(o), globalStartDate, globalEndDate);
     });
   }, [orders, globalStartDate, globalEndDate]);
@@ -3523,8 +3549,8 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
   }, [searchedOrders, activeFilterTab, inventories, ledgerEntries, purchaseOrders, orders, damagedRecords]);
 
   // Counts for Ribbon Filters
-  const countMenunggu = orders.filter((order) => order.status === 'draft').length;
-  const countDikirim = orders.filter((order) => order.status === 'shipped' || order.status === 'confirmed').length;
+  const countMenunggu = orders.filter((order) => order.status === 'draft' || isWaitingReturn(order)).length;
+  const countDikirim = orders.filter((order) => (order.status === 'shipped' || order.status === 'confirmed') && !isWaitingReturn(order)).length;
   const countReturn = orders.filter((order) => order.status === 'returned').length;
 
   // Pagination config
@@ -3539,7 +3565,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
 
   const getLocalizedStatus = (order: SalesOrder) => {
     if (order.status === 'completed') return 'Selesai';
-    if (order.status === 'shipped') return 'Dikirim';
+    if (order.status === 'shipped') return isWaitingReturn(order) ? 'Menunggu resi return' : 'Dikirim';
     if (order.status === 'cancelled') return 'Cancel';
     if (order.status === 'returned') return 'Return';
     if (order.status === 'draft' || !order.status) return order.isDraft ? 'Draft' : 'Pending';
@@ -4288,7 +4314,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
     setCustomerName(order.customerName || '');
     setCustomerPlatformName(order.customerPlatformName || '');
     setPlatformChannel(order.platformChannel || 'WhatsApp');
-    setPlatformOrder(order.platformOrder || 'Shopee');
+    setPlatformOrder(order.platformOrder || (order.wrongShipOf ? '' : 'Shopee'));
     setOrderType(order.orderType || '');
     setPaymentMethod(order.paymentMethod || 'COD');
     setPhoneNumber(phoneDigits(order.phoneNumber).slice(0, 10));
@@ -4555,7 +4581,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
     const phoneFormatted = o.phoneNumber?.trim() || '–';
     const logisticsFormatted = getEffectiveOrderLogistics(o, resolvedLogistics, '–');
     const pickupDetailsFormatted = o.pickupDetails?.trim() || '–';
-    const paymentMethodFormatted = o.paymentMethod?.trim() || '–';
+    const paymentMethodFormatted = isUnbilled(o) ? 'Tidak ditagih' : o.paymentMethod?.trim() || '–';
 
     const platformOrderFormatted = o.platformOrder?.trim() || '–';
     const sumberCampaignFormatted = o.orderType?.trim() || '–';
@@ -4915,7 +4941,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
                               <div className="bt" title={it.bookName}>{it.bookName}</div>
                               {isTertinggal && (
                                 <span className="px-1.5 py-0.5 text-[9px] font-bold rounded bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-700 shrink-0">
-                                  Tertinggal
+                                  {itemNote(it) || 'Tertinggal'}
                                 </span>
                               )}
                               {it.tertinggalCancelled && (
@@ -4934,6 +4960,8 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
                   <div className="fade"></div>
                 </div>
               </div>
+
+              {wrongPartOf(o)}
 
               <div>
                 <div className="sec-h">
@@ -4963,6 +4991,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
                           </div>
                         </>
                       ) : null}
+                      {!!o.discountNote && <p className="text-[11px] text-neutral-500 dark:text-neutral-400">{o.discountNote}</p>}
                       <div className="srow grand">
                         <span className="k">{o.platformFee ? 'Masuk ke Rekening / Piutang' : 'Total Akhir (TWD)'}</span>
                         <span className="v n">{formatNTD(o.totalPrice)}</span>
@@ -5095,7 +5124,14 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
               </span>
             )}
 
-            {isStaffValue && (o.status === 'shipped' || o.status === 'confirmed') && (
+            {isStaffValue && !startBlock(o) && (
+              <button type="button" className="btn" onClick={() => setWrongOpen({ kind: 'start', id: o.id })}>Salah kirim</button>
+            )}
+            {isStaffValue && isWaitingReturn(o) && (
+              <button type="button" className="btn text-white bg-[#2b5a9e] hover:bg-[#1e4275]" onClick={() => setWrongOpen({ kind: 'resi', id: o.id })}>Isi resi return</button>
+            )}
+
+            {isStaffValue && (o.status === 'shipped' || o.status === 'confirmed') && !isSk(o) && (
               <>
                 <button
                   type="button"
@@ -5121,7 +5157,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
               </>
             )}
             
-            {profile?.role === 'owner' && (
+            {profile?.role === 'owner' && !isSk(o) && (
               <button
                 type="button"
                 className="btn text-[#3d4451] bg-[#f3f4f6] hover:bg-[#e8eaed] dark:text-neutral-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 font-['Lexend']"
@@ -6049,6 +6085,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
               onSelesaiClick={(ord) => openSelesaiConfirm(ord)}
               onReturnClick={(ordId) => handleTransitionToReturned(ordId)}
               onDiambilClick={(ord) => openDiambilConfirm(ord)}
+              onWrong={(kind, ord) => setWrongOpen({ kind, id: ord.id })}
             />
           );
         })}
@@ -6083,6 +6120,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
             let pillLabel = 'Pending';
             if (order.status === 'completed') { pillColor = '#0f7a52'; pillBg = '#e7f5ef'; pillLabel = 'Selesai'; }
             else if (order.status === 'packed') { pillColor = '#6366f1'; pillBg = '#eef2ff'; pillLabel = 'Dikemas'; }
+            else if (isWaitingReturn(order)) { pillColor = '#a8323b'; pillBg = '#fbecec'; pillLabel = 'Menunggu resi'; }
             else if (order.status === 'shipped' || order.status === 'confirmed') { pillColor = '#1d6fa5'; pillBg = '#e8f2f9'; pillLabel = 'Dikirim'; }
             else if (order.status === 'returned') { pillColor = '#a8323b'; pillBg = '#fbecec'; pillLabel = 'Return'; }
             else if (order.status === 'cancelled') { pillColor = '#5b6472'; pillBg = '#f1f2f4'; pillLabel = 'Cancel'; }
@@ -6105,6 +6143,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
                   <span className="kbi-orow__date">{formattedDate}</span>
                 </div>
                 <div className="kbi-orow__buyer">{order.customerName}</div>
+                <WrongTag order={order} />
                 <div className="kbi-orow__bottom">
                   <span className="kbi-orow__total">{canViewAmount ? formatNTD(order.totalPrice) : ''}</span>
                   <span className="kbi-orow__status" style={{ backgroundColor: pillBg, color: pillColor }}>
@@ -6317,7 +6356,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
                                 </TruncatedTooltip>
                                 {isTertinggal && (
                                   <span className="px-1.5 py-0.5 text-[9px] font-bold rounded bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-700 shrink-0">
-                                    Tertinggal
+                                    {itemNote(it) || 'Tertinggal'}
                                   </span>
                                 )}
                                 {it.tertinggalCancelled && (
@@ -7038,7 +7077,8 @@ createPortal(
                   <div>
                     <label className="kbi-so-label">Metode Bayar</label>
                     <div className="kbi-so-select-wrap">
-                      <select className="kbi-so-ledger-input" disabled={isFormLockedForMetadata} value={paymentMethod} onChange={(e: any) => handlePaymentMethodChange(e.target.value)}>
+                      <select className="kbi-so-ledger-input" disabled={isFormLockedForMetadata || isResend} value={isResend ? '' : paymentMethod} onChange={(e: any) => handlePaymentMethodChange(e.target.value)}>
+                        {isResend && <option value="">Tidak ditagih, kirim ulang</option>}
                         <option value="COD">COD</option>
                         <option value="Transfer">Transfer</option>
                       </select>
@@ -7293,7 +7333,7 @@ createPortal(
                         )}
                         {(it.markedTertinggal || it.markedRefund) && (
                           <span className="px-1.5 py-0.5 text-[9px] font-bold rounded bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-700 shrink-0">
-                            Tertinggal
+                            {itemNote(it) || 'Tertinggal'}
                           </span>
                         )}
                         {it.tertinggalCancelled && (
@@ -7337,20 +7377,20 @@ createPortal(
                     </div>
                     <div className="flex flex-col justify-center items-end pr-3 gap-1 border-l border-neutral-100 dark:border-neutral-800/50 pl-2 shrink-0">
                       <div className="kbi-so-qty-stepper !p-0">
-                        <button type="button" disabled={isFinancialsLocked} onClick={() => handleCartQtyChange(idx, -1)}><Minus className="w-[13px] h-[13px]" /></button>
+                        <button type="button" disabled={isFinancialsLocked || it.chargeOnly} onClick={() => handleCartQtyChange(idx, -1)}><Minus className="w-[13px] h-[13px]" /></button>
                         <span className="text-sm">{it.qty}</span>
-                        <button type="button" disabled={isFinancialsLocked} onClick={() => handleCartQtyChange(idx, 1)}><Plus className="w-[13px] h-[13px]" /></button>
+                        <button type="button" disabled={isFinancialsLocked || it.chargeOnly} onClick={() => handleCartQtyChange(idx, 1)}><Plus className="w-[13px] h-[13px]" /></button>
                       </div>
                       <div className="kbi-so-item-line-total !p-0 font-bold text-brand-600 dark:text-brand-400 whitespace-nowrap whitespace-pre text-xs">{formatNTD(it.lineTotal).replace(' ', '')}</div>
                     </div>
                     <div className="kbi-so-item-actions !border-l-0">
-                      <button type="button" disabled={isFinancialsLocked} className="gift-btn !px-1.5" onClick={() => {
+                      <button type="button" disabled={isFinancialsLocked || it.chargeOnly} className="gift-btn !px-1.5" onClick={() => {
                         const newItems = [...cartItems];
                         newItems[idx].isFree = !newItems[idx].isFree;
                         newItems[idx].lineTotal = newItems[idx].isFree ? 0 : newItems[idx].qty * newItems[idx].unitPrice;
                         setCartItems(newItems);
                       }}><Gift className="w-3.5 h-3.5" /></button>
-                      <button type="button" disabled={isFinancialsLocked} className="remove-btn !px-1.5" onClick={() => {
+                      <button type="button" disabled={isFinancialsLocked || it.chargeOnly} className="remove-btn !px-1.5" onClick={() => {
                         const newItems = [...cartItems];
                         newItems.splice(idx, 1);
                         setCartItems(newItems);
@@ -7778,7 +7818,7 @@ createPortal(
         <SalesOrderDetailDrawer
           order={viewingOrderDetail}
           isOpen={!!viewingOrderDetail && isMobileScreen}
-          isSuspended={!!previewImage || !!recoOrderData}
+          isSuspended={!!previewImage || !!recoOrderData || !!wrongOpen}
           onClose={() => setViewingOrderDetail(null)}
           books={books}
           availableLogistics={resolvedLogistics}
@@ -7794,8 +7834,18 @@ createPortal(
           onPreviewImage={(img) => setPreviewImage(img)}
           onOpenRecommendations={(reco) => setRecoOrderData(reco)}
           onPrintInvoice={(ord) => setPrintInvoiceOrder(ord)}
+          onWrong={(kind, ord) => setWrongOpen({ kind, id: ord.id })}
+          wrongPart={wrongPartOf(viewingOrderDetail)}
         />
       )}
+      {!isDesktopTier && (
+        <WrongShipHost
+          open={wrongOpen} setOpen={setWrongOpen} onOpenOrder={setViewingOrderDetail}
+          onDone={(text) => { setWrongToast(text); void loadStockData(); }}
+          env={{ orders, books, stockOf: stockState === 'ready' ? stockOf : null, uid: user?.uid || 'anonymous', canViewAmount, canIncome: hasPerm('income') }}
+        />
+      )}
+      {!isDesktopTier && wrongToast && <Toast toast={{ text: wrongToast }} above onClose={() => setWrongToast('')} />}
 
       {isChecklistOpen && <PackingChecklist onClose={() => setIsChecklistOpen(false)} salesOrders={orders} books={books} />}
       <BookRecommendationsModal

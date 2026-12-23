@@ -4,6 +4,7 @@ import type { SalesOrder } from '../types';
 import { getOrderDateMs, getTimestampMs } from './order-dates';
 import { displayCode, displayName } from './sales-row-view';
 import { isReceivableOrder } from './receivables';
+import { extraNet, isSk, isUnbilled } from './wrong-ship';
 import { boughtMs, shippedMs, arrivedMs, stageOf, poCode } from './purchase-list';
 
 export const DAY = 86_400_000;
@@ -119,13 +120,16 @@ const doneMs = (o: SalesOrder): number => getTimestampMs(o.completedAt) || 0;
 /** Tanggal yang dipakai: tanggal order, atau tanggal selesai (sama dengan pendapatan di Laba Rugi) */
 export const soMs = (o: SalesOrder, basis: Basis): number => (basis === 'order' ? getOrderDateMs(o) : isDone(o) ? doneMs(o) || getOrderDateMs(o) : 0);
 export const counts = (o: SalesOrder, basis: Basis, scope: Scope): boolean =>
-  !o.isDraft && (basis === 'selesai' || scope === 'selesai' ? isDone(o) : !isBatal(o));
+  !o.isDraft && !isSk(o) && (basis === 'selesai' || scope === 'selesai' ? isDone(o) : !isBatal(o));
 export const ordersIn = (orders: SalesOrder[], s: Span, basis: Basis, scope: Scope): SalesOrder[] =>
   orders.filter((o) => counts(o, basis, scope) && inSpan(soMs(o, basis), s));
 
 /** Buku yang benar-benar keluar dari order ini (tanpa yang tertinggal dan refund) */
 export const sentItems = (o: SalesOrder) => (Array.isArray(o.items) ? o.items : []).filter((it) => !it.markedTertinggal && !it.markedRefund);
-export const nominalOf = (o: SalesOrder): number => o.totalPrice || 0;
+/** Total SO, ditambah tambahan bayar yang sudah diterima dan dikurangi kelebihan yang sudah dikembalikan (salah kirim) */
+export const nominalOf = (o: SalesOrder): number => (o.totalPrice || 0) + extraNet(o);
+/** Kirim ulang dan buku yang harus kembali bukan order baru: modalnya dihitung, jumlah ordernya tidak */
+const orderCount = (o: SalesOrder): number => (isUnbilled(o) ? 0 : 1);
 export const booksOf = (o: SalesOrder): number => sentItems(o).reduce((n, it) => n + (it.isFree ? 0 : it.qty || 0), 0);
 /** Modal buku yang keluar, termasuk hadiah */
 export const hppOf = (o: SalesOrder): number => sentItems(o).reduce((n, it) => n + (it.cogsSnapshot || 0) * (it.qty || 0), 0);
@@ -134,10 +138,10 @@ export const komisiOf = (o: SalesOrder): number => o.paidKomisi || (o.orderType 
 
 export interface Totals { so: number; books: number; nominal: number; hpp: number; laba: number; avg: number; margin: number }
 export const totalsOf = (list: SalesOrder[]): Totals => {
-  let books = 0, nominal = 0, hpp = 0;
-  for (const o of list) { books += booksOf(o); nominal += nominalOf(o); hpp += hppOf(o); }
+  let so = 0, books = 0, nominal = 0, hpp = 0;
+  for (const o of list) { so += orderCount(o); books += booksOf(o); nominal += nominalOf(o); hpp += hppOf(o); }
   const laba = nominal - hpp;
-  return { so: list.length, books, nominal, hpp, laba, avg: list.length ? Math.round(nominal / list.length) : 0, margin: nominal ? laba / nominal : 0 };
+  return { so, books, nominal, hpp, laba, avg: so ? Math.round(nominal / so) : 0, margin: nominal ? laba / nominal : 0 };
 };
 
 /** Perubahan dibanding sebelumnya: null kalau sebelumnya 0 */
@@ -148,7 +152,7 @@ export interface StatusCount { dipesan: number; selesai: number; berjalan: numbe
 export const statusOf = (orders: SalesOrder[], s: Span): StatusCount => {
   const out = { dipesan: 0, selesai: 0, berjalan: 0, batal: 0 };
   for (const o of orders) {
-    if (o.isDraft || !inSpan(getOrderDateMs(o), s)) continue;
+    if (o.isDraft || isUnbilled(o) || !inSpan(getOrderDateMs(o), s)) continue;
     out.dipesan++;
     if (isDone(o)) out.selesai++; else if (isBatal(o)) out.batal++; else out.berjalan++;
   }
@@ -159,7 +163,7 @@ export interface Point { key: string; label: string; nominal: number; so: number
 export const seriesOf = (list: SalesOrder[], s: Span, byMonth: boolean, basis: Basis): Point[] => {
   const pts = bucketsOf(s, byMonth).map((b) => ({ key: b.key, label: b.label, nominal: 0, so: 0 }));
   const at = new Map(pts.map((p) => [p.key, p]));
-  for (const o of list) { const p = at.get(bucketKey(soMs(o, basis), byMonth)); if (p) { p.nominal += nominalOf(o); p.so++; } }
+  for (const o of list) { const p = at.get(bucketKey(soMs(o, basis), byMonth)); if (p) { p.nominal += nominalOf(o); p.so += orderCount(o); } }
   return pts;
 };
 
@@ -194,19 +198,19 @@ export const groupOf = (list: SalesOrder[], prevList: SalesOrder[], keyOf: (o: S
   for (const k of known) row(name(k));
   for (const o of list) {
     const r = row(name(keyOf(o))), nominal = nominalOf(o), hpp = hppOf(o), kom = komisiOf(o), ship = ongkir.get(o.id) || 0;
-    r.so++; r.nominal += nominal; r.discount += o.discount || 0; r.fee += o.platformFee || 0;
+    r.so += orderCount(o); r.nominal += nominal; r.discount += o.discount || 0; r.fee += o.platformFee || 0;
     r.gross += nominal + (o.discount || 0) + (o.platformFee || 0); r.hpp += hpp; r.komisi += kom; r.ongkir += ship; r.laba += nominal - hpp - kom - ship;
   }
-  for (const o of prevList) { const r = row(name(keyOf(o))); r.prevSo++; r.prevNominal += nominalOf(o); }
+  for (const o of prevList) { const r = row(name(keyOf(o))); r.prevSo += orderCount(o); r.prevNominal += nominalOf(o); }
   return [...rows.values()].sort((a, b) => b.nominal - a.nominal || b.prevNominal - a.prevNominal || a.name.localeCompare(b.name));
 };
 /** Baris yang kosong di kedua periode cukup disebut namanya */
 export const splitEmpty = (rows: GroupRow[]) => ({ shown: rows.filter((r) => r.so || r.prevSo), empty: rows.filter((r) => !r.so && !r.prevSo).map((r) => r.name) });
 
-/** Ongkos kirim per SO dari koleksi ongkosKirim */
-export const ongkirBySo = (entries: { soId?: string; nominalNTDCents?: number }[]): Map<string, number> => {
-  const out = new Map<string, number>();
-  for (const e of entries) if (e.soId) out.set(e.soId, (out.get(e.soId) || 0) + (e.nominalNTDCents || 0));
+/** Ongkos kirim per SO dari koleksi ongkosKirim. Ongkir return salah kirim dihitung di SO induknya. */
+export const ongkirBySo = (entries: { soId?: string; nominalNTDCents?: number }[], orders: SalesOrder[] = []): Map<string, number> => {
+  const out = new Map<string, number>(), parent = new Map(orders.filter(isSk).map((o) => [o.id, o.wrongShipOf!.id]));
+  for (const e of entries) if (e.soId) { const id = parent.get(e.soId) || e.soId; out.set(id, (out.get(id) || 0) + (e.nominalNTDCents || 0)); }
   return out;
 };
 
@@ -214,13 +218,16 @@ export const ongkirBySo = (entries: { soId?: string; nominalNTDCents?: number }[
 export interface BookRow { id: string; title: string; qty: number; nominal: number; laba: number }
 export const topBooks = (list: SalesOrder[], limit = 10): BookRow[] => {
   const map = new Map<string, BookRow>();
-  for (const o of list) for (const it of sentItems(o)) {
-    if (it.isFree || !it.qty) continue;
+  for (const o of list) for (const it of o.items || []) {
+    // Buku yang dikirim ulang (-KU): harganya di SO induk, jumlah dan modalnya di SO kirim ulang
+    const moved = !!it.sentVia;
+    if (it.isFree || !it.qty || ((it.markedTertinggal || it.markedRefund) && !moved)) continue;
     const id = it.bookId || it.bookName;
     let r = map.get(id);
     if (!r) map.set(id, (r = { id, title: it.bookName || 'Tanpa judul', qty: 0, nominal: 0, laba: 0 }));
     const value = it.lineTotal ?? (it.unitPrice || 0) * it.qty;
-    r.qty += it.qty; r.nominal += value; r.laba += value - (it.cogsSnapshot || 0) * it.qty;
+    r.nominal += value; r.laba += value;
+    if (!moved) { r.qty += it.qty; r.laba -= (it.cogsSnapshot || 0) * it.qty; }
   }
   return [...map.values()].sort((a, b) => b.qty - a.qty || b.nominal - a.nominal).slice(0, limit);
 };
@@ -233,7 +240,7 @@ export const adsOf = (ads: AdEntry[], list: SalesOrder[], s: Span, known: string
   const name = canonical(known), rows = new Map<string, AdRow>();
   const row = (k: string) => { let r = rows.get(k); if (!r) rows.set(k, (r = { name: k, spend: 0, so: 0, nominal: 0, laba: 0, perSo: null, roas: null, after: 0 })); return r; };
   for (const a of ads) if (a.date >= s.from && a.date <= s.to && a.platform) row(name(a.platform)).spend += a.amountNTD || 0;
-  for (const o of list) { const src = (o.orderType || '').trim(); if (!src) continue; const r = row(name(src)); r.so++; r.nominal += nominalOf(o); r.laba += nominalOf(o) - hppOf(o); }
+  for (const o of list) { const src = (o.orderType || '').trim(); if (!src) continue; const r = row(name(src)); r.so += orderCount(o); r.nominal += nominalOf(o); r.laba += nominalOf(o) - hppOf(o); }
   const finish = (r: AdRow): AdRow => ({ ...r, perSo: r.spend && r.so ? Math.round(r.spend / r.so) : null, roas: r.spend ? r.nominal / r.spend : null, after: r.laba - r.spend });
   const list2 = [...rows.values()].filter((r) => r.spend > 0).map(finish).sort((a, b) => b.spend - a.spend);
   const total = finish(list2.reduce((t, r) => ({ ...t, spend: t.spend + r.spend, so: t.so + r.so, nominal: t.nominal + r.nominal, laba: t.laba + r.laba }), { name: 'Total', spend: 0, so: 0, nominal: 0, laba: 0, perSo: null, roas: null, after: 0 }));
@@ -280,7 +287,7 @@ export const lossOf = (orders: SalesOrder[], list: SalesOrder[], s: Span, known:
   const name = canonical(known), rows = new Map<string, LossRow>();
   const out: Loss = { rows: [], dipesan: 0, batal: 0, retur: 0, lost: 0, discount: 0, discountSo: 0, cut: 0, cutSo: 0, tertinggal: 0, refund: 0, refundValue: 0 };
   for (const o of orders) {
-    if (o.isDraft) continue;
+    if (o.isDraft || isUnbilled(o)) continue;
     if (inSpan(getOrderDateMs(o), s)) {
       const k = name(channelOf(o));
       let r = rows.get(k);
@@ -290,7 +297,7 @@ export const lossOf = (orders: SalesOrder[], list: SalesOrder[], s: Span, known:
       if (o.status === 'returned') { r.retur++; out.retur++; }
       if (isBatal(o)) { r.nominal += nominalOf(o); out.lost += nominalOf(o); }
       for (const it of o.items || []) {
-        if (it.markedTertinggal && !it.tertinggalCancelled) out.tertinggal += it.qty || 0;
+        if (it.markedTertinggal && !it.tertinggalCancelled && !it.sentVia && !it.chargeOnly) out.tertinggal += it.qty || 0;
         if (it.markedRefund) { out.refund += it.qty || 0; out.refundValue += it.lineTotal ?? (it.unitPrice || 0) * (it.qty || 0); }
       }
     }
@@ -318,7 +325,7 @@ export const soSpeedOf = (orders: SalesOrder[], s: Span): Speed => {
   const a: number[] = [], b: number[] = [], c: number[] = [];
   let n = 0;
   for (const o of orders) {
-    if (o.isDraft || !isDone(o) || !inSpan(doneMs(o), s)) continue;
+    if (o.isDraft || isUnbilled(o) || !isDone(o) || !inSpan(doneMs(o), s)) continue;
     n++;
     const order = getOrderDateMs(o), ship = shipMs(o), done = doneMs(o);
     const x = days(order, ship), y = days(ship, done), z = days(order, done);
@@ -338,7 +345,7 @@ export interface Stuck { id: string; code: string; name: string; kind: StuckKind
 export const stuckOf = (orders: SalesOrder[], now: number): Stuck[] => {
   const out: Stuck[] = [];
   for (const o of orders) {
-    if (!isRunning(o)) continue;
+    if (!isRunning(o) || isSk(o)) continue;
     const kind: StuckKind = o.status === 'shipped' ? 'jalan' : o.status === 'packed' ? 'kemas' : 'belum';
     const since = kind === 'jalan' ? shipMs(o) || getOrderDateMs(o) : kind === 'kemas' ? getTimestampMs(o.packedAt) || getOrderDateMs(o) : getOrderDateMs(o);
     const d = Math.floor((now - since) / DAY);
@@ -385,8 +392,9 @@ export const cashOf = (orders: SalesOrder[], s: Span): Cash => {
   const out: Cash = { nominal: 0, so: 0, masuk: 0, piutang: 0, piutangSo: 0, off: 0 };
   for (const o of orders) {
     if (o.isDraft || !isDone(o) || !inSpan(doneMs(o) || getOrderDateMs(o), s)) continue;
-    const total = nominalOf(o);
-    out.nominal += total; out.so++;
+    // Tambahan bayar sudah jadi uang, jadi tidak ikut hitungan piutang
+    const total = o.totalPrice || 0, extra = extraNet(o);
+    out.nominal += total + extra; out.masuk += extra; out.so += orderCount(o);
     if (!isReceivableOrder(o)) { out.masuk += total; continue; }
     const paid = Math.min(total, (o as any).amountPaid || 0), off = (o as any).writtenOff || 0, left = Math.max(0, total - paid - off);
     out.masuk += paid; out.off += off; out.piutang += left;
@@ -405,7 +413,7 @@ export interface Slow { b60: { n: number; pcs: number; value: number }; b90: { n
 export const slowOf = (rows: { id: string; title: string; gudang: number; modal: number }[], orders: SalesOrder[], ledger: { bookId?: string; timestamp?: any; qtyDelta?: number }[], now: number): Slow => {
   const lastSold = new Map<string, number>(), firstIn = new Map<string, number>();
   for (const o of orders) {
-    if (o.isDraft || isBatal(o)) continue;
+    if (o.isDraft || isBatal(o) || isSk(o)) continue;
     const ms = getOrderDateMs(o);
     for (const it of sentItems(o)) if (it.bookId && ms > (lastSold.get(it.bookId) || 0)) lastSold.set(it.bookId, ms);
   }

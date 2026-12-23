@@ -62,7 +62,7 @@ export const SalesReport: React.FC<Props> = ({ data, pick, setPick, isOwner, set
     const p = periodOf(pick, today);
     const names = configNames(data.categories);
     const cur = ordersIn(orders, p.cur, basis, sc), prev = ordersIn(orders, p.prev, basis, sc);
-    const ongkir = ongkirBySo(data.ongkosKirim);
+    const ongkir = ongkirBySo(data.ongkosKirim, orders);
     const ads = data.adsPurchases.map((a) => ({ date: String(a.date || ''), platform: String(a.platform || ''), amountNTD: a.amountNTD || 0 }));
     return {
       p, cur, t: totalsOf(cur), pt: totalsOf(prev),

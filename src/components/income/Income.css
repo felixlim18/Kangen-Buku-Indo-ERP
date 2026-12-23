@@ -15,13 +15,19 @@
 .kbi-in table[data-cols='3'] .c-0 { width: 15%; }
 .kbi-in table[data-cols='3'] .c-1 { width: 20%; }
 .kbi-in table[data-cols='3'] .c-2 { width: 25%; }
-.kbi-in .c-aksi { width: 168px; text-align: right; }
+.kbi-in .c-aksi { width: 236px; text-align: right; white-space: nowrap; }
+.kbi-in .kbi-in-link { margin-right: 12px; font-size: 13.5px; }
 .kbi-in .kbi-in-red { color: var(--sd-red); }
 .kbi-in .kbi-in-red:not(:disabled):hover { border-color: var(--sd-red); background: #fdecea; }
 .kbi-in-older { align-self: center; margin: 4px auto 16px; }
 @container kbi-sd-list (max-width: 900px) {
+  /* Sempit: tombol bertumpuk, supaya kolom Sisa tetap terbaca */
+  .kbi-in .c-aksi { width: 148px; white-space: normal; }
+  .kbi-in .kbi-in-link { display: block; margin: 0 0 4px auto; }
   .kbi-in [data-wide] { display: none; }
-  .kbi-in .c-nama { width: 34%; }
+  .kbi-in .c-nama { width: 30%; }
+  .kbi-in table[data-cols='4'] .c-2 { width: 23%; }
+  .kbi-in table[data-cols='4'] .c-3 { width: 19%; }
 }
 
 /* ===== Rincian ===== */
