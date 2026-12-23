@@ -12,7 +12,7 @@ import { mainAction, menuActions, orderSteps, rowText, type Row } from '../src/l
 import { orderReason, detailSteps } from '../src/lib/order-detail';
 import { soldCounts } from '../src/lib/stock-list';
 import { billRows, canDelete, fromJournal, fromSalesOrder, gapOf, isOwing, isPaidOpen, liveIns } from '../src/lib/transfer-income';
-import { EXTRA_PAY_REF, planWrongShip, type WrongShipInput } from '../src/lib/wrong-ship';
+import { abandonedIds, EXTRA_PAY_REF, planWrongShip, type WrongShipInput } from '../src/lib/wrong-ship';
 import { previewOf } from '../src/lib/wrong-ship-view';
 
 const groupIn = (o: SalesOrder) => Object.entries(groupOrders([o], [])).find(([, rows]) => (rows as any).orders?.length || (rows as any).length)?.[0] as Row['group'];
@@ -131,5 +131,19 @@ test('pratinjau: SO dan stok sesudah disimpan', () => {
   assert.deepEqual(v.cards.map((c) => c.code), ['#S1', '#S1-KU']);
   assert.ok(!v.stock.some((s) => (s as any).short));
   assert.ok(previewOf(o, planWrongShip(o, input, '#S1-KU'), input, pick, env(0)).stock.some((s) => (s as any).short));
+});
+test('-SK dan -KU yang ditinggalkan tidak tampil; yang bukunya kembali tetap tampil', () => {
+  const ref = (id: string) => ({ id, code: `#${id}` }), of = (role: string) => ({ id: 'P', code: '#S1', role });
+  const so = (id: string, role: string, over: any = {}) => order({ id, orderCode: `#${id}`, status: 'cancelled', wrongShipOf: of(role), ...over });
+  const ws = (over: any) => ({ id: 'w', choice: 'return', wanted: [], sent: [], sk: null, ku: null, bl: null, ...over });
+  const hidden = (...list: SalesOrder[]) => [...abandonedIds(list)];
+  assert.deepEqual(hidden(order({ wrongShip: null }), so('sk', 'sk'), so('ku', 'ku')), ['sk', 'ku']);
+  assert.deepEqual(hidden(order({ wrongShip: ws({ sk: ref('sk2') }) }), so('sk', 'sk'), so('sk2', 'sk', { status: 'shipped' })), ['sk']);
+  // Buku sudah kembali, dicatat di salah kirim sekarang atau yang lama
+  assert.deepEqual(hidden(order({ wrongShip: ws({ sk: ref('sk') }) }), so('sk', 'sk', { diambilAt: day })), []);
+  assert.deepEqual(hidden(order({ wrongShip: null, wrongShipHistory: [ws({ sk: ref('sk') })] }), so('sk', 'sk')), []);
+  // Penjualan -BL, order batal biasa, dan -SK tanpa induk tetap tampil
+  assert.deepEqual(hidden(order({ wrongShip: null }), so('bl', 'bl'), order({ id: 'x', status: 'cancelled' })), []);
+  assert.deepEqual(hidden(so('sk', 'sk')), []);
 });
 console.log(`\n${n} lulus`);

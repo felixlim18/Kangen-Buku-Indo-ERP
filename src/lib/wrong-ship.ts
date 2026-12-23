@@ -87,7 +87,7 @@ const part = (it: SalesOrderItem, qty: number) => (qty >= it.qty ? it.lineTotal 
 /** Firestore menolak undefined */
 const clean = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
 const fresh = (it: SalesOrderItem, qty: number, lineTotal: number, unitPrice: number): SalesOrderItem => {
-  const { sentVia, replaces, fromWrongShip, markedTertinggal, markedRefund, tertinggalPriceMoved, tertinggalCancelled, ...rest } = it;
+  const { sentVia, replaces, fromWrongShip, markedTertinggal, markedRefund, tertinggalPriceMoved, tertinggalCancelled, splitTo, ...rest } = it;
   return clean({ ...rest, qty, lineTotal, unitPrice, cogsSnapshot: 0 });
 };
 /** Bagi `total` ke baris-baris sebanding harganya; baris terakhir menyerap pembulatan */
@@ -285,6 +285,19 @@ export interface Block { title: string; text: string; openId?: string; openCode?
 const isPending = (o: SalesOrder) => !o.status || o.status === 'draft';
 const STATUS: Record<string, string> = { packed: 'Dikemas', confirmed: 'Dikirim', shipped: 'Dikirim', completed: 'Selesai', returned: 'Return', cancelled: 'dibatalkan' };
 export const eventsOf = (o: Pick<SalesOrder, 'wrongShip' | 'wrongShipHistory'>): WrongShip[] => [...(o.wrongShip ? [o.wrongShip] : []), ...[...(o.wrongShipHistory || [])].reverse()];
+/**
+ * -SK dan -KU yang ditinggalkan Batalkan atau Ganti pilihan: disimpan karena jurnalnya merujuk ke sana, tapi tidak ditampilkan.
+ * -SK yang bukunya sudah kembali juga berstatus cancelled, tetapi induknya masih merujuk ke sana, jadi tetap tampil.
+ */
+export const abandonedIds = (orders: SalesOrder[]): Set<string> => {
+  const gone = orders.filter((o) => isUnbilled(o) && o.status === 'cancelled' && !o.diambilAt);
+  if (!gone.length) return new Set();
+  const byId = new Map(orders.map((o) => [o.id, o]));
+  return new Set(gone.filter((o) => {
+    const parent = byId.get(o.wrongShipOf!.id);
+    return !!parent && !eventsOf(parent).some((w) => w.sk?.id === o.id || w.ku?.id === o.id);
+  }).map((o) => o.id));
+};
 const ofEvent = (o: SalesOrder) => (b: ExtraBill) => b.of === o.wrongShip?.id;
 
 export const startBlock = (o: SalesOrder): string => {

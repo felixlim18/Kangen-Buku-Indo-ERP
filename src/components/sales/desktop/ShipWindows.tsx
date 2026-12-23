@@ -3,6 +3,7 @@ import React, { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, ArrowRight, Check, Copy, GitFork, Loader2, ScanLine, Truck, X } from 'lucide-react';
 import type { SalesOrder, SalesOrderItem } from '../../../types';
+import { getKemasItems } from '../../../lib/sales-queue';
 import { displayCode, displayName } from '../../../lib/sales-row-view';
 import { formatNTDShort } from '../../../lib/decimal-utils';
 import { useModalEsc } from '../../../lib/use-modal-esc';
@@ -151,7 +152,7 @@ export const SplitWindow: React.FC<{
   busy: boolean; onClose: () => void; onConfirm: () => void;
 }> = ({ order, coverOf, availOf, moved, setMoved, pricing, setPricing, disabledPricing, keptTotal, movedTotal, busy, onClose, onConfirm }) => {
   useModalEsc(true, () => { if (!busy) onClose(); });
-  const items = order.items || [];
+  const items = getKemasItems(order);
   const kept = items.filter((it) => !moved.includes(it.bookId));
   const out = items.filter((it) => moved.includes(it.bookId));
   // Syarat sama dengan tombol jendela lama
@@ -171,7 +172,7 @@ export const SplitWindow: React.FC<{
           <span className="kbi-sd-act__icon" data-tone="blue" aria-hidden="true"><GitFork size={19} /></span>
           <div className="kbi-sd-ship__title">
             <h2 id="kbi-sd-split-title">Kirim sebagian · {displayName(order)}</h2>
-            <p>{displayCode(order)} · {items.length} buku. Buku yang belum siap pindah ke order baru (Draft).</p>
+            <p>{displayCode(order)} · {items.length} buku. Buku yang belum siap pindah ke order baru.</p>
           </div>
           <button type="button" className="kbi-sd-btn kbi-sd-btn--icon kbi-sd-ship__x" aria-label="Tutup" onClick={onClose} disabled={busy}><X size={18} /></button>
         </div>
@@ -217,7 +218,7 @@ export const SplitWindow: React.FC<{
           {hint && <p className="kbi-sd-act__hint">{hint}</p>}
         </div>
         <div className="kbi-sd-act__foot kbi-sd-split__foot">
-          <span className="kbi-sd-act__hint">Order baru masuk Pending sebagai Draft</span>
+          <span className="kbi-sd-act__hint">Order baru masuk Pending, di grup Perlu dilengkapi</span>
           <button type="button" className="kbi-sd-btn" onClick={onClose} disabled={busy}>Batal</button>
           <button type="button" className="kbi-sd-btn kbi-sd-btn--solid" onClick={onConfirm} disabled={locked}>
             {busy && <Loader2 size={15} className="kbi-sd-spin" aria-hidden="true" />}Pisahkan order

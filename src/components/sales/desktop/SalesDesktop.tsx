@@ -5,7 +5,7 @@ import { ChevronRight, Inbox, LayoutList, MoreHorizontal, Plus, Search, Shopping
 import type { Book, SalesOrder } from '../../../types';
 import { useAuth } from '../../../lib/auth-context';
 import { formatPrintResult, getLabelBooks, getPrintSection, publishShipOrder, requestPrintLabels } from '../../../lib/auto-ship';
-import { isUnpaidTransferOrder } from '../../../lib/db-helpers';
+import { isUnpaidTransferOrder, undoSplitTransaction } from '../../../lib/db-helpers';
 import { toLocalDateStr } from '../../../lib/date-utils';
 import { formatNTDShort } from '../../../lib/decimal-utils';
 import { getActiveModalCount } from '../../../lib/modal-stack';
@@ -30,6 +30,7 @@ import { OrderPanel } from './OrderPanel';
 import { OrderRow, type RowView } from './OrderRow';
 import { AskDialog, Menu, Toast, type Ask, type ToastState } from './parts';
 import { SalesMoney, type SalesMoneyKind } from '../../income/SalesMoney';
+import { splitPair, splitRemoveBlock, undoSplitBlock, undoSplitText } from '../../../lib/split-order';
 import { removeBlock, returnBlock, revertBlock, tagCode } from '../../../lib/wrong-ship';
 import { WrongShipHost, type WrongOpen } from '../wrong-ship/WrongShipSmall';
 
@@ -89,6 +90,7 @@ const PAGE = 50;
 const GROUPS: Record<GroupKey, { title: string; hint: string; empty?: string }> = {
   draft: { title: 'Draft', hint: 'Konfirmasi dulu supaya masuk antrian.' },
   ready: { title: 'Siap dikemas', hint: 'Stok ada di gudang. Yang paling lama di atas.', empty: 'Semua yang siap sudah dikemas.' },
+  lengkapi: { title: 'Perlu dilengkapi', hint: 'Sisa kirim sebagian. Setelah datanya disimpan, masuk antrian sendiri.' },
   transfer: { title: 'Menunggu transfer', hint: 'Belum dibayar. Begitu diterima, pindah sendiri ke tempatnya.' },
   retur: { title: 'Menunggu resi return', hint: 'Buku sudah di luar. Isi nomor order dan resi, lalu pindah sendiri ke Return.' },
   hold: { title: 'Tertahan', hint: 'Ada yang perlu kamu bereskan dulu.' },
@@ -342,8 +344,8 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
         yes: 'Buang dan edit', no: 'Kembali', danger: true, run: () => openOld('edit'),
       });
     }
-    const no = key === 'revert' ? revertBlock(o) : key === 'return' ? returnBlock(o) : key === 'remove' ? removeBlock(o) : '';
-    if (no) return setWrong({ kind: 'block', id: o.id, block: { title: key === 'revert' ? 'Belum bisa dikembalikan' : key === 'return' ? 'Tidak bisa ditandai Return' : 'Belum bisa dihapus', text: no, ...(o.wrongShipOf ? { openId: o.wrongShipOf.id, openCode: tagCode(o.wrongShipOf.code) } : {}) } });
+    const no = key === 'revert' ? revertBlock(o) : key === 'return' ? returnBlock(o) : key === 'remove' ? removeBlock(o) || splitRemoveBlock(o, orders) : key === 'undoSplit' ? undoSplitBlock(splitPair(o, orders)) : '';
+    if (no) return setWrong({ kind: 'block', id: o.id, block: { title: key === 'revert' ? 'Belum bisa dikembalikan' : key === 'return' ? 'Tidak bisa ditandai Return' : key === 'undoSplit' ? 'Kirim sebagian belum bisa dibatalkan' : 'Belum bisa dihapus', text: no, ...(o.wrongShipOf ? { openId: o.wrongShipOf.id, openCode: tagCode(o.wrongShipOf.code) } : {}) } });
     switch (key) {
       case 'wrong':
       case 'wrongChange':
@@ -356,6 +358,18 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
       case 'transfer': if (!canIncome) return; setToast(null); return setMoney({ kind: 'terima', id: o.id });
       case 'cancelPaid':
       case 'refundPaid': if (!canIncome || !quiet()) return; setToast(null); return setMoney({ kind: 'batal', id: o.id });
+      case 'undoSplit': {
+        const { child, parent } = splitPair(o, orders);
+        if (!child || !parent) return;
+        return setAsk({
+          title: 'Batalkan kirim sebagian?', body: undoSplitText(parent, child, canViewAmount ? formatNTDShort : undefined), yes: 'Batalkan kirim sebagian', no: 'Kembali', danger: true,
+          run: () => track([child, parent], async (mine) => {
+            if (mine.length < 2) return toastBusy(o);
+            const r = await inLine(() => undoSplitTransaction(child.id));
+            setToast({ text: `Kirim sebagian dibatalkan. Buku kembali ke ${r.parentOrderCode}.` });
+          }),
+        });
+      }
       case 'pack': return pack([o]);
       case 'getResi': return getResi([o]);
       case 'copyResi': return copy(getOrderResi(o), 'Resi');

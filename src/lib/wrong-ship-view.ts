@@ -102,7 +102,7 @@ export const changeEffects = (o: SalesOrder, to: WrongShipChoice, plan: WrongShi
   const live = (ref?: { id: string } | null) => !!ref && orders.some((x) => x.id === ref.id && x.status !== 'cancelled');
   const list: string[] = [];
   if (ws.choice === 'gift') list.push(`Baris gratis ${b} dihapus`);
-  if (ws.choice === 'return' && live(ws.sk)) list.push(`${tagCode(ws.sk!.code)} dibatalkan`);
+  if (ws.choice === 'return' && live(ws.sk)) list.push(`${tagCode(ws.sk!.code)} dibatalkan dan tidak tampil lagi`);
   if (ws.choice === 'buy') { list.push(`${a} kembali ke order ini, ${b} tidak lagi dijual`); if (live(ws.bl)) list.push(`${tagCode(ws.bl!.code)} dihapus`); }
   if (to === 'gift') list.push(`${b} menjadi baris gratis`);
   if (to === 'return') list.push(`Dibuat ${freeCode(o.orderCode, 'sk', taken)}, menunggu resi return`);
@@ -117,7 +117,7 @@ export const cancelEffects = (o: SalesOrder, orders: SalesOrder[]): string[] => 
   const ws = o.wrongShip!;
   const live = [ws.sk, ws.ku, ws.bl].flatMap((r) => { const so = r && orders.find((x) => x.id === r.id && x.status !== 'cancelled'); return so ? [so] : []; });
   return [
-    ...live.map((so) => (isSk(so) ? `${tagCode(so.orderCode)} dibatalkan` : `${tagCode(so.orderCode)} dihapus dari Pending`)),
+    ...live.map((so) => (isSk(so) ? `${tagCode(so.orderCode)} dibatalkan dan tidak tampil lagi` : `${tagCode(so.orderCode)} dihapus dari Pending`)),
     `${namesOf(ws.wanted)} tercatat terkirim lagi`, `${namesOf(ws.sent)} kembali ke stok`, 'Jurnalnya ikut dikembalikan',
   ];
 };

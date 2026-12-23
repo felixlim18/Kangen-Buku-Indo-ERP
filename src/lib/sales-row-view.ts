@@ -11,6 +11,7 @@ import {
 import {
   getKemasItems, getOrderResi, getResiSource, hasUnmatchedBook, isLateShipped, shippedAge, type GroupKey, type MissingBook, type QueueEntry,
 } from './sales-queue';
+import { billedOnParent, canUndoSplit, listText, missingData } from './split-order';
 import { isKu, isSk, isUnbilled, isWaitingReturn, startBlock, wrongShipTag, type TagTone } from './wrong-ship';
 
 export type Tone = 'ink' | 'soft' | 'amber' | 'red' | 'green';
@@ -18,7 +19,7 @@ export type Tone = 'ink' | 'soft' | 'amber' | 'red' | 'green';
 export type ActionKey =
   | 'confirm' | 'edit' | 'pack' | 'packNow' | 'transfer' | 'setDate' | 'agreed' | 'pin' | 'unpin'
   | 'ship' | 'getResi' | 'fillResi' | 'print' | 'complete' | 'return' | 'pickedUp' | 'copyResi'
-  | 'revert' | 'split' | 'invoice' | 'reco' | 'iopen' | 'remove'
+  | 'revert' | 'split' | 'undoSplit' | 'invoice' | 'reco' | 'iopen' | 'remove'
   // Order transfer yang sudah dibayar: batal lewat jendela Kembalikan uang (Penerimaan Transfer)
   | 'cancelPaid' | 'refundPaid'
   // Salah kirim (lib/wrong-ship.ts)
@@ -76,6 +77,7 @@ export interface RowText {
 export const GROUP_STATUS: Record<GroupKey, { label: string; tone: string }> = {
   draft: { label: 'Draft', tone: 'pending' },
   ready: { label: 'Pending', tone: 'pending' },
+  lengkapi: { label: 'Perlu dilengkapi', tone: 'pending' },
   transfer: { label: 'Pending', tone: 'pending' },
   retur: { label: 'Menunggu resi return', tone: 'return' },
   hold: { label: 'Pending', tone: 'pending' },
@@ -115,7 +117,7 @@ export const draftIssue = (o: SalesOrder): 'match' | 'check' | null => {
   // "Simpan Draft") dilihat di form dulu. Begitu juga yang bisa memicu Auto Order iOPEN: dikonfirmasi berarti order
   // sungguhan langsung dibuat di iOPEN Mall.
   const fromShopee = o.buyerType === 'marketplace' && !!o.orderNumber && !!o.customerPlatformName;
-  const leftover = !!o.parentOrderId && !isIopenManualCandidate({ ...o, isDraft: false });
+  const leftover = !!o.parentOrderId && !o.needsData && !isIopenManualCandidate({ ...o, isDraft: false });
   if (!(fromShopee || leftover) || !getKemasItems(o).length) return 'check';
   return (o.customerNote || '').includes('[Import Shopee]') ? 'check' : null;
 };
@@ -157,7 +159,7 @@ const iopenText = (o: SalesOrder): string => {
   return state === 'running' ? 'iOPEN diproses' : state === 'unknown' ? 'iOPEN perlu dicek' : 'iOPEN gagal';
 };
 
-const payment = (o: SalesOrder, unpaid: boolean): string => isUnbilled(o) ? 'Tidak ditagih' :
+const payment = (o: SalesOrder, unpaid: boolean): string => isUnbilled(o) ? 'Tidak ditagih' : billedOnParent(o) ? 'Ditagih di order awal' :
   o.paymentMethod === 'Transfer' ? (unpaid ? 'Belum lunas' : 'Transfer lunas') : o.paymentMethod || '';
 
 /** Sisa tagihan Transfer, dalam sen */
@@ -177,7 +179,7 @@ export const rowText = ({ order: o, group, entry }: Row, { courier, unpaidTransf
   const items = shownItems(o);
   const titles = new Set(items.map((it) => (it.bookId === 'unknown' ? it.bookName : it.bookId))).size;
   const pcs = items.reduce((n, it) => n + (it.qty || 0), 0);
-  const waiting = waitingText(((group === 'wait' || group === 'transfer') && entry?.missing) || [], titles);
+  const waiting = waitingText(((group === 'wait' || group === 'transfer' || group === 'lengkapi') && entry?.missing) || [], titles);
   // Menunggu transfer dengan stok cukup: bukunya sudah disisihkan untuk pembeli ini
   const kept = group === 'transfer' && !waiting ? 'stok disisihkan' : '';
   const iopen = iopenText(o);
@@ -198,6 +200,12 @@ export const rowText = ({ order: o, group, entry }: Row, { courier, unpaidTransf
     case 'hold':
       info = holdText(o, entry, now); infoTone = 'amber'; sub = ageText(days); subMore = `, dipesan ${ordered}`;
       break;
+    case 'lengkapi': {
+      const empty = missingData(o);
+      info = empty.length ? `Belum ada ${listText(empty)}` : 'Periksa datanya';
+      infoTone = 'amber'; sub = `sisa dari #${(o.parentOrderCode || '').replace(/^#+/, '')}`;
+      break;
+    }
     case 'transfer': {
       const paid = o.amountPaid || 0;
       info = paid <= 0 ? 'Belum dibayar' : canViewAmount ? `Dibayar ${formatNTDShort(paid)}, sisa ${formatNTDShort(leftToPay(o))}` : 'Dibayar sebagian';
@@ -261,7 +269,7 @@ export const rowText = ({ order: o, group, entry }: Row, { courier, unpaidTransf
     buyer,
     channel,
     code: displayCode(o),
-    courier: courier || (channel ? `Lewat ${channel}` : 'Belum diisi'),
+    courier: courier || (group === 'lengkapi' ? 'Belum diisi' : channel ? `Lewat ${channel}` : 'Belum diisi'),
     pay: [pay, iopen].filter(Boolean).join(', '),
     payTone: iopen && iopen !== 'iOPEN diproses' ? 'red' : 'soft',
     info, infoTone, infoIsResi, sub, subTone, subMore,
@@ -318,6 +326,8 @@ export const orderFacts = ({ order: o, group, entry }: Row, courier: string, now
     { label: 'Tertahan', value: group === 'hold' ? holdText(o, entry, now) : '' },
     { label: 'Minta dikirim', value: group === 'hold' && entry?.hold === 'date' ? '' : askedDate(o, now) },
     { label: 'Catatan', value: (o.customerNote || '').trim() },
+    { label: 'Bagian dari', value: o.parentOrderCode ? `#${o.parentOrderCode.replace(/^#+/, '')}` : '' },
+    { label: 'Sisanya di', value: (o.childOrderCodes || []).map((c) => `#${c.replace(/^#+/, '')}`).join(', ') },
   ].filter((f) => f.value);
 };
 
@@ -339,6 +349,7 @@ export const mainAction = ({ order: o, group, entry }: Row, { canEdit, canIncome
       if (!issue) return { key: 'confirm', label: 'Konfirmasi', main: true };
       return { key: 'edit', label: issue === 'match' ? 'Cocokkan buku' : 'Periksa' };
     }
+    case 'lengkapi': return { key: 'edit', label: missingData(o).length ? 'Lengkapi' : 'Periksa', main: true };
     case 'ready': return { key: 'pack', label: 'Kemas', main: true };
     case 'transfer': return canIncome ? { key: 'transfer', label: `Terima ${formatNTDShort(leftToPay(o))}`, tone: 'pay' } : null;
     case 'hold':
@@ -407,19 +418,21 @@ export const menuActions = ({ order: o, group, entry }: Row, { canEdit, canIncom
   const invoice: RowAction = { key: 'invoice', label: 'Cetak invoice' };
   const reco: RowAction = { key: 'reco', label: 'Rekomendasi buku' };
   const print: RowAction = { key: 'print', label: 'Cetak resi' };
+  const undoSplit: RowAction = { key: 'undoSplit', label: 'Batalkan kirim sebagian' };
   const revert = revertTarget(o);
   if (!canEdit) return [invoice, reco];
   // Buku yang harus kembali: tidak dikemas, tidak dicetak, tidak ditagih
   if (isSk(o)) return revert ? [{ key: 'revert', label: `Kembalikan ke ${revert}` }] : [];
   const wrong: RowAction[] = o.wrongShip && (o.status === 'shipped' || o.status === 'completed')
     ? [{ key: 'wrongChange', label: 'Ganti pilihan' }, { key: 'wrongCancel', label: 'Batalkan salah kirim', danger: true }] : [];
-  if (group === 'draft' || group === 'ready' || group === 'transfer' || group === 'hold' || group === 'wait') {
+  if (group === 'draft' || group === 'ready' || group === 'lengkapi' || group === 'transfer' || group === 'hold' || group === 'wait') {
     // Stok bukunya ada, hanya sudah dijatah untuk order yang lebih lama: boleh didahulukan lewat jendela Kemas
     const canJumpQueue = group === 'wait' && !!entry?.missing.length && entry.missing.every((m) => m.physical >= m.need);
     list.push(
       canJumpQueue && { key: 'packNow', label: 'Kemas sekarang' },
-      { key: 'edit', label: 'Edit order' },
-      (o.items || []).length > 1 && !isKu(o) && { key: 'split', label: 'Kirim sebagian' },
+      group !== 'lengkapi' && { key: 'edit', label: 'Edit order' },
+      canUndoSplit(o) && undoSplit,
+      getKemasItems(o).length > 1 && !isKu(o) && { key: 'split', label: 'Kirim sebagian' },
       invoice,
       isIopenManualCandidate(o) && { key: 'iopen', label: 'Buat order iOPEN' },
       entry?.hold !== 'pin' && (o.isPinned ? { key: 'unpin', label: 'Lepas pin' } : { key: 'pin', label: 'Pin order' }),
@@ -436,6 +449,7 @@ export const menuActions = ({ order: o, group, entry }: Row, { canEdit, canIncom
       invoice,
       !!revert && { key: 'revert', label: `Kembalikan ke ${revert}` },
       (group === 'done' || group === 'back' || group === 'cancel') && reco,
+      canUndoSplit(o) && undoSplit,
       ...wrong,
       canIncome && hasTransferMoney(o) && o.status === 'packed' && { key: 'cancelPaid', label: 'Batalkan order', danger: true },
       canIncome && hasTransferMoney(o) && o.status === 'returned' && { key: 'refundPaid', label: 'Kembalikan uang', danger: true },

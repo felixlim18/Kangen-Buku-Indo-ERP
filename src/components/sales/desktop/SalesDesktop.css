@@ -197,7 +197,7 @@
 .kbi-sd-card__head p { flex: 1 1 160px; color: var(--sd-soft); font-size: 13px; }
 .kbi-sd-card__head i { width: 9px; height: 9px; border-radius: 50%; background: #9aa1ab; }
 .kbi-sd-card__head i:is([data-tone='ready'], [data-tone='resi'], [data-tone='done']) { background: #0f7a52; }
-.kbi-sd-card__head i:is([data-tone='hold'], [data-tone='noresi'], [data-tone='draft']) { background: #d97706; }
+.kbi-sd-card__head i:is([data-tone='hold'], [data-tone='noresi'], [data-tone='draft'], [data-tone='lengkapi']) { background: #d97706; }
 .kbi-sd-card__head i[data-tone='shipped'] { background: #1d6fa5; }
 .kbi-sd-card__head i[data-tone='back'] { background: #a8323b; }
 /* Menunggu transfer: ungu */

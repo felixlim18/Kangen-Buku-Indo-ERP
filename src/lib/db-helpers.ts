@@ -21,7 +21,8 @@ import {
   type Transaction
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './firebase';
-import { logSo } from './so-activity';
+import { logSo, logSoWith, soSummary } from './so-activity';
+import { planSplit, planUndoSplit, undoSplitBlock, type SplitPricing } from './split-order';
 import { EXTRA_PAY_REF, EXTRA_REFUND_REF, heldLines, isKu, isSk, isUnbilled, returnBlock, revertBlock, removeBlock, WRONG_SHIP_REF } from './wrong-ship';
 import { suppliesReverted, suppliesShipped } from './supplies-posting';
 import { 
@@ -241,6 +242,10 @@ export async function packSalesOrderTransaction(
       const order = orderSnap.data() as SalesOrder;
       if (order.status && order.status !== 'draft') {
         throw new Error('Order is already packed or processed');
+      }
+
+      if (order.needsData) {
+        throw new Error(`Data order ${order.orderCode} belum dilengkapi. Lengkapi dan simpan dulu sebelum dikemas.`);
       }
 
       if (isUnpaidTransferOrder(order)) {
@@ -1454,148 +1459,68 @@ export async function propagateBookNameChange(bookId: string, newBookName: strin
 }
 
 /**
- * Splits a Sales Order into a Parent SO (ready items kept) and a Child SO (unfulfilled items moved to new draft SO).
+ * Kirim sebagian: buku yang belum bisa dikirim pindah ke SO baru di Pending, grup Perlu dilengkapi (split-order.ts).
  *
  * pricingMode:
- * - 'separate': SO sisa membawa harga barangnya sendiri; subtotal & total SO awal dikurangi sebesar harga itu.
+ * - 'separate': SO baru membawa harga bukunya sendiri; subtotal & total SO awal dikurangi sebesar harga itu.
  *   Diskon dan biaya platform tetap seluruhnya di SO awal. Tidak boleh dipakai kalau SO awal sudah ada pembayaran.
- * - 'zero': SO sisa bernilai 0 NTD; nilai SO awal tidak berubah (barang tertinggal tetap dihitung di SO awal).
+ * - 'zero': SO baru bernilai NT$ 0; nilai SO awal tidak berubah (buku tertinggal tetap dihitung di SO awal).
  */
 export async function splitSalesOrderTransaction(
   parentOrderId: string,
   splitBookIds: string[],
   currentUserId: string,
-  pricingMode: 'separate' | 'zero'
+  pricingMode: SplitPricing
 ): Promise<{ childOrderId: string; childOrderCode: string }> {
-  const path = `salesOrders/${parentOrderId}`;
-  try {
-    const parentRef = doc(db, 'salesOrders', parentOrderId);
-    const parentSnap = await getDoc(parentRef);
-    if (!parentSnap.exists()) {
-      throw new Error('Sales order not found');
-    }
+  const parentRef = doc(db, 'salesOrders', parentOrderId);
+  const childRef = doc(collection(db, 'salesOrders'));
+  const read = (snap: { exists(): boolean; data(): unknown }): SalesOrder => {
+    if (!snap.exists()) throw new Error('Order tidak ditemukan.');
+    return { ...(snap.data() as SalesOrder), id: parentOrderId };
+  };
+  // Dicek dulu supaya nomor SO tidak terbuang kalau memang tidak boleh
+  planSplit(read(await getDoc(parentRef)), splitBookIds, pricingMode, childRef.id);
+  const childOrderCode = await generateOrderCode('S');
 
-    const parentOrder = parentSnap.data() as SalesOrder;
-    if (parentOrder.status !== 'draft' && parentOrder.status !== 'confirmed') {
-      throw new Error('Hanya orderan berstatus Draft atau Confirmed yang dapat dikirim sebagian');
-    }
-    if (pricingMode === 'separate' && hasSalesOrderPayment(parentOrder)) {
-      throw new Error('SO ini sudah ada pembayaran. Harga tidak bisa dipisah, pilih "SO sisa 0 NTD".');
-    }
-
-    const keptItems = (parentOrder.items || []).filter(item => !splitBookIds.includes(item.bookId));
-    const splitItems = (parentOrder.items || []).filter(item => splitBookIds.includes(item.bookId));
-
-    if (keptItems.length === 0) {
-      throw new Error('Semua barang terpilih dipindah. Harus ada minimal 1 barang yang tetap dikirim di SO awal');
-    }
-    if (splitItems.length === 0) {
-      throw new Error('Tidak ada barang yang dipindahkan ke SO baru');
-    }
-
-    const originalSubtotal = parentOrder.subtotal || keptItems.concat(splitItems).reduce((sum, i) => sum + i.lineTotal, 0);
-    const splitSubtotal = splitItems.reduce((sum, item) => sum + item.lineTotal, 0);
-    const isSeparate = pricingMode === 'separate';
-
-    const updatedParentItems = (parentOrder.items || []).map(item => {
-      if (splitBookIds.includes(item.bookId)) {
-        return {
-          ...item,
-          markedTertinggal: true,
-          markedRefund: true,
-          ...(isSeparate ? { tertinggalPriceMoved: true } : {}),
-        };
-      }
-      return item;
-    });
-
-    const cleanedSplitItems = splitItems.map(item => {
-      const copy = { ...item };
-      delete copy.markedTertinggal;
-      delete copy.markedRefund;
-      delete copy.tertinggalPriceMoved;
-      delete copy.tertinggalCancelled;
-      if (!isSeparate) {
-        copy.unitPrice = 0;
-        copy.lineTotal = 0;
-      }
-      return copy;
-    });
-
-    // Generate new order code for Child SO
-    const childOrderCode = await generateOrderCode('S');
-    const childOrderRef = doc(collection(db, 'salesOrders'));
-    const childOrderId = childOrderRef.id;
-
-    // Create Child SO object
-    const childOrder: SalesOrder = {
-      id: childOrderId,
-      orderCode: childOrderCode,
-      orderDate: parentOrder.orderDate || Timestamp.now(),
-      customerName: parentOrder.customerName || '',
-      customerPlatformName: parentOrder.customerPlatformName || '',
-      platformChannel: parentOrder.platformChannel || '',
-      orderType: parentOrder.orderType || '',
-      platformOrder: parentOrder.platformOrder || '',
-      paymentMethod: parentOrder.paymentMethod || 'Transfer',
-      phoneNumber: parentOrder.phoneNumber || '',
-      pickupLogistics: parentOrder.pickupLogistics || '',
-      pickupDetails: parentOrder.pickupDetails || '',
-      items: cleanedSplitItems,
-      subtotal: isSeparate ? splitSubtotal : 0,
-      discount: 0,
-      totalPrice: isSeparate ? splitSubtotal : 0,
-      splitPricingMode: pricingMode,
-      status: 'draft',
-      isDraft: true,
-      orderNumber: '', // Dikosongkan sesuai instruksi
-      buyerType: parentOrder.buyerType,
-      partnerId: parentOrder.partnerId,
-      partnerName: parentOrder.partnerName,
-      komisiMode: parentOrder.komisiMode,
-      komisiValue: parentOrder.komisiValue,
-      customerNote: parentOrder.customerNote ? `[Order Tertinggal] ${parentOrder.customerNote}` : '[Order Tertinggal]',
-      parentOrderId: parentOrderId,
-      parentOrderCode: parentOrder.orderCode,
-      createdAt: Timestamp.now(),
-      updatedAt: Timestamp.now(),
-      createdBy: currentUserId,
+  await runTransaction(db, async (transaction) => {
+    const parent = read(await transaction.get(parentRef));
+    const plan = planSplit(parent, splitBookIds, pricingMode, childRef.id), now = Timestamp.now();
+    const child = {
+      ...plan.child, id: childRef.id, orderCode: childOrderCode, orderDate: parent.orderDate || now,
+      parentOrderId, parentOrderCode: parent.orderCode, createdAt: now, updatedAt: now, createdBy: currentUserId,
     };
-
-    // Remove undefined fields to prevent Firestore WriteBatch errors
-    const cleanedChildOrder: Record<string, any> = {};
-    for (const [key, val] of Object.entries(childOrder)) {
-      if (val !== undefined) {
-        cleanedChildOrder[key] = val;
-      }
-    }
-
-    // Use Firestore batch to set child SO and update parent SO
-    const batch = writeBatch(db);
-    batch.set(childOrderRef, cleanedChildOrder);
-
-    const updatedChildIds = [...(parentOrder.childOrderIds || []), childOrderId];
-    const updatedChildCodes = [...(parentOrder.childOrderCodes || []), childOrderCode];
-
-    batch.update(parentRef, {
-      items: updatedParentItems,
-      childOrderIds: updatedChildIds,
-      childOrderCodes: updatedChildCodes,
-      ...(isSeparate ? {
-        subtotal: Math.max(0, originalSubtotal - splitSubtotal),
-        totalPrice: Math.max(0, (parentOrder.totalPrice || 0) - splitSubtotal),
-      } : {}),
-      updatedAt: Timestamp.now(),
+    transaction.set(childRef, Object.fromEntries(Object.entries(child).filter(([, v]) => v !== undefined)));
+    transaction.update(parentRef, {
+      ...plan.parent,
+      childOrderIds: [...(parent.childOrderIds || []), childRef.id],
+      childOrderCodes: [...(parent.childOrderCodes || []), childOrderCode],
+      updatedAt: now,
     });
+  });
+  logSo(parentOrderId, 'UPDATE', `Kirim sebagian: buku yang belum siap pindah ke ${childOrderCode}`);
+  return { childOrderId: childRef.id, childOrderCode };
+}
 
-    await batch.commit();
-
-    logSo(parentOrderId, 'UPDATE', `Buku tertinggal dipisah ke ${childOrderCode}`);
-    return { childOrderId, childOrderCode };
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
-    throw error;
-  }
+/** Batalkan kirim sebagian: buku dan harga kembali ke SO awal, SO barunya dihapus. Hanya selama keduanya masih Pending. */
+export async function undoSplitTransaction(childOrderId: string): Promise<{ parentOrderCode: string; childOrderCode: string }> {
+  const childRef = doc(db, 'salesOrders', childOrderId);
+  const { parent, child } = await runTransaction(db, async (transaction) => {
+    const childSnap = await transaction.get(childRef);
+    if (!childSnap.exists()) throw new Error('Order barunya sudah tidak ada.');
+    const child = { ...(childSnap.data() as SalesOrder), id: childOrderId };
+    if (!child.parentOrderId) throw new Error('Order ini bukan hasil kirim sebagian.');
+    const parentRef = doc(db, 'salesOrders', child.parentOrderId);
+    const parentSnap = await transaction.get(parentRef);
+    const parent = parentSnap.exists() ? { ...(parentSnap.data() as SalesOrder), id: child.parentOrderId } : undefined;
+    const block = undoSplitBlock({ child, parent });
+    if (block || !parent) throw new Error(block);
+    transaction.update(parentRef, { ...planUndoSplit(parent, child).fields, updatedAt: Timestamp.now() });
+    transaction.delete(childRef);
+    return { parent, child };
+  });
+  logSo(parent.id, 'UPDATE', `Kirim sebagian dibatalkan, buku dari ${child.orderCode} kembali`);
+  logSoWith(child, 'DELETE', `Dihapus, kirim sebagian dari ${parent.orderCode} dibatalkan`, { before: soSummary(child), sensitive: true });
+  return { parentOrderCode: parent.orderCode, childOrderCode: child.orderCode };
 }
 
 /**

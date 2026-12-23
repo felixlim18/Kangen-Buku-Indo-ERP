@@ -120,8 +120,8 @@ const numeric = (v: string) => v.replace(/[^\d.,-]/g, '');
 // dan key kembar membuat tombol lama tertinggal saat jenis order diganti.
 const withCurrent = (list: string[], current: string) => [...new Set(current ? [...list, current] : list)];
 
-const Segments: React.FC<{ label: string; options: [string, string][]; value: string; onPick: (v: string) => void }> = ({ label, options, value, onPick }) => (
-  <div className="kbi-sd-seg" role="group" aria-label={label}>
+const Segments: React.FC<{ label: string; options: [string, string][]; value: string; onPick: (v: string) => void; id?: string }> = ({ label, options, value, onPick, id }) => (
+  <div id={id} tabIndex={id ? -1 : undefined} className="kbi-sd-seg" role="group" aria-label={label}>
     {options.map(([key, text]) => (
       <button key={key} type="button" aria-pressed={value === key} onClick={() => onPick(key)}>{text}</button>
     ))}
@@ -174,13 +174,13 @@ export const OrderForm: React.FC<OrderFormProps> = (props) => {
   const deps = useMemo(() => ({ stockOf: physicalOf, isUnpaidTransfer: isUnpaidTransferOrder }), [physicalOf]);
   const reserved = useMemo(() => (stockReady ? reservedStock(buildPendingQueue(orders, deps), editing?.id) : new Map<string, number>()), [orders, deps, stockReady, editing]);
   const draft = useMemo((): SalesOrder => ({
-    ...(editing || {}), id: editing?.id || 'baru', orderCode: editing?.orderCode || '#S999999999', status: 'draft', isDraft: false,
+    ...(editing || {}), id: editing?.id || 'baru', orderCode: editing?.orderCode || '#S999999999', status: 'draft', isDraft: false, needsData: false,
     orderDate: { seconds: new Date(`${v.date || new Date().toISOString().slice(0, 10)}T12:00:00`).getTime() / 1000 },
     buyerType: v.buyerType, paymentMethod: v.payment, pickupLogistics: v.courier, estimatedShippingDate: v.askedDate,
     perluKonfirmasiSebelumKirim: v.confirmFirst, orderNumber: v.orderNumber, items: v.items, totalPrice: money.total,
   } as SalesOrder), [editing, v.date, v.buyerType, v.payment, v.courier, v.askedDate, v.confirmFirst, v.orderNumber, v.items, money.total]);
   const outcome = useMemo((): Outcome | null => (stockReady && !processed && v.items.length ? orderOutcome(draft, orders, deps) : null), [draft, orders, deps, stockReady, processed, v.items.length]);
-  const iopen = !editing && willOrderIopen(draft, props.autoIopen);
+  const iopen = (!editing || editing.needsData) && willOrderIopen(draft, props.autoIopen);
   /** Kontrol Stok tanpa order ini sendiri */
   const controlWithout = (bookId: string) => controlOf(bookId)
     + (editing && !editing.isDraft ? (editing.items || []).reduce((n, it) => (it.bookId === bookId && !it.markedTertinggal && !it.markedRefund ? n + it.qty : n), 0) : 0);
@@ -196,7 +196,7 @@ export const OrderForm: React.FC<OrderFormProps> = (props) => {
   };
 
   // ===== Kelengkapan dan simpan =====
-  const problems = formProblems({ ...v, phoneNumber: v.phone });
+  const problems = formProblems({ ...v, phoneNumber: v.phone, needsData: !processed && !!editing?.needsData });
   const errorOf = (field: FieldKey) => (tried ? problems.find((p) => p.field === field)?.text : undefined);
   const twin = findSameOrderNumber(orders, v.orderNumber, editing?.id);
   const goTo = (field: FieldKey) => {
@@ -387,8 +387,9 @@ export const OrderForm: React.FC<OrderFormProps> = (props) => {
               <div className="kbi-sd-field" data-wide={2}>
                 <span className="kbi-sd-lab">Kirim lewat</span>
                 {couriers.length <= 4
-                  ? <Segments label="Kirim lewat" options={couriers.map((c): [string, string] => [c, c])} value={v.courier} onPick={(c) => set.text('courier', c)} />
-                  : <select className="kbi-sd-in" aria-label="Kirim lewat" value={v.courier} onChange={text('courier')}>{!v.courier && <option value="" />}{couriers.map((c) => <option key={c}>{c}</option>)}</select>}
+                  ? <Segments id="kbi-sd-courier" label="Kirim lewat" options={couriers.map((c): [string, string] => [c, c])} value={v.courier} onPick={(c) => set.text('courier', c)} />
+                  : <select id="kbi-sd-courier" className="kbi-sd-in" aria-label="Kirim lewat" value={v.courier} onChange={text('courier')}>{!v.courier && <option value="" />}{couriers.map((c) => <option key={c}>{c}</option>)}</select>}
+                {errorOf('courier') && <p className="kbi-sd-err">{errorOf('courier')}</p>}
               </div>
               <div className="kbi-sd-field">
                 <span className="kbi-sd-lab">Bayar</span>
@@ -396,8 +397,8 @@ export const OrderForm: React.FC<OrderFormProps> = (props) => {
                   ? <input className="kbi-sd-in" aria-label="Bayar" disabled value="Tidak ditagih, kirim ulang" />
                   : <Segments label="Bayar" options={[['COD', 'COD'], ['Transfer', 'Transfer']]} value={v.payment} onPick={set.payment} />}
               </div>
-              <Field id="kbi-sd-store" label={store.label} wide={tall ? 3 : undefined}>
-                <textarea id="kbi-sd-store" className="kbi-sd-in" rows={tall ? 2 : 1} data-one-line={tall ? undefined : 'ya'} value={v.store} onChange={text('store')} placeholder={store.hint} />
+              <Field id="kbi-sd-store" label={store.label} wide={tall ? 3 : undefined} error={errorOf('store')}>
+                <textarea id="kbi-sd-store" className="kbi-sd-in" rows={tall ? 2 : 1} data-one-line={tall ? undefined : 'ya'} value={v.store} onChange={text('store')} placeholder={store.hint} {...bad('store', 'kbi-sd-store')} />
               </Field>
               <div className="kbi-sd-field">
                 <span className="kbi-sd-lab">Foto alamat</span>
@@ -566,7 +567,7 @@ export const OrderForm: React.FC<OrderFormProps> = (props) => {
             </>
           )}
         </div>
-        {!processed && <button type="button" className="kbi-sd-btn kbi-sd-btn--big" disabled={saving} onClick={() => save(true)}>Simpan draft</button>}
+        {!processed && !editing?.needsData && <button type="button" className="kbi-sd-btn kbi-sd-btn--big" disabled={saving} onClick={() => save(true)}>Simpan draft</button>}
         {!locked && (
           <button type="button" className="kbi-sd-btn kbi-sd-btn--big kbi-sd-btn--solid" disabled={saving} onClick={() => save(false)}>
             {saving ? <><Loader2 size={16} className="animate-spin" aria-hidden="true" />Menyimpan…</> : editing && !editing.isDraft ? 'Simpan perubahan' : 'Konfirmasi order'}

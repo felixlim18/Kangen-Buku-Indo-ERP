@@ -12,16 +12,17 @@ import { isWaitingReturn } from './wrong-ship';
 /**
  * Kelompok di daftar kerja. `draft` = draft dari Shopee/AI CS, `resi`/`noresi` = Dikemas sudah/belum ada resi.
  * `transfer` = Transfer belum lunas (dari `QueueEntry.unpaid`), hanya untuk tampilan.
+ * `lengkapi` = SO baru dari kirim sebagian yang datanya belum diisi (`needsData`).
  * `retur` = buku salah kirim yang resi returnnya belum diisi (-SK, disimpan sebagai Dikirim).
  */
-export type GroupKey = 'draft' | 'ready' | 'transfer' | 'retur' | 'hold' | 'wait' | 'resi' | 'noresi' | 'shipped' | 'done' | 'back' | 'cancel';
+export type GroupKey = 'draft' | 'ready' | 'lengkapi' | 'transfer' | 'retur' | 'hold' | 'wait' | 'resi' | 'noresi' | 'shipped' | 'done' | 'back' | 'cancel';
 export type StageKey = 'pending' | 'dikemas' | 'dikirim' | 'selesai' | 'return' | 'cancel' | 'semua';
 
 /** Urutan kelompok di hasil pencarian dan di tab Semua. */
-export const ALL_GROUPS: GroupKey[] = ['draft', 'ready', 'transfer', 'retur', 'hold', 'wait', 'resi', 'noresi', 'shipped', 'done', 'back', 'cancel'];
+export const ALL_GROUPS: GroupKey[] = ['draft', 'ready', 'lengkapi', 'transfer', 'retur', 'hold', 'wait', 'resi', 'noresi', 'shipped', 'done', 'back', 'cancel'];
 
 export const STAGE_GROUPS: Record<StageKey, GroupKey[]> = {
-  pending: ['draft', 'ready', 'transfer', 'retur', 'hold', 'wait'],
+  pending: ['draft', 'ready', 'lengkapi', 'transfer', 'retur', 'hold', 'wait'],
   dikemas: ['resi', 'noresi'],
   dikirim: ['shipped'],
   selesai: ['done'],
@@ -31,7 +32,7 @@ export const STAGE_GROUPS: Record<StageKey, GroupKey[]> = {
 };
 
 /** Alasan order ditahan walau stoknya ada (`empty`/`match` = datanya belum lengkap, tidak ikut menjatah stok). */
-export type HoldKind = 'empty' | 'match' | 'pin' | 'transfer' | 'date' | 'confirm';
+export type HoldKind = 'empty' | 'match' | 'data' | 'pin' | 'transfer' | 'date' | 'confirm';
 
 export interface MissingBook {
   bookId: string;
@@ -58,6 +59,15 @@ export interface QueueDeps {
   stockOf: (bookId: string) => number;
   isUnpaidTransfer: (order: SalesOrder) => boolean;
 }
+
+const MARKETPLACES = ['Shopee', 'Tokopedia', 'TikTok Shop', 'Lazada'];
+
+/** Order lama tidak punya buyerType, jadi dilihat dari platformnya. */
+export const isMarketplaceOrder = (o: SalesOrder): boolean =>
+  o.buyerType ? o.buyerType === 'marketplace' : MARKETPLACES.includes(o.platformOrder || '') || o.orderType === 'Marketplace';
+
+export const isResellerOrder = (o: SalesOrder): boolean =>
+  o.buyerType ? o.buyerType === 'reseller' : !isMarketplaceOrder(o) && (o.orderType === 'Reseller Order' || !!o.partnerId);
 
 export const isPendingOrder = (o: SalesOrder): boolean => (o.status === 'draft' || !o.status) && !o.isDraft;
 
@@ -126,7 +136,8 @@ export const buildPendingQueue = (orders: SalesOrder[], { stockOf, isUnpaidTrans
     if (missing.length > 0) return { order, group: 'wait', missing, ...unpaid };
 
     let hold: HoldKind | undefined;
-    if (order.isPinned) hold = 'pin';
+    if (order.needsData) hold = 'data';
+    else if (order.isPinned) hold = 'pin';
     else if (isUnpaid) hold = 'transfer';
     else if (isShippingDateFuture(order.estimatedShippingDate)) hold = 'date';
     else if (order.perluKonfirmasiSebelumKirim) hold = 'confirm';
@@ -175,6 +186,7 @@ export const autoKemasSkipReason = ({ order, group, hold, missing }: QueueEntry)
   switch (hold) {
     case 'empty': return 'tidak ada buku untuk dikemas';
     case 'match': return 'ada buku belum cocok dengan katalog';
+    case 'data': return 'datanya belum dilengkapi';
     case 'pin': return 'di-pin';
     case 'transfer': return 'Transfer belum lunas';
     case 'date': return `request kirim ${order.estimatedShippingDate?.replace(/-/g, '/')}`;
@@ -191,7 +203,7 @@ const groupOf = (o: SalesOrder, entry?: QueueEntry): GroupKey => {
     case 'completed': return 'done';
     case 'returned': return 'back';
     case 'cancelled': return 'cancel';
-    default: return o.isDraft ? 'draft' : entry?.unpaid ? 'transfer' : entry?.group || 'wait';
+    default: return o.isDraft ? 'draft' : o.needsData ? 'lengkapi' : entry?.unpaid ? 'transfer' : entry?.group || 'wait';
   }
 };
 
@@ -203,6 +215,7 @@ const score = (of: (o: SalesOrder) => number): Compare => (a, b) =>
 const GROUP_SORT: Record<GroupKey, Compare> = {
   draft: byOldest,
   ready: byOldest,
+  lengkapi: byOldest,
   transfer: byOldest,
   retur: byOldest,
   hold: byOldest,

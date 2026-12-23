@@ -12,7 +12,7 @@ import { buildPerpetualIndex, computePerpetualStates } from '../../src/lib/perpe
 import { getPhysicalOnHandStockForBook } from '../../src/lib/inventory-utils';
 import { getMovingAverageLandedCost } from '../../src/lib/landed-cost';
 import { toLocalDateStr } from '../../src/lib/date-utils';
-import type { WrongShipInput } from '../../src/lib/wrong-ship';
+import { abandonedIds, type WrongShipInput } from '../../src/lib/wrong-ship';
 import type { SalesOrder } from '../../src/types';
 
 if (!(db as any)._settings?.host?.startsWith('127.0.0.1:') || (db as any)._settings.host.endsWith(':8080')) throw new Error('Bukan emulator uji');
@@ -121,6 +121,8 @@ for (const done of [false, true]) {
       const c = await order(x.id);
       assert.equal(c.wrongShip, null); assert.equal(c.completedItems ?? null, null);
       for (const o of r.created) assert.equal(o.wrongShipOf!.role === 'sk' ? (await order(o.id)).status === 'cancelled' : !(await exists(o.id)), true);
+      const left = (await list('salesOrders')).filter((o) => o.wrongShipOf?.id === p.id);
+      assert.deepEqual([...abandonedIds([await order(p.id), ...left])], left.map((o) => o.id));
       assert.equal((await gl([x.id, ...r.created.map((o) => o.id)]))['1201'], -12000);
       await consistent([x.a, x.b]);
     });

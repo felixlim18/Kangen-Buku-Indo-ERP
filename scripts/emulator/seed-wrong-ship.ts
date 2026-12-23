@@ -21,6 +21,9 @@ const ORDERS: any[] = [
   { id: 'shopee', code: 'S261221004', name: '', d: 5, status: 'shipped', books: ['Gadis Kretek'], shopee: true },
   { id: 'hp', code: 'S261223004', name: 'DIAN ANGGRAINI', d: 3, status: 'shipped', books: ['Laut Bercerita'] },
   { id: 'draft', code: 'S261223009', name: 'BUDI SANTOSO', d: 1, status: 'draft', books: ['Gadis Kretek'] },
+  // Untuk Kirim sebagian: Amba stoknya kosong
+  { id: 'bagi', code: 'S261222011', name: 'MAYA LESTARI', d: 2, status: 'draft', books: ['Laut Bercerita', 'Cantik Itu Luka', 'Amba'] },
+  { id: 'bagi-shopee', code: 'S261222012', name: '', d: 2, status: 'draft', books: ['Laut Bercerita', 'Amba'], shopee: true },
 ];
 
 (async () => {
