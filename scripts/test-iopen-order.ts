@@ -74,7 +74,9 @@ test('total', () => {
 test('syarat SO', () => {
   const so = { buyerType: 'langsung', pickupLogistics: '7-Eleven', paymentMethod: 'COD', orderNumber: '', status: 'draft' };
   assert.equal(isIopenOrderCandidate(so), true);
-  assert.equal(isIopenOrderCandidate({ ...so, isDraft: true }), true);
+  // SO Draft (isDraft, mis. buatan AI CS) tidak diproses, juga lewat tombol manual: simpan dulu jadi Pending
+  assert.equal(isIopenOrderCandidate({ ...so, isDraft: true }), false);
+  assert.equal(isIopenManualCandidate({ ...so, isDraft: true }), false);
   assert.equal(isIopenOrderCandidate({ ...so, pickupLogistics: '7-11' }), true);
   assert.equal(isIopenOrderCandidate({ ...so, orderNumber: ' 503510398 ' }), false);
   // tombol manual: Nomor Order boleh sudah terisi (diganti), syarat lain tetap
