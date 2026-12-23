@@ -18,6 +18,14 @@ const so = (id: string, date: string, status: string, extra: any = {}): any => (
 });
 const pick = (x: any) => ({ mode: 'bulan', month: '2026-12', from: '', to: '', year: 2026, ...x });
 
+test('hari ini dibanding kemarin, grafiknya 7 hari terakhir; awal bulan mundur ke bulan lalu', () => {
+  const p = periodOf(pick({ mode: 'hari' }), '2026-12-01');
+  assert.deepEqual(p.cur, { from: '2026-12-01', to: '2026-12-01' });
+  assert.deepEqual(p.prev, { from: '2026-11-30', to: '2026-11-30' });
+  assert.deepEqual(p.chart, { from: '2026-11-25', to: '2026-12-01' });
+  assert.equal(p.title, 'Hari ini, 1 Des 2026');
+  assert.deepEqual(periodOf(pick({}), '2026-12-21').chart, { from: '2026-12-01', to: '2026-12-21' });
+});
 test('periode bulan berjalan dibanding tanggal yang sama bulan lalu', () => {
   const p = periodOf(pick({}), '2026-12-21');
   assert.deepEqual(p.cur, { from: '2026-12-01', to: '2026-12-21' });

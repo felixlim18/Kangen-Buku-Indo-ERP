@@ -9,6 +9,7 @@ import {
 import { soldCounts, stockRows } from '../../lib/stock-list';
 import type { Sheet } from '../../lib/stock-export';
 import { PeriodBar, todayKey } from './PeriodBar';
+import { PlChart } from './PlChart';
 import { Card, Delta, Kpi, daysText, ntd, num, pct } from './pieces';
 import type { ReportData } from './use-report-data';
 
@@ -35,6 +36,7 @@ export const BusinessReport: React.FC<Props> = ({ data, pick, setPick, setTab, e
     );
     return {
       p, pl, prev: prevPl.total,
+      chart: pick.mode === 'hari' ? plOf(data.journalEntries, data.coa, p.chart, false) : pl,
       cash: cashOf(data.salesOrders, p.cur),
       goods: goodsOf(data.purchaseOrders, data.salesOrders, p.cur),
       soSpeed: soSpeedOf(data.salesOrders, p.cur),
@@ -44,8 +46,9 @@ export const BusinessReport: React.FC<Props> = ({ data, pick, setPick, setTab, e
     };
   }, [data, pick, today]);
 
-  const { p, pl, prev } = r;
-  const T = pl.total;
+  const { p, pl, prev, chart } = r;
+  const T = pl.total, C = chart.total;
+  const isToday = pick.mode === 'hari';
   const income = T.pendapatan + T.lain, prevIncome = prev.pendapatan + prev.lain;
   const costTotal = pl.costs.reduce((n, c) => n + c.cents, 0);
   const top = pl.costs.slice(0, 7), rest = pl.costs.slice(7).reduce((n, c) => n + c.cents, 0);
@@ -65,9 +68,6 @@ export const BusinessReport: React.FC<Props> = ({ data, pick, setPick, setTab, e
     ],
   });
 
-  const max = Math.max(1, ...pl.points.map((x) => Math.max(x.pendapatan + x.lain, x.hpp + x.beban)));
-  const minLoss = Math.max(0, ...pl.points.map((x) => -x.laba));
-  const upShare = minLoss ? 0.82 : 1;
   const lossOk = T.laba >= 0;
 
   return (
@@ -87,7 +87,7 @@ export const BusinessReport: React.FC<Props> = ({ data, pick, setPick, setTab, e
         <Kpi main loss={!lossOk} label={`Laba bersih · margin ${pct(income ? T.laba / income : null)}`} value={ntd(T.laba)} sub={<Delta now={T.laba} before={prev.laba} show={ntd} />} />
       </div>
 
-      <Card title={`Pendapatan dan biaya per ${p.byMonth ? 'bulan' : 'hari'}`}
+      <Card title={`Pendapatan dan biaya per ${p.byMonth ? 'bulan' : 'hari'}${isToday ? ', 7 hari terakhir' : ''}`}
         note="Biaya bulanan seperti gaji atau penyusutan biasanya dicatat di satu tanggal, jadi hari itu terlihat rugi."
         aside={<span className="kbi-lp-soft" style={{ display: 'flex', gap: 14, fontSize: 12.5 }}>
           <span className="kbi-lp-key"><i style={{ background: 'var(--sd-solid)' }} />Pendapatan</span>
@@ -95,24 +95,7 @@ export const BusinessReport: React.FC<Props> = ({ data, pick, setPick, setTab, e
           <span className="kbi-lp-key"><i style={{ background: 'var(--sd-red)' }} />Rugi</span>
         </span>}>
         <div className="kbi-lp-card__body">
-          <div className="kbi-lp-pl" role="img" aria-label={`Pendapatan ${ntd(income)}, modal dan beban ${ntd(T.hpp + T.beban)}, laba ${ntd(T.laba)}`} style={{ gap: pl.points.length > 20 ? 2 : 8 }}>
-            {pl.points.map((x) => (
-              <div key={x.key} title={`${x.key}\nPendapatan ${ntd(x.pendapatan + x.lain)}\nModal buku ${ntd(x.hpp)}\nBeban ${ntd(x.beban)}\nLaba ${ntd(x.laba)}`}>
-                <div className="kbi-lp-pl__up" style={{ height: `${upShare * 100}%` }}>
-                  <i data-k="in" style={{ height: `${(Math.max(0, x.pendapatan + x.lain) / max) * 100}%` }} />
-                  <i data-k="out" style={{ height: `${(Math.max(0, x.hpp + x.beban) / max) * 100}%` }} />
-                </div>
-                {minLoss > 0 && (
-                  <div className="kbi-lp-pl__down" style={{ height: `${(1 - upShare) * 100}%` }}>
-                    {x.laba < 0 && <i style={{ height: `${(-x.laba / minLoss) * 100}%` }} />}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-          <div className="kbi-lp-axis num" aria-hidden="true" style={{ gap: pl.points.length > 20 ? 2 : 8 }}>
-            {pl.points.map((x, i) => <span key={x.key}>{pl.points.length <= 16 || i % Math.ceil(pl.points.length / 11) === 0 ? x.label : ''}</span>)}
-          </div>
+          <PlChart points={chart.points} label={`Pendapatan ${ntd(C.pendapatan + C.lain)}, modal dan beban ${ntd(C.hpp + C.beban)}, laba ${ntd(C.laba)}`} today={isToday ? today : undefined} />
         </div>
         <div className="kbi-lp-card__note">
           <button type="button" className="kbi-lp-link" aria-expanded={openTable} onClick={() => setOpenTable(!openTable)}>
@@ -123,11 +106,11 @@ export const BusinessReport: React.FC<Props> = ({ data, pick, setPick, setTab, e
           <div className="kbi-lp-scroll">
             <table className="kbi-lp-t num">
               <thead><tr><th scope="col">{p.byMonth ? 'Bulan' : 'Tanggal'}</th><th scope="col">Pendapatan</th><th scope="col">Modal buku</th><th scope="col">Beban operasional</th><th scope="col">Laba bersih</th><th scope="col">Margin</th></tr></thead>
-              <tbody>{pl.points.filter((x) => x.pendapatan || x.lain || x.hpp || x.beban).map((x) => (
+              <tbody>{chart.points.filter((x) => x.pendapatan || x.lain || x.hpp || x.beban).map((x) => (
                 <tr key={x.key}><th scope="row">{x.key}</th><td>{ntd(x.pendapatan + x.lain)}</td><td>{ntd(x.hpp)}</td><td>{ntd(x.beban)}</td>
                   <td className={`b${x.laba < 0 ? ' kbi-lp-down' : ''}`}>{ntd(x.laba)}</td><td>{pct(x.pendapatan + x.lain ? x.laba / (x.pendapatan + x.lain) : null)}</td></tr>
               ))}</tbody>
-              <tfoot><tr><th scope="row">Total</th><td>{ntd(income)}</td><td>{ntd(T.hpp)}</td><td>{ntd(T.beban)}</td><td>{ntd(T.laba)}</td><td>{pct(income ? T.laba / income : null)}</td></tr></tfoot>
+              <tfoot><tr><th scope="row">Total</th><td>{ntd(C.pendapatan + C.lain)}</td><td>{ntd(C.hpp)}</td><td>{ntd(C.beban)}</td><td>{ntd(C.laba)}</td><td>{pct(C.pendapatan + C.lain ? C.laba / (C.pendapatan + C.lain) : null)}</td></tr></tfoot>
             </table>
           </div>
         )}

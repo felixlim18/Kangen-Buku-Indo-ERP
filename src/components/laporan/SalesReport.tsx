@@ -1,4 +1,4 @@
-// Laporan > Penjualan: SO per bulan, rentang tanggal, atau 12 bulan, dengan pembanding, channel, sumber order,
+// Laporan > Penjualan: SO hari ini, per bulan, rentang tanggal, atau 12 bulan, dengan pembanding, channel, sumber order,
 // laba per channel, iklan, target bulanan, batal/retur/diskon, dan buku terlaris.
 import React, { useMemo, useState } from 'react';
 import { Pencil } from 'lucide-react';
@@ -68,6 +68,7 @@ export const SalesReport: React.FC<Props> = ({ data, pick, setPick, isOwner, set
       p, cur, t: totalsOf(cur), pt: totalsOf(prev),
       status: statusOf(orders, p.cur),
       series: seriesOf(cur, p.cur, p.byMonth, basis),
+      chart: seriesOf(ordersIn(orders, p.chart, basis, sc), p.chart, p.byMonth, basis),
       channels: groupOf(cur, prev, channelOf, names.channels, ongkir),
       sources: groupOf(cur, prev, sourceOf, names.sources),
       ads: adsOf(ads, cur, p.cur, names.sources),
@@ -106,7 +107,7 @@ export const SalesReport: React.FC<Props> = ({ data, pick, setPick, isOwner, set
     try { await save(pick.month, cents); setEditing(null); } catch (e: any) { alert(`Target gagal disimpan: ${e.message || e}`); } finally { setSaving(false); }
   };
 
-  const maxSeries = r.series.map((s) => ({
+  const maxSeries = r.chart.map((s) => ({
     key: s.key, label: s.label, value: metric === 'nominal' ? s.nominal : s.so,
     tip: `${s.key}: ${s.so} SO, ${ntd(s.nominal)}`, today: s.key === today,
   }));
@@ -176,7 +177,7 @@ export const SalesReport: React.FC<Props> = ({ data, pick, setPick, isOwner, set
         </Card>
       )}
 
-      <Card title={metric === 'nominal' ? `Nominal per ${p.byMonth ? 'bulan' : 'hari'}` : `Jumlah SO per ${p.byMonth ? 'bulan' : 'hari'}`}
+      <Card title={`${metric === 'nominal' ? 'Nominal' : 'Jumlah SO'} per ${p.byMonth ? 'bulan' : 'hari'}${pick.mode === 'hari' ? ', 7 hari terakhir' : ''}`}
         aside={<Seg small label="Isi grafik" value={metric} onChange={setMetric} options={[['nominal', 'Nominal'], ['so', 'Jumlah SO']]} />}>
         <div className="kbi-lp-card__body">
           <Bars points={maxSeries} show={metric === 'nominal' ? short : num} label={`Grafik ${metric === 'nominal' ? 'nominal' : 'jumlah SO'} ${p.title}`} />
