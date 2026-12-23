@@ -22,7 +22,7 @@ import {
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './firebase';
 import { logSo, logSoWith, soSummary } from './so-activity';
-import { planSplit, planUndoSplit, undoSplitBlock, type SplitPricing } from './split-order';
+import { planSplit, planUndoSplit, splitBase, splitCode, undoSplitBlock, type SplitPricing } from './split-order';
 import { EXTRA_PAY_REF, EXTRA_REFUND_REF, heldLines, isKu, isSk, isUnbilled, returnBlock, revertBlock, removeBlock, WRONG_SHIP_REF } from './wrong-ship';
 import { suppliesReverted, suppliesShipped } from './supplies-posting';
 import { 
@@ -1458,6 +1458,12 @@ export async function propagateBookNameChange(bookId: string, newBookName: strin
   }
 }
 
+/** Kode SO yang diawali teks ini (tanpa #), dengan atau tanpa # di database */
+export const codesLike = async (start: string): Promise<string[]> => {
+  const lists = await Promise.all(['#', ''].map((p) => getDocs(query(collection(db, 'salesOrders'), where('orderCode', '>=', `${p}${start}`), where('orderCode', '<=', `${p}${start}\uf8ff`)))));
+  return lists.flatMap((s) => s.docs.map((d) => d.data().orderCode));
+};
+
 /**
  * Kirim sebagian: buku yang belum bisa dikirim pindah ke SO baru di Pending, grup Perlu dilengkapi (split-order.ts).
  *
@@ -1478,12 +1484,13 @@ export async function splitSalesOrderTransaction(
     if (!snap.exists()) throw new Error('Order tidak ditemukan.');
     return { ...(snap.data() as SalesOrder), id: parentOrderId };
   };
-  // Dicek dulu supaya nomor SO tidak terbuang kalau memang tidak boleh
-  planSplit(read(await getDoc(parentRef)), splitBookIds, pricingMode, childRef.id);
-  const childOrderCode = await generateOrderCode('S');
+  const first = read(await getDoc(parentRef));
+  planSplit(first, splitBookIds, pricingMode, childRef.id);
+  const taken = await codesLike(splitBase(first.orderCode));
 
-  await runTransaction(db, async (transaction) => {
+  const childOrderCode = await runTransaction(db, async (transaction) => {
     const parent = read(await transaction.get(parentRef));
+    const childOrderCode = splitCode(parent.orderCode, [...taken, ...(parent.childOrderCodes || [])]);
     const plan = planSplit(parent, splitBookIds, pricingMode, childRef.id), now = Timestamp.now();
     const child = {
       ...plan.child, id: childRef.id, orderCode: childOrderCode, orderDate: parent.orderDate || now,
@@ -1496,6 +1503,7 @@ export async function splitSalesOrderTransaction(
       childOrderCodes: [...(parent.childOrderCodes || []), childOrderCode],
       updatedAt: now,
     });
+    return childOrderCode;
   });
   logSo(parentOrderId, 'UPDATE', `Kirim sebagian: buku yang belum siap pindah ke ${childOrderCode}`);
   return { childOrderId: childRef.id, childOrderCode };

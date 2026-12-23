@@ -37,7 +37,6 @@ interface OrderDetailProps {
   onOpenOrder: WrongShipPartProps['onOpenOrder'];
   onCopy: (text: string, label: string) => void;
   onPreview: (image: { url: string; title: string }) => void;
-  onOpenCode: (orderCode: string) => void;
   onClose: () => void;
 }
 
@@ -163,8 +162,8 @@ export const OrderDetail: React.FC<OrderDetailProps> = (props) => {
                       {f.copy && <button type="button" className="kbi-sd-link" aria-label={`Salin ${f.label}`} onClick={() => onCopy(f.copy!, f.label)}>Salin</button>}
                       {f.open && (
                         <button
-                          type="button" className="kbi-sd-link" aria-label={`${f.open.label} ${f.open.orderCode ? f.value : f.label}`}
-                          onClick={() => (f.open!.orderCode ? props.onOpenCode(f.open!.orderCode) : props.onPreview({ url: f.open!.photo!, title: 'Foto alamat' }))}
+                          type="button" className="kbi-sd-link" aria-label={`${f.open.label} ${f.label}`}
+                          onClick={() => props.onPreview({ url: f.open!.photo, title: 'Foto alamat' })}
                         >{f.open.label}</button>
                       )}
                     </div>

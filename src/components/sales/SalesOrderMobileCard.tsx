@@ -22,7 +22,7 @@ import { SalesOrder, Book } from '../../types';
 import { formatDiscount, formatNTD } from '../../lib/decimal-utils';
 import { getEffectiveOrderLogistics } from '../../lib/sales-logistics-utils';
 import { canUndoSplit, missingData, listText } from '../../lib/split-order';
-import { isSk, isUnbilled, isWaitingReturn, startBlock } from '../../lib/wrong-ship';
+import { isSk, isWaitingReturn, startBlock, unbilledText } from '../../lib/wrong-ship';
 import { WrongTag } from './wrong-ship/WrongShipPart';
 
 interface SalesOrderMobileCardProps {
@@ -308,7 +308,7 @@ export const SalesOrderMobileCard: React.FC<SalesOrderMobileCardProps> = React.m
 
             <span className="text-neutral-300 dark:text-neutral-700">•</span>
             <span className="font-semibold text-neutral-700 dark:text-neutral-300">
-              {isUnbilled(order) ? 'Tidak ditagih' : order.paymentMethod || 'COD'}
+              {unbilledText(order) || order.paymentMethod || 'COD'}
             </span>
 
             {effectiveLogistics && (

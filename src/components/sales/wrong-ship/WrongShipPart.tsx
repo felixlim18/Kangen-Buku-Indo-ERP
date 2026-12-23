@@ -1,9 +1,10 @@
-// Bagian Salah Kirim di rincian order: SO terkait, uang selisih, riwayat, dan tombolnya.
-// Dipakai panel samping, rincian lengkap, dan rincian HP. Tidak tampil kalau ordernya tidak pernah salah kirim.
+// Bagian Salah Kirim dan Kirim sebagian di rincian order: SO terkait, uang selisih, riwayat, dan tombolnya.
+// Dipakai panel samping, rincian lengkap, dan rincian HP. Tidak tampil kalau ordernya tidak punya SO terkait.
 import React from 'react';
 import type { ExtraBill, SalesOrder } from '../../../types';
 import { formatNTDShort } from '../../../lib/decimal-utils';
 import { getTimestampMs, shortDate } from '../../../lib/order-dates';
+import { isPendingOrder } from '../../../lib/sales-queue';
 import { displayCode } from '../../../lib/sales-row-view';
 import { eventsOf, eventText, relatedOrders, wrongShipTag } from '../../../lib/wrong-ship';
 import { namesOf, statusWord } from '../../../lib/wrong-ship-view';
@@ -48,16 +49,17 @@ export const Bill: React.FC<Pick<WrongShipPartProps, 'order' | 'canEdit' | 'canI
 export const WrongShipPart: React.FC<WrongShipPartProps> = (props) => {
   const { order: o, orders, canEdit, canViewAmount, onAct, onOpenOrder } = props;
   const events = eventsOf(o), ws = o.wrongShip;
-  if (!events.length && !o.wrongShipOf && !o.extraBills?.length) return null;
-  const related = relatedOrders(o, (id) => orders.find((x) => x.id === id)), live = o.status === 'shipped' || o.status === 'completed';
+  const related = relatedOrders(o, (id) => orders.find((x) => x.id === id));
+  if (!events.length && !o.wrongShipOf && !o.extraBills?.length && !related.length) return null;
+  const live = o.status === 'shipped' || o.status === 'completed';
   const noBl = ws?.choice === 'buy' && !related.some((x) => x.id === ws.bl?.id && x.status !== 'cancelled');
   return (
-    <section className="kbi-ws-panel" aria-label="Salah kirim">
+    <section className="kbi-ws-panel" aria-label={events.length || o.wrongShipOf ? 'Salah kirim' : 'Kirim sebagian'}>
       {related.length > 0 && (
         <div className="kbi-ws-links">
           <h3>SO terkait</h3>
           {related.map((x) => (
-            <button key={x.id} type="button" onClick={() => onOpenOrder(x)}><b className="kbi-sd-num">{displayCode(x)}</b><span>{statusWord(x)}</span></button>
+            <button key={x.id} type="button" onClick={() => onOpenOrder(x)}><b className="kbi-sd-num">{displayCode(x)}</b><span>{[x.id === o.parentOrderId ? 'SO induk' : x.parentOrderId === o.id ? 'Sisa kirim' : '', x.needsData && isPendingOrder(x) ? 'Perlu dilengkapi' : statusWord(x)].filter(Boolean).join(', ')}</span></button>
           ))}
         </div>
       )}

@@ -72,11 +72,11 @@ test('data: hanya yang terisi, teks kirim berisi nama, telepon, toko', () => {
   assert.deepEqual(market.map((g) => [g.title, g.facts.map((f) => f.label)]), [['Pesanan Shopee', ['Nomor order', 'Nama akun', 'Nomor resi']]]);
   assert.ok(market[0].facts[2].soft);
 });
-test('data: rekening pribadi hanya untuk Post Office, hubungan SO bisa dibuka', () => {
+test('data: rekening pribadi hanya untuk Post Office, sisa NT$ 0 ditagih di SO induk', () => {
   const has = (o: any, extra: any) => facts(o, extra).some((g) => g.facts.some((f) => f.label === 'Rekening'));
   assert.deepEqual([has(so(), { bankAccount: '123' }), has(so(), { courier: 'Post Office', bankAccount: '123' }), has(so(), { courier: 'Post Office' })], [false, true, false]);
-  const linked = facts(so({ parentOrderCode: 'S9', childOrderCodes: ['#S10'] })).flatMap((g) => g.facts).filter((f) => f.open?.orderCode);
-  assert.deepEqual(linked.map((f) => [f.label, f.value]), [['Bagian dari', '#S9'], ['Sisanya di', '#S10']]);
+  const pay = (o: any) => facts(o).flatMap((g) => g.facts).find((f) => f.label === 'Bayar')?.value;
+  assert.equal(pay(so({ parentOrderId: 'x', totalPrice: 0, paymentMethod: 'Transfer' })), 'Ditagih di SO induk');
   const iopen = facts(so({ iopenAutoOrder: { state: 'failed', error: 'Toko tidak ada' } })).flatMap((g) => g.facts).find((f) => f.label === 'Auto iOPEN');
   assert.deepEqual([iopen?.value, iopen?.tone], ['Gagal: Toko tidak ada', 'red']);
 });

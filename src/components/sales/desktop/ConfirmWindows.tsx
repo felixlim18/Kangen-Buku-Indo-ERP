@@ -3,7 +3,7 @@ import React from 'react';
 import { Check, Loader2, MessageCircleQuestion, Package, RotateCcw, Trash2, Undo2 } from 'lucide-react';
 import type { SalesOrder } from '../../../types';
 import { displayCode, revertEffects } from '../../../lib/sales-row-view';
-import { isUnbilled } from '../../../lib/wrong-ship';
+import { unbilledText } from '../../../lib/wrong-ship';
 import { formatNTDShort } from '../../../lib/decimal-utils';
 import { ActionWindow } from './ActionWindow';
 import { Cover } from './parts';
@@ -13,7 +13,7 @@ const lineOf = (o: SalesOrder, courier: string): string => {
   const items = o.items || [];
   const first = items[0]?.bookName || 'Tanpa judul';
   const more = items.length > 1 ? ` +${items.length - 1} judul` : '';
-  return [displayCode(o), `${first}${more}`, [courier, isUnbilled(o) ? 'tidak ditagih' : o.paymentMethod].filter(Boolean).join(' ')].filter(Boolean).join(' · ');
+  return [displayCode(o), `${first}${more}`, [courier, unbilledText(o).toLowerCase().replace('so induk', 'SO induk') || o.paymentMethod].filter(Boolean).join(' ')].filter(Boolean).join(' · ');
 };
 
 const BtnLabel: React.FC<{ busy: boolean; children: React.ReactNode }> = ({ busy, children }) => (

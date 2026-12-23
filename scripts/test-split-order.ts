@@ -6,7 +6,10 @@ import { formProblems, orderOutcome } from '../src/lib/order-form';
 import { orderReason, detailActions } from '../src/lib/order-detail';
 import { autoKemasSkipReason, buildPendingQueue, groupOrders } from '../src/lib/sales-queue';
 import { mainAction, menuActions, rowText, type Row } from '../src/lib/sales-row-view';
-import { canUndoSplit, missingData, planSplit, planUndoSplit, splitPair, splitRemoveBlock, undoSplitBlock, undoSplitText } from '../src/lib/split-order';
+import { ongkirOpen } from '../src/lib/expense-list';
+import { fromSalesOrder, isOwing, isPaidOpen } from '../src/lib/transfer-income';
+import { relatedOrders, rootCode, unbilledText, wrongShipTag } from '../src/lib/wrong-ship';
+import { canUndoSplit, missingData, planSplit, planUndoSplit, splitCode, splitPair, splitRemoveBlock, undoSplitBlock, undoSplitText } from '../src/lib/split-order';
 
 const book = (id: string, price: number, extra = {}) => ({ bookId: id, bookName: `Buku ${id.toUpperCase()}`, bookCover: '', qty: 1, unitPrice: price, lineTotal: price, cogsSnapshot: 0, ...extra });
 const so = (over: Partial<SalesOrder> = {}): SalesOrder => ({
@@ -63,6 +66,34 @@ for (const pricing of ['separate', 'zero'] as const) {
   assert.deepEqual([f.totalPrice, f.paymentStatus], [54000, 'partial']);
   assert.throws(() => planSplit(so({ amountPaid: 100 }), ['b'], 'separate', 'k'), /sudah ada pembayaran/);
   assert.equal(planSplit(so({ amountPaid: 100 }), ['b'], 'zero', 'k').child.totalPrice, 0);
+}
+// Kode SO baru mengikuti SO induk
+assert.equal(splitCode('#S1', ['#S1', 'S2-SISA']), '#S1-SISA');
+assert.equal(splitCode('S1', ['S1-SISA']), '#S1-SISA2');
+assert.equal(splitCode('#S1-SISA', ['#S1', '#S1-SISA', '#S1-SISA2']), '#S1-SISA3'); // sisa dari sisa tetap satu keluarga
+assert.equal(splitCode('#S1-BL', ['#S1-SISA']), '#S1-BL-SISA');
+assert.equal(rootCode('#S1-SISA-KU'), 'S1-SISA'); // salah kirim di SO sisa: #S1-SISA-KU
+// Kaitan terlihat di kedua SO
+{
+  const o = so(), { parent, child } = split(o, ['b'], 'zero'), all = [parent, child], find = (id: string) => all.find((x) => x.id === id);
+  assert.equal(wrongShipTag(o), null);
+  assert.equal(wrongShipTag(parent)?.text, 'Dikirim sebagian');
+  assert.equal(wrongShipTag(child)?.text, 'Sisa kirim');
+  assert.deepEqual([relatedOrders(parent, find).map((x) => x.id), relatedOrders(child, find).map((x) => x.id), relatedOrders(o, find)], [['k'], ['p'], []]);
+  assert.equal(wrongShipTag({ ...parent, ...planUndoSplit(parent, child).fields } as SalesOrder), null);
+}
+// NT$ 0: tidak ada metode bayar dan tagihan, ongkirnya masuk Ongkir Transfer setelah dikirim
+{
+  const sent = (o: SalesOrder) => ({ ...o, needsData: false, status: 'shipped', shippedAt: { seconds: 1766000000 } }) as SalesOrder;
+  const free = split(so(), ['b'], 'zero').child, paid = split(so(), ['b'], 'separate').child, rows = (o: SalesOrder) => ongkirOpen([o], [], 0).map((r) => r.tag);
+  assert.deepEqual([free.paymentMethod, paid.paymentMethod], ['Transfer', 'COD']);
+  assert.deepEqual([unbilledText(free), unbilledText(paid), unbilledText(so({ totalPrice: 0 }))], ['Ditagih di SO induk', '', '']);
+  assert.deepEqual([rows(free), rows(sent(free)), rows(sent(paid))], [[], ['Sisa kirim'], []]);
+  assert.deepEqual(rows(sent({ ...free, paymentMethod: 'COD' })), ['Sisa kirim']); // sempat dibuat sebelum aturan ini
+  assert.deepEqual(rows({ ...sent({ ...free, paymentMethod: 'COD' }), needsData: undefined }), []); // sisa lama tidak tiba-tiba menagih ongkir
+  assert.deepEqual(rows(sent({ ...paid, paymentMethod: 'Transfer' })), [undefined]);
+  const t = fromSalesOrder(sent(free));
+  assert.deepEqual([t.billed, isOwing(t), isPaidOpen(t)], [false, false, false]);
 }
 // Jenis pembeli
 const shopee = so({ buyerType: 'marketplace', customerName: '', phoneNumber: '', pickupLogistics: '', pickupDetails: '', paymentMethod: '' as any, platformChannel: 'Shopee', platformOrder: '', orderType: '' });
