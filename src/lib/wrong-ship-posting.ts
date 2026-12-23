@@ -33,8 +33,10 @@ const read = async (id: string): Promise<SalesOrder> => {
 };
 const docsOf = async (name: string, refId: string) => (await getDocs(query(collection(db, name), where('refId', '==', refId)))).docs;
 const all = async (name: string) => (await getDocs(collection(db, name))).docs.map((d) => d.data());
+/** JSON dengan kolom diurutkan. Firestore tidak menjamin urutan kolom di dalam map, jadi isi yang sama bisa datang dengan urutan berbeda. */
+const json = (v: unknown) => JSON.stringify(v, (_, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
 /** Yang menentukan rencana. Kalau salah satunya berubah di antara baca dan tulis, tidak ada yang dicatat. */
-const print = (o: SalesOrder) => JSON.stringify([o.status, o.items, o.subtotal, o.discount, o.separateCents, o.totalPrice, o.amountPaid || 0, o.wrongShip?.id, o.wrongShip?.choice, o.wrongShip?.bl?.id, o.extraBills?.map((b) => [b.id, b.status]), !!o.diambilAt]);
+const print = (o: SalesOrder) => json([o.status, o.items, o.subtotal, o.discount, o.separateCents, o.totalPrice, o.amountPaid || 0, o.wrongShip?.id, o.wrongShip?.choice, o.wrongShip?.bl?.id, o.extraBills?.map((b) => [b.id, b.status]), !!o.diambilAt]);
 const CHANGED = 'Order ini baru saja berubah di perangkat lain. Tutup jendela ini dan coba lagi.';
 
 /** Modal satuan buku saat ini, dengan rumus yang sama seperti waktu order dikirim */
@@ -180,7 +182,7 @@ const dropOf = async (ref: { id: string } | null | undefined): Promise<Child[]> 
 const soldFields = (live: SalesOrder, items: SalesOrderItem[]) => {
   if (live.status !== 'completed') return {};
   const sold = live.completedItems || live.items;
-  return { completedItems: JSON.stringify(sold) === JSON.stringify(items) ? null : sold };
+  return { completedItems: json(sold) === json(items) ? null : sold };
 };
 const planFields = (live: SalesOrder, p: WrongShipPlan, ws: WrongShip, kept: ExtraBill[]) => ({
   subtotal: p.subtotal, discount: p.discount, discountNote: p.discountNote, separateCents: p.separateCents, wrongShip: ws, ...soldFields(live, p.items),
