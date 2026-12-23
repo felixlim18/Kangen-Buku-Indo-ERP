@@ -83,6 +83,24 @@
 .kbi-sd-shelf .kbi-sd-shelf__head .kbi-sd-btn:not(.kbi-sd-bulk__x) { height: 36px; }
 .kbi-sd-shelf .kbi-sd-bulk__x { width: 36px; height: 36px; }
 
+/* Tab Ambil dari rak / Taruh di rak */
+.kbi-sd-shelf .kbi-sd-shelf__tabs { flex: none; display: flex; gap: 6px; padding: 0 22px 14px; }
+.kbi-sd-shelf .kbi-sd-shelf__tab { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 14px; border: 1px solid var(--sd-edge); border-radius: 10px; background: var(--sd-card); color: var(--sd-ink); font: inherit; text-align: left; cursor: pointer; }
+.kbi-sd-shelf .kbi-sd-shelf__tab:hover { background: var(--sd-hover); }
+.kbi-sd-shelf .kbi-sd-shelf__tab b { font-weight: 600; }
+.kbi-sd-shelf .kbi-sd-shelf__tab small { color: var(--sd-soft); font-size: 12.5px; font-variant-numeric: tabular-nums; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kbi-sd-shelf .kbi-sd-shelf__tab[aria-selected='true'] { border: 1.5px solid var(--sd-tint-ink); background: var(--sd-tint); }
+.kbi-sd-shelf .kbi-sd-shelf__tab[aria-selected='true'] :is(b, small) { color: var(--sd-tint-ink); }
+.kbi-sd-shelf .kbi-sd-shelf__tab[data-tone='put'][aria-selected='true'] { border-color: #8a5a12; background: #fbf4e6; }
+.dark .kbi-sd-shelf input[type='checkbox'] { color-scheme: dark; }
+.kbi-sd-shelf .kbi-sd-shelf__tab[data-tone='put'][aria-selected='true'] :is(b, small) { color: #8a5a12; }
+.dark .kbi-sd-shelf .kbi-sd-shelf__tab[data-tone='put'][aria-selected='true'] { border-color: rgba(217, 163, 90, .45); background: rgba(217, 163, 90, .12); }
+.dark .kbi-sd-shelf .kbi-sd-shelf__tab[data-tone='put'][aria-selected='true'] :is(b, small) { color: #d9a35a; }
+.kbi-sd-shelf .kbi-sd-shelf__panel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.kbi-sd-shelf .kbi-sd-shelf__panel[data-off] { display: none; }
+.kbi-sd-shelf .kbi-sd-shelf__printhead { display: none; }
+.kbi-sd-shelf .kbi-sd-shelf__sort { color: var(--sd-soft); font-size: 13px; }
+
 .kbi-sd-shelf .kbi-sd-shelf__progress { flex: none; padding: 0 22px 14px; }
 .kbi-sd-shelf .kbi-sd-shelf__progline { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 6px; font-size: 13.5px; }
 .kbi-sd-shelf .kbi-sd-shelf__progline b { font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -108,6 +126,13 @@
 .kbi-sd-shelf .kbi-sd-shelf__qty { flex: none; color: var(--sd-tint-ink); font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .kbi-sd-shelf .kbi-sd-shelf__row[data-on] :is(.kbi-sd-cover, .kbi-sd-shelf__text, .kbi-sd-shelf__qty) { opacity: .5; }
 .kbi-sd-shelf .kbi-sd-shelf__row[data-on] .kbi-sd-shelf__text b { text-decoration: line-through; }
+/* Taruh di rak: cokelat */
+.kbi-sd-shelf [data-tone='put'] .kbi-sd-shelf__bar i { background: #8a5a12; }
+.kbi-sd-shelf .kbi-sd-shelf__row[data-tone='put'] > input { accent-color: #8a5a12; }
+.kbi-sd-shelf .kbi-sd-shelf__row[data-tone='put'] .kbi-sd-shelf__qty { color: #8a5a12; }
+.dark .kbi-sd-shelf [data-tone='put'] .kbi-sd-shelf__bar i { background: #d9a35a; }
+.dark .kbi-sd-shelf .kbi-sd-shelf__row[data-tone='put'] > input { accent-color: #d9a35a; }
+.dark .kbi-sd-shelf .kbi-sd-shelf__row[data-tone='put'] .kbi-sd-shelf__qty { color: #d9a35a; }
 .kbi-sd-shelf .kbi-sd-shelf__empty { padding: 32px 22px; text-align: center; color: var(--sd-soft); }
 
 .kbi-sd-shelf .kbi-sd-shelf__today { margin: 14px 22px; padding: 10px 12px; border: 1px solid #cfe8d9; border-radius: 10px; background: #f2faf5; }
@@ -129,4 +154,6 @@
   .kbi-sd-shelfwrap .kbi-sd-shelf { width: auto; max-height: none; box-shadow: none; }
   .kbi-sd-shelfwrap .kbi-sd-shelf__list { overflow: visible; }
   .kbi-sd-shelfwrap .kbi-sd-shelf__noprint { display: none !important; }
+  .kbi-sd-shelfwrap .kbi-sd-shelf__panel[data-off] { display: flex !important; }
+  .kbi-sd-shelfwrap .kbi-sd-shelf__printhead { display: block; margin: 14px 22px 8px; font-size: 15px; font-weight: 700; }
 }

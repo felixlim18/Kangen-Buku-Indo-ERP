@@ -2,7 +2,7 @@
 // Jalankan: npx tsx scripts/test-sales-queue.ts
 import assert from 'node:assert/strict';
 import {
-  autoKemasSkipReason, buildPendingQueue, canShipNow, countStage, getShipBlockers, groupOrders, isLateShipped, LATE_SHIPPED_DAYS,
+  ALL_GROUPS, placeAfterPayment, STAGE_GROUPS, autoKemasSkipReason, buildPendingQueue, canShipNow, countStage, getShipBlockers, groupOrders, isLateShipped, LATE_SHIPPED_DAYS,
   matchesSearch, shippedAge,
 } from '../src/lib/sales-queue';
 
@@ -116,6 +116,52 @@ test('lewat 30 hari: tanpa tanggal kirim memakai tanggal order', () => {
 test('Dikirim: paling lama di atas', () => {
   const g = groupOrders([sent('#B', '2026-12-15'), sent('#A', '2026-11-05'), sent('#C', '2026-12-01')], []);
   assert.deepEqual(g.shipped.map((o) => o.orderCode), ['#A', '#C', '#B']);
+});
+
+test('transfer belum lunas: grup Menunggu transfer, stok tetap dijatah', () => {
+  const orders = [so('#1', '2026-12-01', [['a', 1]], { paymentMethod: 'Transfer' }), so('#2', '2026-12-02', [['a', 1]])];
+  const q = queueOf(orders, { a: 1 });
+  assert.deepEqual([q[0].group, q[0].hold, q[0].unpaid], ['hold', 'transfer', true]);
+  assert.equal(q[1].group, 'wait');
+  const g = groupOrders(orders, q);
+  assert.deepEqual([g.transfer.map((o) => o.orderCode), g.hold.length, g.wait.map((o) => o.orderCode)], [['#1'], 0, ['#2']]);
+});
+test('transfer belum lunas dan stok kurang: tetap Menunggu transfer, buku yang kurang tercatat', () => {
+  const o = so('#1', '2026-12-01', [['a', 1]], { paymentMethod: 'Transfer' });
+  const q = queueOf([o], {});
+  assert.deepEqual([q[0].group, q[0].unpaid, q[0].missing.map((m) => m.bookId)], ['wait', true, ['a']]);
+  assert.deepEqual(groupOrders([o], q).transfer.map((x) => x.orderCode), ['#1']);
+});
+test('transfer yang datanya belum lengkap tetap Tertahan', () => {
+  const orders = [so('#1', '2026-12-01', [['unknown', 1]], { paymentMethod: 'Transfer' }), so('#2', '2026-12-02', [], { paymentMethod: 'Transfer' })];
+  const q = queueOf(orders, {});
+  assert.deepEqual(q.map((e) => [e.hold, e.unpaid]), [['match', undefined], ['empty', undefined]]);
+  assert.equal(groupOrders(orders, q).hold.length, 2);
+});
+test('transfer lunas: kembali ke grup biasa', () => {
+  const o = so('#1', '2026-12-01', [['a', 1]], { paymentMethod: 'Transfer', paymentStatus: 'paid' });
+  const g = groupOrders([o], queueOf([o], { a: 1 }));
+  assert.deepEqual([g.ready.length, g.transfer.length], [1, 0]);
+});
+test('di-pin dan belum lunas: Menunggu transfer, alasan pin tetap tercatat', () => {
+  const o = so('#1', '2026-12-01', [['a', 1]], { paymentMethod: 'Transfer', isPinned: true });
+  const q = queueOf([o], { a: 1 });
+  assert.deepEqual([q[0].hold, q[0].unpaid], ['pin', true]);
+  assert.equal(groupOrders([o], q).transfer.length, 1);
+});
+test('urutan grup Pending', () => {
+  assert.deepEqual(STAGE_GROUPS.pending, ['draft', 'ready', 'transfer', 'hold', 'wait']);
+  assert.deepEqual(ALL_GROUPS.slice(0, 5), ['draft', 'ready', 'transfer', 'hold', 'wait']);
+});
+test('tujuan setelah lunas', () => {
+  const deps = {
+    stockOf: (id: string) => (({ a: 1 }) as Record<string, number>)[id] || 0,
+    isUnpaidTransfer: (o: any) => o.paymentMethod === 'Transfer' && o.paymentStatus !== 'paid',
+  };
+  const t = (extra: any = {}) => so('#T', '2026-12-05', [['a', 1]], { paymentMethod: 'Transfer', ...extra });
+  assert.equal(placeAfterPayment(t(), [t()], deps), 'ready');
+  assert.equal(placeAfterPayment(t({ isPinned: true }), [], deps), 'hold');
+  assert.equal(placeAfterPayment(t(), [so('#O', '2026-12-01', [['a', 1]]), t()], deps), 'wait');
 });
 
 if (failed) { console.log(`\n${failed} gagal`); process.exit(1); }

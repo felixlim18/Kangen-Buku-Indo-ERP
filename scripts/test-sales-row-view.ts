@@ -67,7 +67,7 @@ test('tertahan: alasan dan tombol yang membereskannya', () => {
   const row = (hold: any): Row => ({ order, group: 'hold', entry: { order, group: 'hold', hold, missing: [] } });
   const pair = (hold: any) => [text(row(hold)).info, mainAction(row(hold), edit)?.label];
   assert.deepEqual(pair('pin'), ['Di-pin', 'Lepas pin']);
-  assert.deepEqual(pair('transfer'), ['Transfer belum lunas', 'Catat transfer']);
+  assert.deepEqual(pair('transfer'), ['Transfer belum lunas', 'Terima transfer']);
   assert.deepEqual(pair('date'), ['Minta dikirim 20 Des', 'Ubah tanggal']);
   assert.deepEqual(pair('confirm'), ['Perlu konfirmasi', 'Sudah setuju']);
   assert.equal(mainAction(row('transfer'), { canEdit: true, canIncome: false }), null);
@@ -155,6 +155,38 @@ test('Dikirim: umur paket ditulis, merah kalau lewat 30 hari', () => {
   const fresh = text({ order: so({ status: 'shipped', shippedAt: at('2026-12-11'), shipment: { shippingNumber: 'E802' } }), group: 'shipped' });
   assert.equal(fresh.sub, 'dikirim 11 Des · 7 hari');
   assert.equal(fresh.subTone, 'soft');
+});
+test('order transfer yang sudah dibayar: Batalkan order, bukan Hapus order', () => {
+  const paid = so({ paymentMethod: 'Transfer', amountPaid: 50000 });
+  assert.ok(labels({ order: paid, group: 'ready' }).includes('Batalkan order'));
+  assert.ok(!labels({ order: paid, group: 'ready' }).includes('Hapus order'));
+  assert.ok(labels({ order: so({ paymentMethod: 'Transfer', amountPaid: 0 }), group: 'ready' }).includes('Hapus order'));
+  assert.ok(labels({ order: so({ paymentMethod: 'Transfer', amountPaid: 50000, status: 'returned' }), group: 'back' }).includes('Kembalikan uang'));
+});
+
+test('menunggu transfer: bayar, stok, dan tombol Terima', () => {
+  const order = so({ paymentMethod: 'Transfer', totalPrice: 53000 });
+  const ok: Row = { order, group: 'transfer', entry: { order, group: 'hold', hold: 'transfer', unpaid: true, missing: [] } };
+  const t = text(ok, { unpaidTransfer: true });
+  assert.deepEqual([t.qty, t.qtyTone, t.info, t.infoTone, t.sub, t.subMore], ['1 buku, stok disisihkan', 'green', 'Belum dibayar', 'amber', '13 hari', ', dipesan 5 Des']);
+  assert.deepEqual(mainAction(ok, edit), { key: 'transfer', label: 'Terima NT$ 530', tone: 'pay' });
+  assert.equal(mainAction(ok, { canEdit: true, canIncome: false }), null);
+  const part = { ...order, amountPaid: 30000 };
+  const p: Row = { ...ok, order: part, entry: { ...ok.entry!, order: part } };
+  assert.equal(text(p, { unpaidTransfer: true }).info, 'Dibayar NT$ 300, sisa NT$ 230');
+  assert.equal(mainAction(p, edit)?.label, 'Terima NT$ 230');
+  // Tanpa izin lihat nominal: tidak ada angka di info maupun who
+  const hidden = text(p, { unpaidTransfer: true, canViewAmount: false });
+  assert.equal(hidden.info, 'Dibayar sebagian');
+  assert.ok(!/\d/.test(hidden.who), hidden.who);
+  const none = text(ok, { unpaidTransfer: true, canViewAmount: false });
+  assert.deepEqual([none.info, none.who.includes('belum dibayar')], ['Belum dibayar', true]);
+  const empty: Row = { order, group: 'transfer', entry: { order, group: 'wait', unpaid: true, missing: [{ bookId: 'a', bookName: 'Laut Bercerita', need: 1, physical: 0, heldFor: [] }] } };
+  assert.deepEqual([text(empty).qty, text(empty).qtyTone], ['1 buku, stok kosong', 'amber']);
+  const pinned: Row = { ...ok, entry: { ...ok.entry!, hold: 'pin' } };
+  assert.equal(text(pinned).subMore, ', dipesan 5 Des, di-pin');
+  assert.ok(labels(ok).includes('Edit order'));
+  assert.ok(!labels(ok).includes('Kemas sekarang'));
 });
 
 if (failed) { console.log(`\n${failed} gagal`); process.exit(1); }

@@ -200,6 +200,18 @@
 .kbi-sd-card__head i:is([data-tone='hold'], [data-tone='noresi'], [data-tone='draft']) { background: #d97706; }
 .kbi-sd-card__head i[data-tone='shipped'] { background: #1d6fa5; }
 .kbi-sd-card__head i[data-tone='back'] { background: #a8323b; }
+/* Menunggu transfer: ungu */
+.kbi-sd-card__head > i[data-tone='transfer'] { background: #6941c6; }
+.kbi-sd-card:has(> .kbi-sd-card__head > i[data-tone='transfer']) { border-color: #dcd3f5; }
+.kbi-sd-card__head:has(> i[data-tone='transfer']) { border-radius: 13px 13px 0 0; background: #f7f4fe; }
+.dark .kbi-sd-card__head > i[data-tone='transfer'] { background: #9b7bf2; }
+.dark .kbi-sd-card:has(> .kbi-sd-card__head > i[data-tone='transfer']) { border-color: #3b2f63; }
+.dark .kbi-sd-card__head:has(> i[data-tone='transfer']) { background: #1f1833; }
+.kbi-sd-btn--pay { border-color: #6941c6; background: #6941c6; color: #fff; }
+.kbi-sd-btn--pay:not(:disabled):hover { border-color: #5b35b0; background: #5b35b0; color: #fff; }
+.dark .kbi-sd-btn--pay { border-color: #9b7bf2; background: #9b7bf2; color: #160f29; }
+.kbi-sd-stage-more { color: #6941c6; font-weight: 600; }
+.dark .kbi-sd-stage-more { color: #b9a5fb; }
 .kbi-sd-card__head i[data-tone='search'] { background: #2b5a9e; }
 .kbi-sd-empty { padding: 18px 16px 22px !important; border-top: 1px solid var(--sd-rule); color: var(--sd-soft); }
 .kbi-sd-rest {
@@ -385,3 +397,22 @@
 .kbi-sd-toast__close { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 8px; }
 .kbi-sd-toast__close:hover { background: rgba(255, 255, 255, .14); }
 .kbi-sd-toast :focus-visible { outline-color: #fff; }
+
+/* Transfer belum lunas: tombol Terima di baris dan bagian Pembayaran di panel rincian */
+.kbi-sd-paylink {
+  display: inline-flex; align-items: center; height: 26px; margin-top: 2px; padding: 0 10px;
+  border: 1px solid var(--sd-tint-line); border-radius: 999px; background: var(--sd-tint);
+  color: var(--sd-tint-ink); font-size: 12.5px; font-weight: 600; white-space: nowrap;
+}
+.kbi-sd-paylink:not(:disabled):hover { background: var(--sd-brand); color: #fff; }
+.kbi-sd-pay { display: flex; flex-direction: column; gap: 6px; padding-top: 12px; border-top: 1px solid var(--sd-rule); }
+.kbi-sd-pay h3 { display: flex; justify-content: space-between; gap: 8px; margin: 0; font-size: 14px; font-weight: 600; }
+.kbi-sd-pay h3 span[data-tone] { font-size: 13px; }
+.kbi-sd-pay > div { display: flex; justify-content: space-between; gap: 12px; color: var(--sd-soft); }
+.kbi-sd-pay > div > :last-child { color: var(--sd-ink); }
+.kbi-sd-pay li { display: flex; gap: 10px; padding: 6px 0; border-top: 1px solid var(--sd-rule); font-size: 13px; }
+.kbi-sd-pay li > :first-child { flex: none; width: 44px; color: var(--sd-soft); }
+.kbi-sd-pay li > :last-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.kbi-sd-pay li [data-tone='red'] { color: var(--sd-red); }
+.kbi-sd-pay__acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.kbi-sd-pay__acts .kbi-sd-link[data-tone='red'] { color: var(--sd-red); }

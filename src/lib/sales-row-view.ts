@@ -2,6 +2,7 @@
 // Modul ini murni (tanpa Firebase dan React): scripts/test-sales-row-view.ts.
 import type { SalesOrder } from '../types';
 import { AUTO_SHIP_LABELS } from './auto-ship';
+import { formatNTDShort } from './decimal-utils';
 import { isIopenManualCandidate } from './iopen-order';
 import {
   ageDays, getCancelledDateMs, getCompletedDateMs, getOrderDateMs, getPackedDateMs, getReturnedDateMs, getShippedDateMs,
@@ -11,12 +12,14 @@ import {
   getKemasItems, getOrderResi, getResiSource, hasUnmatchedBook, isLateShipped, shippedAge, type GroupKey, type MissingBook, type QueueEntry,
 } from './sales-queue';
 
-export type Tone = 'ink' | 'soft' | 'amber' | 'red';
+export type Tone = 'ink' | 'soft' | 'amber' | 'red' | 'green';
 
 export type ActionKey =
   | 'confirm' | 'edit' | 'pack' | 'packNow' | 'transfer' | 'setDate' | 'agreed' | 'pin' | 'unpin'
   | 'ship' | 'getResi' | 'fillResi' | 'print' | 'complete' | 'return' | 'pickedUp' | 'copyResi'
   | 'revert' | 'split' | 'invoice' | 'reco' | 'iopen' | 'remove'
+  // Order transfer yang sudah dibayar: batal lewat jendela Kembalikan uang (Penerimaan Transfer)
+  | 'cancelPaid' | 'refundPaid'
   // Hanya di rincian lengkap (order-detail.ts)
   | 'iopenTry' | 'refund' | 'dropLeft';
 
@@ -26,6 +29,8 @@ export interface RowAction {
   /** Tombol utama berwarna (pekerjaan berikutnya di antrian) */
   main?: boolean;
   danger?: boolean;
+  /** Warna tombol: `pay` = ungu, tombol Terima transfer */
+  tone?: 'pay';
 }
 
 /** Satu order di daftar: kelompoknya, dan hasil antriannya kalau order itu Pending. */
@@ -66,6 +71,7 @@ export interface RowText {
 export const GROUP_STATUS: Record<GroupKey, { label: string; tone: string }> = {
   draft: { label: 'Draft', tone: 'pending' },
   ready: { label: 'Pending', tone: 'pending' },
+  transfer: { label: 'Pending', tone: 'pending' },
   hold: { label: 'Pending', tone: 'pending' },
   wait: { label: 'Pending', tone: 'pending' },
   resi: { label: 'Dikemas', tone: 'dikemas' },
@@ -148,19 +154,26 @@ const iopenText = (o: SalesOrder): string => {
 const payment = (o: SalesOrder, unpaid: boolean): string =>
   o.paymentMethod === 'Transfer' ? (unpaid ? 'Belum lunas' : 'Transfer lunas') : o.paymentMethod || '';
 
+/** Sisa tagihan Transfer, dalam sen */
+const leftToPay = (o: SalesOrder): number => Math.max(0, (o.totalPrice || 0) - (o.amountPaid || 0));
+
 export interface RowOptions {
   /** Nama kurir dari getEffectiveOrderLogistics */
   courier: string;
   unpaidTransfer: boolean;
   searching?: boolean;
+  /** Izin sales.viewAmount; false = tanpa angka uang di teks (kosong dianggap boleh) */
+  canViewAmount?: boolean;
   now?: number;
 }
 
-export const rowText = ({ order: o, group, entry }: Row, { courier, unpaidTransfer, searching, now = Date.now() }: RowOptions): RowText => {
+export const rowText = ({ order: o, group, entry }: Row, { courier, unpaidTransfer, searching, canViewAmount = true, now = Date.now() }: RowOptions): RowText => {
   const items = shownItems(o);
   const titles = new Set(items.map((it) => (it.bookId === 'unknown' ? it.bookName : it.bookId))).size;
   const pcs = items.reduce((n, it) => n + (it.qty || 0), 0);
-  const waiting = waitingText((group === 'wait' && entry?.missing) || [], titles);
+  const waiting = waitingText(((group === 'wait' || group === 'transfer') && entry?.missing) || [], titles);
+  // Menunggu transfer dengan stok cukup: bukunya sudah disisihkan untuk pembeli ini
+  const kept = group === 'transfer' && !waiting ? 'stok disisihkan' : '';
   const iopen = iopenText(o);
   const pay = payment(o, unpaidTransfer);
   const channel = o.platformChannel || o.platformOrder || '';
@@ -179,6 +192,15 @@ export const rowText = ({ order: o, group, entry }: Row, { courier, unpaidTransf
     case 'hold':
       info = holdText(o, entry, now); infoTone = 'amber'; sub = ageText(days); subMore = `, dipesan ${ordered}`;
       break;
+    case 'transfer': {
+      const paid = o.amountPaid || 0;
+      info = paid <= 0 ? 'Belum dibayar' : canViewAmount ? `Dibayar ${formatNTDShort(paid)}, sisa ${formatNTDShort(leftToPay(o))}` : 'Dibayar sebagian';
+      infoTone = 'amber'; sub = ageText(days); subMore = `, dipesan ${ordered}`;
+      // Alasan yang menunggu sesudah lunas, supaya tidak kaget saat order pindah ke Tertahan
+      const also = entry?.hold && entry.hold !== 'transfer' ? holdText(o, entry, now) : '';
+      if (also) subMore += `, ${also.charAt(0).toLowerCase()}${also.slice(1)}`;
+      break;
+    }
     case 'draft': {
       const issue = draftIssue(o);
       info = issue === 'match' ? unmatchedText(o) : issue === 'check' ? 'Perlu dicek' : 'Lengkap';
@@ -224,8 +246,8 @@ export const rowText = ({ order: o, group, entry }: Row, { courier, unpaidTransf
     title: items[0]?.bookName || 'Belum ada buku',
     more: titles > 1 ? ` +${titles - 1} judul` : '',
     titles,
-    qty: [`${pcs} buku`, waiting].filter(Boolean).join(', '),
-    qtyTone: waiting ? 'amber' : 'soft',
+    qty: [`${pcs} buku`, waiting || kept].filter(Boolean).join(', '),
+    qtyTone: waiting ? 'amber' : kept ? 'green' : 'soft',
     buyer,
     channel,
     code: displayCode(o),
@@ -303,10 +325,11 @@ export const mainAction = ({ order: o, group, entry }: Row, { canEdit, canIncome
       return { key: 'edit', label: issue === 'match' ? 'Cocokkan buku' : 'Periksa' };
     }
     case 'ready': return { key: 'pack', label: 'Kemas', main: true };
+    case 'transfer': return canIncome ? { key: 'transfer', label: `Terima ${formatNTDShort(leftToPay(o))}`, tone: 'pay' } : null;
     case 'hold':
       switch (entry?.hold) {
         case 'pin': return { key: 'unpin', label: 'Lepas pin' };
-        case 'transfer': return canIncome ? { key: 'transfer', label: 'Catat transfer' } : null;
+        case 'transfer': return canIncome ? { key: 'transfer', label: 'Terima transfer' } : null;
         case 'date': return { key: 'setDate', label: 'Ubah tanggal' };
         case 'confirm': return { key: 'agreed', label: 'Sudah setuju' };
         case 'match': return { key: 'edit', label: 'Cocokkan buku' };
@@ -331,6 +354,9 @@ export const revertTarget = (o: SalesOrder): string => {
     default: return '';
   }
 };
+
+/** Order transfer yang sudah menerima uang: tidak boleh dihapus, batalnya lewat jendela Kembalikan uang */
+export const hasTransferMoney = (o: SalesOrder): boolean => o.paymentMethod === 'Transfer' && (o.amountPaid || 0) > 0;
 
 /** Order di baris Proses Massal seperti sekarang di database: baris yang berhasil dikirim dari jendela itu sudah Dikirim. */
 export const bulkRowOrder = (o: SalesOrder, shippedHere: boolean): SalesOrder => (shippedHere ? { ...o, status: 'shipped' } : o);
@@ -358,14 +384,14 @@ export const revertEffects = (o: SalesOrder, target: string): string[] => {
 };
 
 /** Isi menu ⋯. Tiga yang pertama juga tampil sebagai tombol di panel rincian. */
-export const menuActions = ({ order: o, group, entry }: Row, { canEdit }: Pick<ActionOptions, 'canEdit'>): RowAction[] => {
+export const menuActions = ({ order: o, group, entry }: Row, { canEdit, canIncome = true }: Pick<ActionOptions, 'canEdit'> & { canIncome?: boolean }): RowAction[] => {
   const list: (RowAction | false)[] = [];
   const invoice: RowAction = { key: 'invoice', label: 'Cetak invoice' };
   const reco: RowAction = { key: 'reco', label: 'Rekomendasi buku' };
   const print: RowAction = { key: 'print', label: 'Cetak resi' };
   const revert = revertTarget(o);
   if (!canEdit) return [invoice, reco];
-  if (group === 'draft' || group === 'ready' || group === 'hold' || group === 'wait') {
+  if (group === 'draft' || group === 'ready' || group === 'transfer' || group === 'hold' || group === 'wait') {
     // Stok bukunya ada, hanya sudah dijatah untuk order yang lebih lama: boleh didahulukan lewat jendela Kemas
     const canJumpQueue = group === 'wait' && !!entry?.missing.length && entry.missing.every((m) => m.physical >= m.need);
     list.push(
@@ -376,7 +402,7 @@ export const menuActions = ({ order: o, group, entry }: Row, { canEdit }: Pick<A
       isIopenManualCandidate(o) && { key: 'iopen', label: 'Buat order iOPEN' },
       entry?.hold !== 'pin' && (o.isPinned ? { key: 'unpin', label: 'Lepas pin' } : { key: 'pin', label: 'Pin order' }),
       reco,
-      { key: 'remove', label: 'Hapus order', danger: true },
+      hasTransferMoney(o) ? canIncome && { key: 'cancelPaid', label: 'Batalkan order', danger: true } : { key: 'remove', label: 'Hapus order', danger: true },
     );
   } else {
     list.push(
@@ -387,6 +413,8 @@ export const menuActions = ({ order: o, group, entry }: Row, { canEdit }: Pick<A
       invoice,
       !!revert && { key: 'revert', label: `Kembalikan ke ${revert}` },
       (group === 'done' || group === 'back' || group === 'cancel') && reco,
+      canIncome && hasTransferMoney(o) && o.status === 'packed' && { key: 'cancelPaid', label: 'Batalkan order', danger: true },
+      canIncome && hasTransferMoney(o) && o.status === 'returned' && { key: 'refundPaid', label: 'Kembalikan uang', danger: true },
     );
   }
   return list.filter((a): a is RowAction => !!a);

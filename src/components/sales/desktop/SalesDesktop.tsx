@@ -16,7 +16,7 @@ import {
 import { getEffectiveOrderLogistics, sanitizeResiNumber } from '../../../lib/sales-logistics-utils';
 import {
   ALL_GROUPS, STAGE_GROUPS, buildPendingQueue, canShipNow, countStage, getKemasItems, getOrderResi, getResiSource, groupOrders,
-  hasUnmatchedBook, isLateShipped, isPendingOrder, LATE_SHIPPED_DAYS, matchesSearch, type GroupKey, type QueueEntry, type StageKey,
+  hasUnmatchedBook, isLateShipped, isPendingOrder, LATE_SHIPPED_DAYS, matchesSearch, placeAfterPayment, type GroupKey, type QueueEntry, type StageKey,
 } from '../../../lib/sales-queue';
 import { displayCode, displayName, shownItems, type ActionKey, type Row } from '../../../lib/sales-row-view';
 import { getResolvedPlatform } from '../../../lib/shipping-order';
@@ -29,6 +29,7 @@ import { OrderForm, type OrderFormProps } from './OrderForm';
 import { OrderPanel } from './OrderPanel';
 import { OrderRow, type RowView } from './OrderRow';
 import { AskDialog, Menu, Toast, type Ask, type ToastState } from './parts';
+import { SalesMoney, type SalesMoneyKind } from '../../income/SalesMoney';
 
 /** Tindakan yang membuka jendela lama di SalesTab. `ship` = order yang harus dicek dulu sebelum dikirim. */
 export type OrderWindow =
@@ -57,6 +58,8 @@ export interface SalesDesktopProps {
   /** Isi menu ⋯ atas; `run` menerima order yang sedang tampil (untuk Export CSV) */
   tools: { label: string; on?: boolean; run: (shown: SalesOrder[]) => void }[];
   onNewOrder: () => void;
+  /** Pindah ke tab lain di aplikasi (setTab dari App), dipakai tombol Buka Penerimaan Transfer */
+  onOpenTab?: (tab: string) => void;
   /** Proses Massal untuk order Dikemas; tidak ada = pengguna tidak punya izin sales.prosesMassal */
   bulk?: { count: number; open: () => void };
   onWindow: (key: OrderWindow, order: SalesOrder) => void;
@@ -84,6 +87,7 @@ const PAGE = 50;
 const GROUPS: Record<GroupKey, { title: string; hint: string; empty?: string }> = {
   draft: { title: 'Draft', hint: 'Konfirmasi dulu supaya masuk antrian.' },
   ready: { title: 'Siap dikemas', hint: 'Stok ada di gudang. Yang paling lama di atas.', empty: 'Semua yang siap sudah dikemas.' },
+  transfer: { title: 'Menunggu transfer', hint: 'Belum dibayar. Begitu diterima, pindah sendiri ke tempatnya.' },
   hold: { title: 'Tertahan', hint: 'Ada yang perlu kamu bereskan dulu.' },
   wait: { title: 'Menunggu stok', hint: 'Pindah sendiri ke Siap dikemas begitu bukunya datang.' },
   resi: { title: 'Siap dikirim', hint: 'Resi sudah ada. Urut per kurir.', empty: 'Belum ada order yang siap dikirim.' },
@@ -95,7 +99,7 @@ const GROUPS: Record<GroupKey, { title: string; hint: string; empty?: string }> 
 };
 /** Tindakan yang tidak mengubah order: boleh kapan saja */
 const READ_ONLY: ActionKey[] = ['copyResi', 'print', 'invoice', 'reco', 'transfer'];
-const PENDING_QUEUE: GroupKey[] = ['ready', 'hold', 'wait'];
+const PENDING_QUEUE: GroupKey[] = ['ready', 'transfer', 'hold', 'wait'];
 const SMALL_STAGES: { key: StageKey; label: string }[] = [
   { key: 'selesai', label: 'Selesai' }, { key: 'return', label: 'Return' }, { key: 'cancel', label: 'Cancel' }, { key: 'semua', label: 'Semua' },
 ];
@@ -113,6 +117,15 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
   const [limits, setLimits] = useState<Record<string, number>>({});
   const [ask, setAsk] = useState<Ask | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
+  // Jendela Penerimaan Transfer: terima transfer atau batalkan order yang sudah dibayar
+  const [money, setMoney] = useState<{ kind: SalesMoneyKind; id: string } | null>(null);
+  // Pesan sesudah Terima transfer: sebut ke mana order Pending ini pindah. undefined = pakai teks bawaan jendela.
+  const afterPay = (o: SalesOrder) => (left: number): string | undefined => {
+    if (!isPendingOrder(o) || stock !== 'ready') return undefined;
+    if (left > 0) return `Masih kurang ${formatNTDShort(left)}. Order tetap di Menunggu transfer sampai lunas.`;
+    const g = placeAfterPayment(o, orders, { stockOf, isUnpaidTransfer: isUnpaidTransferOrder });
+    return `Order lunas, pindah ke ${GROUPS[g].title}.`;
+  };
   const [job, setJob] = useState(''); // kemajuan pekerjaan massal: "Mengemas 3/12"
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
 
@@ -325,6 +338,9 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
       });
     }
     switch (key) {
+      case 'transfer': if (!canIncome) return; setToast(null); return setMoney({ kind: 'terima', id: o.id });
+      case 'cancelPaid':
+      case 'refundPaid': if (!canIncome || !quiet()) return; setToast(null); return setMoney({ kind: 'batal', id: o.id });
       case 'pack': return pack([o]);
       case 'getResi': return getResi([o]);
       case 'copyResi': return copy(getOrderResi(o), 'Resi');
@@ -438,6 +454,10 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
       const list = late.map((r) => getOrderResi(r.order)).filter(Boolean);
       return list.length ? [{ label: 'Salin daftar resi', run: () => copy(list.join('\n'), `${list.length} resi`) }] : [];
     }
+    if (key === 'transfer') {
+      const open = props.onOpenTab;
+      return !find && canIncome && open ? [{ label: 'Buka Penerimaan Transfer', run: () => open('income') }] : [];
+    }
     if (!canEdit || find) return [];
     if (key === 'ready') return groups.ready.length ? [{ label: `Kemas semua (${groups.ready.length})`, run: () => pack(groups.ready), solid: true }] : [];
     if (key === 'resi') {
@@ -455,8 +475,8 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
     return [];
   };
   const countOf = (key: StageKey) => (props.loading ? '–' : countStage(groups, key));
-  const stages: { key: StageKey; label: string; note: string; hot?: boolean; alert?: boolean }[] = [
-    { key: 'pending', label: 'Pending', note: props.loading ? 'memuat order' : stock === 'ready' ? `${groups.ready.length} siap dikemas` : 'mengecek stok', hot: stock === 'ready' && groups.ready.length > 0 },
+  const stages: { key: StageKey; label: string; note: string; more?: string; hot?: boolean; alert?: boolean }[] = [
+    { key: 'pending', label: 'Pending', note: props.loading ? 'memuat order' : stock === 'ready' ? `${groups.ready.length} siap dikemas` : 'mengecek stok', more: !props.loading && stock === 'ready' && groups.transfer.length ? `${groups.transfer.length} menunggu transfer` : '', hot: stock === 'ready' && groups.ready.length > 0 },
     { key: 'dikemas', label: 'Dikemas', note: props.loading ? 'memuat order' : `${groups.resi.length} siap dikirim`, hot: groups.resi.length > 0 },
     { key: 'dikirim', label: 'Dikirim', note: late.length ? `${late.length} lewat ${LATE_SHIPPED_DAYS} hari` : 'menunggu diambil', alert: late.length > 0 },
   ];
@@ -520,7 +540,7 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
           {stages.map((s, i) => (
             <button key={s.key} type="button" aria-pressed={!find && stage === s.key} onClick={() => goStage(s.key)}>
               <b className="kbi-sd-num">{countOf(s.key)}</b>
-              <span><strong>{s.label}</strong><span data-tone={s.alert ? 'red' : s.hot ? 'green' : undefined}>{s.note}</span></span>
+              <span><strong>{s.label}</strong><span data-tone={s.alert ? 'red' : s.hot ? 'green' : undefined}>{s.note}{s.more && <span className="kbi-sd-stage-more"> · {s.more}</span>}</span></span>
               {i < 2 && <ChevronRight size={20} aria-hidden="true" />}
             </button>
           ))}
@@ -634,6 +654,13 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
           key={`form-${props.form.editing?.id || 'baru'}`} {...props.form} orders={orders} books={books} channelColor={channelColor}
           stockReady={stock === 'ready'} stockOf={stockOf} covered={props.windowOpen} onPreview={props.onPreview}
           onOpenOrder={(o) => props.onWindow('detail', o)} onSaved={(text) => setToast({ text })}
+        />
+      )}
+      {money && orders.some((o) => o.id === money.id) && (
+        <SalesMoney
+          key={`${money.kind}-${money.id}`} kind={money.kind} order={orders.find((o) => o.id === money.id)!} orders={orders}
+          after={money.kind === 'terima' ? afterPay(orders.find((o) => o.id === money.id)!) : undefined}
+          onDone={(text) => { setMoney(null); setToast({ text }); }} onClose={() => setMoney(null)}
         />
       )}
       {ask && <AskDialog key={ask.title} ask={ask} onClose={() => setAsk(null)} />}

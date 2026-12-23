@@ -87,10 +87,19 @@ export const orderReason = ({ order: o, group, entry }: Row, { purchaseOrders, s
       };
     }
     case 'ready': return { tone: 'ok', head: 'Siap dikemas.', text: 'Semua buku ada di gudang.' };
+    case 'transfer': {
+      const later = entry?.hold && entry.hold !== 'transfer';
+      return {
+        tone: 'warn', head: 'Menunggu transfer.',
+        text: entry?.missing.length ? 'Stoknya belum cukup. Begitu diterima, pindah ke Menunggu stok.'
+          : later ? 'Stoknya ada dan disisihkan. Begitu diterima, pindah ke Tertahan.'
+          : 'Stoknya ada dan disisihkan. Begitu diterima, langsung Siap dikemas.',
+      };
+    }
     case 'hold':
       switch (entry?.hold) {
         case 'pin': return { tone: 'warn', head: 'Di-pin.', text: 'Stoknya ada. Lepas pin supaya bisa dikemas.' };
-        case 'transfer': return { tone: 'warn', head: 'Transfer belum lunas.', text: 'Stoknya ada. Catat transfernya supaya bisa dikemas.' };
+        case 'transfer': return { tone: 'warn', head: 'Transfer belum lunas.', text: 'Stoknya ada. Terima transfernya supaya bisa dikemas.' };
         case 'date': return { tone: 'warn', head: `Minta dikirim ${askedDate(o, now)}.`, text: 'Stoknya ada. Pindah sendiri ke Siap dikemas pada tanggal itu.' };
         case 'confirm': return { tone: 'warn', head: 'Tanya pembeli dulu.', text: 'Stoknya ada. Tandai Sudah setuju setelah pembeli mau dikirim.' };
         case 'match': return { tone: 'warn', head: 'Ada buku yang belum cocok dengan katalog.', text: 'Cocokkan dulu di form supaya stoknya bisa dicek.' };

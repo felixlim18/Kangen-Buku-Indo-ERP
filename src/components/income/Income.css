@@ -1,0 +1,67 @@
+/* Penerimaan Transfer: yang khusus halaman ini. Sisanya dari SalesDesktop.css, Purchases.css, dan Receivables.css (Piutang Usaha). */
+
+/* ===== Daftar ===== */
+.kbi-in .kbi-sd-card__head .kbi-in-sum { margin-left: auto; padding-right: 8px; font-size: 14.5px; font-weight: 600; white-space: nowrap; }
+.kbi-in table { width: 100%; table-layout: fixed; }
+.kbi-in tbody :is(th, td) > span { display: block; }
+.kbi-in td[data-right] { text-align: right; }
+.kbi-in thead th[data-right] { text-align: right; }
+.kbi-in td.is-strong > span:first-child { font-size: 15px; font-weight: 600; }
+.kbi-in .c-nama { width: 22%; }
+.kbi-in table[data-cols='4'] .c-0 { width: 15%; }
+.kbi-in table[data-cols='4'] .c-1 { width: 13%; }
+.kbi-in table[data-cols='4'] .c-2 { width: 12%; }
+.kbi-in table[data-cols='4'] .c-3 { width: 22%; }
+.kbi-in table[data-cols='3'] .c-0 { width: 15%; }
+.kbi-in table[data-cols='3'] .c-1 { width: 20%; }
+.kbi-in table[data-cols='3'] .c-2 { width: 25%; }
+.kbi-in .c-aksi { width: 168px; text-align: right; }
+.kbi-in .kbi-in-red { color: var(--sd-red); }
+.kbi-in .kbi-in-red:not(:disabled):hover { border-color: var(--sd-red); background: #fdecea; }
+.kbi-in-older { align-self: center; margin: 4px auto 16px; }
+@container kbi-sd-list (max-width: 900px) {
+  .kbi-in [data-wide] { display: none; }
+  .kbi-in .c-nama { width: 34%; }
+}
+
+/* ===== Rincian ===== */
+.kbi-in-facts > div { display: flex; gap: 12px; padding: 7px 0; border-top: 1px solid var(--sd-rule); }
+.kbi-in-facts dt { flex: none; width: 72px; color: var(--sd-soft); }
+.kbi-in-facts dd { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.kbi-ar-log li > [data-tone='red'] { color: var(--sd-red); }
+
+/* ===== Jendela ===== */
+.kbi-in-win .kbi-ar-amount em[data-tone='green'] { color: var(--sd-green); }
+.kbi-in-win .kbi-ar-amount em[data-tone='amber'] { color: var(--sd-amber); }
+.kbi-in-win .kbi-ar-amount em[data-tone='brand'] { color: var(--sd-brand); }
+.kbi-in-win .kbi-ar-quick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.kbi-in-win .kbi-po-ways label[data-off] { opacity: .55; cursor: default; }
+.kbi-in-win .kbi-sd-btn--danger:not(:disabled) { border-color: transparent; background: var(--sd-red); color: #fff; }
+.kbi-in-win .kbi-sd-btn--danger:not(:disabled):hover { filter: brightness(.92); }
+.kbi-in-win > form > fieldset p:not([class]) { line-height: 1.55; }
+.kbi-in-win .kbi-sd-err { margin: 0; padding: 10px 14px; border-radius: 10px; background: #fdecea; color: #8f1d1d; font-size: 13.5px; font-weight: 500; }
+.kbi-in-after { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border: 1px solid var(--sd-edge); border-radius: 12px; background: var(--sd-row); }
+.kbi-in-after b { font-weight: 600; }
+.kbi-in-bulkbar { display: flex; align-items: center; gap: 10px; }
+.kbi-in-bulkbar .kbi-sd-in { flex: 1; }
+.kbi-in-paste { height: auto; padding: 10px 12px; resize: vertical; }
+.kbi-in-bulk { display: flex; flex-direction: column; max-height: 420px; overflow-y: auto; }
+.kbi-in-bulk > div { display: grid; grid-template-columns: 28px minmax(0, 1fr) 96px 140px 190px; align-items: center; gap: 0 12px; padding: 6px 0; border-top: 1px solid var(--sd-rule); }
+.kbi-in-bulk > div:first-child { position: sticky; top: 0; z-index: 1; padding: 8px 0; border-top: 0; background: var(--sd-card); color: var(--sd-soft); font-size: 12.5px; }
+.kbi-in-bulk > div[data-on] { background: var(--sd-tint); }
+.kbi-in-bulk > div > :nth-child(3) { text-align: right; }
+.kbi-in-bulk b { display: block; font-weight: 500; }
+.kbi-in-bulk input[type='checkbox'] { width: 18px; height: 18px; margin-left: 6px; accent-color: var(--sd-solid); }
+.kbi-in-bulk .kbi-sd-in { height: 38px; text-align: right; }
+.kbi-in-bulk [data-tone] { font-size: 13px; font-weight: 500; }
+.kbi-in-bulk [data-tone='green'] { color: var(--sd-green); }
+
+@media (max-width: 767px) {
+  .kbi-in-bulk > div:first-child { display: none; }
+  .kbi-in-bulk > div { grid-template-columns: 28px minmax(0, 1fr) 110px; gap: 4px 8px; padding: 10px 0; }
+  .kbi-in-bulk > div > :nth-child(3) { display: none; }
+  .kbi-in-bulk > div > :nth-child(5) { grid-column: 2 / -1; }
+}
+.kbi-in[data-mobile] .kbi-ar-tabs > :first-child { gap: 20px; }
+.kbi-in[data-mobile] .kbi-ar-tabs > :first-child button { white-space: nowrap; }
+.kbi-in[data-mobile] .kbi-ar-strip button:last-child:nth-child(even) { grid-column: 1 / -1; border-left: 0; }

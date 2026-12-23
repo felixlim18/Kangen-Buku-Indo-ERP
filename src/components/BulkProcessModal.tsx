@@ -11,7 +11,10 @@ import { ImagePreviewModal } from './ui/ImagePreviewModal';
 import { useModalEsc } from '../lib/use-modal-esc';
 import { getEffectiveOrderLogistics, sanitizeResiNumber } from '../lib/sales-logistics-utils';
 import { getDefaultPlatformScore, getResolvedPlatform, getShippingPriorityScore } from '../lib/shipping-order';
-import { bookKey, isPicked, lastTouch } from '../lib/packing-progress';
+import { isPicked, lastTouch } from '../lib/packing-progress';
+import { buildShelfLists, putText } from '../lib/shelf-list';
+import { dayKey, isPut, putLastTouch } from '../lib/shelf-putaway';
+import { setPut, useShelfPutaway } from '../lib/shelf-putaway-store';
 import { useMediaQuery } from '../lib/use-media-query';
 import { BulkWindow } from './sales/desktop/BulkWindow';
 import { ShelfWindow } from './sales/desktop/ShelfWindow';
@@ -130,6 +133,8 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
   const [printMessage, setPrintMessage] = useState<{ text: string; ok: boolean } | null>(null);
   // Daftar buku yang perlu diambil dari rak (dikurangi buku yang diterima hari ini)
   const [isPickListOpen, setIsPickListOpen] = useState(false);
+  // Segmen yang terbuka di jendela rak HP
+  const [shelfTab, setShelfTab] = useState<'ambil' | 'taruh'>('ambil');
   const [hoverPreview, setHoverPreview] = useState<{ url: string, x: number, y: number, width: number, align?: 'center' | 'right' } | null>(null);
   // Tombol kembalikan per baris (HP): order yang menunggu konfirmasi, dan apakah sedang berjalan
   const [revertAsk, setRevertAsk] = useState<{ orderId: string; order: SalesOrder; target: string } | null>(null);
@@ -348,6 +353,20 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
   };
   const shelfError = pickError || (progressError ? 'Centang belum bisa dibaca, periksa koneksi' : '');
 
+  // Centang "Taruh di rak" disimpan per hari di ERP (koleksi shelfPutaway). Hanya dibaca selama daftar rak terbuka.
+  const shelfDay = dayKey(new Date());
+  const { data: putaway, ready: putReady, error: putReadError } = useShelfPutaway(shelfDay, isPickListOpen);
+  const [putError, setPutError] = useState('');
+  const togglePut = async (item: { bookId: string }, on: boolean) => {
+    setPutError('');
+    try {
+      await setPut(shelfDay, item.bookId, on, user?.displayName || user?.email || '');
+    } catch {
+      setPutError('Centang belum tersimpan, coba lagi');
+    }
+  };
+  const putawayError = putError || (putReadError ? 'Centang belum bisa dibaca, periksa koneksi' : '');
+
   // Nama kategori buku (buku hanya menyimpan id kategori), untuk pengelompokan di daftar rak desktop
   const [categoryNames, setCategoryNames] = useState<Record<string, string>>({});
   const categoryNamesLoaded = Object.keys(categoryNames).length > 0;
@@ -452,81 +471,15 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
     savePreferencesToFirestore(orderIds, checkedIds);
   };
 
-  // "Ambil dari Rak": total buku dari pesanan dikemas yang belum diproses,
-  // dikurangi qty buku yang diterima (PO) hari ini, karena buku itu belum masuk rak.
-  const buildPickList = () => {
-    const todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
-    const tomorrowStart = new Date(todayStart);
-    tomorrowStart.setDate(tomorrowStart.getDate() + 1);
-    const toDate = (v: any): Date | null => {
-      if (!v) return null;
-      if (typeof v.toDate === 'function') return v.toDate();
-      if (typeof v.seconds === 'number') return new Date(v.seconds * 1000);
-      const d = new Date(v);
-      return isNaN(d.getTime()) ? null : d;
-    };
-
-    const receivedToday = new Map<string, number>();
-    const addReceived = (bookId: string | undefined, qty: any) => {
-      const n = Number(qty) || 0;
-      if (!bookId || n <= 0) return;
-      receivedToday.set(bookId, (receivedToday.get(bookId) || 0) + n);
-    };
-    (purchaseOrders || []).forEach((po: any) => {
-      if (!po || po.status === 'cancelled') return;
-      (po.receipts || []).forEach((r: any) => {
-        const d = toDate(r?.receivedDate);
-        if (!d || d < todayStart || d >= tomorrowStart) return;
-        // PO berisi beberapa buku mencatat rincian per buku di receipts[].items;
-        // po.bookId di PO seperti itu hanya buku pertama.
-        if (Array.isArray(r.items) && r.items.length > 0) {
-          r.items.forEach((it: any) => addReceived(it?.bookId, it?.qtyReceived ?? it?.qty));
-        } else {
-          addReceived(po.bookId, r.receivedQty);
-        }
-      });
-    });
-
-    // Kunci buku sama dengan kunci centang di packingProgress (bookKey)
-    const needed = new Map<string, { bookId: string; name: string; cover?: string; qty: number; orders: Set<string>; buyers: Set<string>; category: string }>();
-    rows.filter(r => r.status !== 'success').forEach(r => {
-      (r.order.items || []).filter(it => !it.markedTertinggal && !it.markedRefund).forEach(it => {
-        const key = bookKey(it);
-        const book = books?.find(b => b.id === it.bookId);
-        const categoryId = Array.isArray(book?.category) ? book.category[0] : book?.category;
-        const entry = needed.get(key) || {
-          bookId: key,
-          name: it.bookName || book?.bookName || '-',
-          cover: it.bookCover || book?.cover,
-          qty: 0,
-          orders: new Set<string>(),
-          buyers: new Set<string>(),
-          category: (categoryId && categoryNames[categoryId]) || 'Lainnya',
-        };
-        entry.qty += Number(it.qty) || 0;
-        entry.orders.add(r.orderId);
-        const buyer = (r.order.customerName || r.order.customerPlatformName || '').trim();
-        if (buyer) entry.buyers.add(buyer);
-        needed.set(key, entry);
-      });
-    });
-
-    const fromShelf: { bookId: string; name: string; cover?: string; qty: number; total: number; fromToday: number; orderCount: number; orderIds: string[]; buyers: string[]; category: string }[] = [];
-    const fromToday: typeof fromShelf = [];
-    needed.forEach(e => {
-      const today = Math.min(receivedToday.get(e.bookId) || 0, e.qty);
-      const orderIds = Array.from(e.orders);
-      const item = { bookId: e.bookId, name: e.name, cover: e.cover, qty: e.qty - today, total: e.qty, fromToday: today, orderCount: orderIds.length, orderIds, buyers: Array.from(e.buyers), category: e.category };
-      if (item.qty > 0) fromShelf.push(item);
-      if (today > 0) fromToday.push(item);
-    });
-    const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'id');
-    fromShelf.sort(byName);
-    fromToday.sort(byName);
-    return { fromShelf, fromToday };
-  };
-  const pickList = isPickListOpen ? buildPickList() : null;
+  // "Ambil & taruh di rak": buku yang diambil untuk order Dikemas, dan buku datang hari ini yang disimpan di rak
+  const pickList = isPickListOpen ? buildShelfLists({
+    packing: rows.filter(r => r.status !== 'success'),
+    purchaseOrders,
+    books,
+    categoryNames,
+    salesOrders,
+    now: new Date(),
+  }) : null;
 
   // Fire-and-forget instant autosave with per-order promise chaining (no delay)
   const instantSaveResi = (orderId: string, resiValue: string) => {
@@ -995,6 +948,12 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
           onToggle={togglePicked}
           error={shelfError}
           savedAt={lastTouch(progress, pickOrderIds)}
+          put={pickList.toShelf}
+          putOf={(item) => isPut(putaway, item.bookId)}
+          putReady={putReady}
+          onTogglePut={togglePut}
+          putError={putawayError}
+          putSavedAt={putLastTouch(putaway)}
           onPrint={() => window.print()}
           onClose={() => setIsPickListOpen(false)}
         />
@@ -1071,7 +1030,7 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
 
           {/* Top Controls Toolbar */}
           <div className="flex items-center justify-between gap-3 mb-3 flex-wrap flex-none">
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2.5 flex-wrap">
               <span className="text-[12.5px] text-[#525c6d] font-['Space_Grotesk'] font-medium">
                 Total <span className="font-bold text-[#101826] font-numeric">{rows.length}</span> pesanan dikemas
               </span>
@@ -1083,13 +1042,13 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
               )}
               <button
                 type="button"
-                onClick={() => setIsPickListOpen(true)}
+                onClick={() => { setShelfTab('ambil'); setIsPickListOpen(true); }}
                 disabled={rows.length === 0}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#fff7e6] hover:bg-[#ffefcc] border border-[#e0a43a] text-[#8a5a0b] text-[12.5px] font-['Space_Grotesk'] font-semibold rounded-lg shadow-xs transition-all duration-200 cursor-pointer active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
-                title="Lihat buku apa saja yang perlu diambil dari rak. Buku yang diterima hari ini tidak dihitung karena belum masuk rak."
+                className="inline-flex items-center gap-1.5 whitespace-nowrap px-3 py-1.5 bg-[#fff7e6] hover:bg-[#ffefcc] border border-[#e0a43a] text-[#8a5a0b] text-[12.5px] font-['Space_Grotesk'] font-semibold rounded-lg shadow-xs transition-all duration-200 cursor-pointer active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
+                title="Lihat buku yang perlu diambil dari rak, dan buku datang hari ini yang perlu ditaruh di rak."
               >
                 <Library className="w-3.5 h-3.5" />
-                Ambil dari Rak
+                Ambil &amp; taruh di rak
               </button>
             </div>
 
@@ -1586,10 +1545,12 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
             <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-[#dde4f0]">
               <div>
                 <div className="flex items-center gap-2 text-[15px] font-bold text-[#101826]">
-                  <Library className="w-4 h-4 text-[#8a5a0b]" /> Ambil dari Rak
+                  <Library className="w-4 h-4 text-[#8a5a0b]" /> Ambil &amp; taruh di rak
                 </div>
                 <p className="text-[11.5px] text-[#5f6b7d] mt-0.5">
-                  {pickList.fromShelf.reduce((s, x) => s + x.qty, 0)} buku ({pickList.fromShelf.length} judul) dari pesanan dikemas yang belum diproses. Buku yang diterima hari ini sudah dikurangi.
+                  {shelfTab === 'ambil'
+                    ? `${pickList.fromShelf.reduce((s, x) => s + x.qty, 0)} buku (${pickList.fromShelf.length} judul) dari pesanan dikemas yang belum diproses. Buku yang diterima hari ini sudah dikurangi.`
+                    : 'Buku datang hari ini dari PO yang tidak dipakai order Dikemas. Simpan di rak.'}
                 </p>
               </div>
               <button type="button" onClick={() => setIsPickListOpen(false)} className="p-1 rounded-md text-[#5f6b7d] hover:bg-[#f1f6fc] cursor-pointer" title="Tutup">
@@ -1597,7 +1558,30 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
               </button>
             </div>
 
+            <div className="flex mx-5 mt-3 p-[3px] rounded-[10px] bg-[#f1f6fc]" role="tablist" aria-label="Daftar rak">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={shelfTab === 'ambil'}
+                onClick={() => setShelfTab('ambil')}
+                className={`flex-1 h-9 rounded-lg text-[12.5px] cursor-pointer ${shelfTab === 'ambil' ? 'bg-white shadow-xs font-semibold text-[#173a6b]' : 'text-[#525c6d]'}`}
+              >
+                Ambil <b>{pickList.fromShelf.filter(x => isPicked(progress, x.bookId, x.orderIds)).length}/{pickList.fromShelf.length}</b>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={shelfTab === 'taruh'}
+                onClick={() => setShelfTab('taruh')}
+                className={`flex-1 h-9 rounded-lg text-[12.5px] cursor-pointer ${shelfTab === 'taruh' ? 'bg-white shadow-xs font-semibold text-[#8a5a0b]' : 'text-[#525c6d]'}`}
+              >
+                Taruh <b>{pickList.toShelf.filter(x => isPut(putaway, x.bookId)).length}/{pickList.toShelf.length}</b>
+              </button>
+            </div>
+
             <div className="overflow-auto px-5 py-3 flex-1">
+              {shelfTab === 'ambil' ? (
+              <>
               {pickList.fromShelf.length === 0 ? (
                 <div className="text-center text-[12.5px] text-[#5f6b7d] py-8">Tidak ada buku yang perlu diambil dari rak.</div>
               ) : (
@@ -1645,12 +1629,56 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
                   </ul>
                 </div>
               )}
+              </>
+              ) : (
+                pickList.toShelf.length === 0 ? (
+                  <div className="text-center text-[12.5px] text-[#5f6b7d] py-8">Tidak ada buku datang hari ini yang perlu ditaruh di rak.</div>
+                ) : (
+                  <ul className="divide-y divide-[#eef2f8]">
+                    {pickList.toShelf.map(item => {
+                      const on = isPut(putaway, item.bookId);
+                      return (
+                        <li key={item.bookId}>
+                          <label className="flex items-center gap-3 py-2 cursor-pointer select-none">
+                            <input
+                              type="checkbox"
+                              checked={on}
+                              disabled={!putReady}
+                              onChange={() => togglePut(item, !on)}
+                              className="w-4 h-4 accent-[#8a5a0b] cursor-pointer"
+                            />
+                            {item.cover ? (
+                              <img src={item.cover} alt="cover" referrerPolicy="no-referrer" className="w-[30px] h-[42px] object-cover rounded-sm border border-[#eef2f8]" />
+                            ) : (
+                              <div className="w-[30px] h-[42px] rounded-sm bg-[#f1f6fc]" />
+                            )}
+                            <div className={`flex-1 min-w-0 ${on ? 'opacity-40 line-through' : ''}`}>
+                              <div className="text-[13px] font-semibold text-[#101826] leading-tight">{item.name}</div>
+                              <div className="text-[11px] text-[#5f6b7d] mt-0.5">{putText(item)}</div>
+                            </div>
+                            <span className={`font-['IBM_Plex_Mono'] text-[15px] font-bold ${on ? 'text-[#9aa4b2]' : 'text-[#8a5a0b]'}`}>×{item.qty}</span>
+                          </label>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )
+              )}
             </div>
 
             <div className="flex items-center justify-between px-5 py-3 border-t border-[#dde4f0] bg-[#f8fafd] rounded-b-xl">
               <span className="text-[11.5px] text-[#5f6b7d]">
-                {pickList.fromShelf.filter(x => isPicked(progress, x.bookId, x.orderIds)).length} / {pickList.fromShelf.length} judul sudah diambil
-                {shelfError && <span className="block mt-0.5 font-semibold text-[#b8433a]">{shelfError}</span>}
+                {shelfTab === 'ambil' ? (
+                  <>
+                    {pickList.fromShelf.filter(x => isPicked(progress, x.bookId, x.orderIds)).length} / {pickList.fromShelf.length} judul sudah diambil
+                    {shelfError && <span className="block mt-0.5 font-semibold text-[#b8433a]">{shelfError}</span>}
+                  </>
+                ) : (
+                  <>
+                    {pickList.toShelf.filter(x => isPut(putaway, x.bookId)).length} / {pickList.toShelf.length} judul sudah ditaruh
+                    {putawayError && <span className="block mt-0.5 font-semibold text-[#b8433a]">{putawayError}</span>}
+                  </>
+                )}
               </span>
               <button type="button" onClick={() => setIsPickListOpen(false)} className="bg-white hover:bg-[#f3f7fc] text-[#525c6d] border border-[#dde4f0] font-semibold text-[12.5px] px-4 py-1.5 rounded-lg cursor-pointer">
                 Tutup

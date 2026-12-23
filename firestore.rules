@@ -121,7 +121,7 @@ service cloud.firestore {
         'orderTypes', 'packingProgress', 'partners', 'paymentBatches', 'periodClosings',
         'perlengkapanCategories', 'perlengkapanItems', 'perlengkapanPurchases',
         'platforms', 'pricingTiers', 'prive', 'purchaseOrders', 'revaluasiKursLogs',
-        'salesOrders', 'setoranModal', 'suppliers', 'usedDocCodes'
+        'salesOrders', 'setoranModal', 'shelfPutaway', 'suppliers', 'usedDocCodes'
       ];
     }
 
