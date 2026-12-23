@@ -85,7 +85,8 @@ test('draft: Shopee rapi bisa langsung, yang lain dicek dulu', () => {
   assert.equal(draftIssue(so({ ...shopee, items: [{ bookId: 'unknown', bookName: 'X', qty: 1 }] })), 'match');
   assert.equal(draftIssue(so({ isDraft: true, buyerType: 'langsung' })), 'check');
   assert.equal(draftIssue(so({ isDraft: true, buyerType: 'langsung', parentOrderId: 'induk' })), null);
-  assert.equal(draftIssue(so({ isDraft: true, buyerType: 'langsung', parentOrderId: 'induk', pickupLogistics: '7-Eleven' })), 'check'); // bisa memicu Auto iOPEN
+  assert.equal(draftIssue(so({ isDraft: true, buyerType: 'langsung', parentOrderId: 'induk', pickupLogistics: '7-Eleven', totalPrice: 30000 })), 'check'); // bisa memicu Auto iOPEN
+  assert.equal(draftIssue(so({ isDraft: true, buyerType: 'langsung', parentOrderId: 'induk', pickupLogistics: '7-Eleven', totalPrice: 0 })), null); // NT$ 0 tidak ikut iOPEN
   const t = text({ order: so(shopee), group: 'draft' }, { courier: '' });
   assert.deepEqual([t.courier, t.pay, t.info], ['Lewat Shopee', '', 'Lengkap']);
 });

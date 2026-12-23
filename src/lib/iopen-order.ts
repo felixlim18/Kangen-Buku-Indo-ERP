@@ -44,6 +44,9 @@ const logisticsKey = (v: unknown) => {
   return k === '711' || k === 'seveneleven' || k === '統一超商' ? '7eleven' : k;
 };
 
+/** Sisa kirim sebagian yang nilainya tetap ditagih di SO awal: tidak ada uang yang ditagih lewat iOPEN */
+const isFreeRest = (o: any): boolean => !!o.parentOrderId && !((o.totalPrice || 0) > 0);
+
 /**
  * Syarat data SO (tanpa syarat waktu/aktif fitur): Direct Order, 7-Eleven, COD, Nomor Order kosong, Pending.
  * SO Draft (isDraft, mis. buatan AI CS dari chat LINE) tidak pernah diproses: harus disimpan owner dulu jadi Pending.
@@ -51,6 +54,8 @@ const logisticsKey = (v: unknown) => {
 export const isIopenOrderCandidate = (o: any): boolean =>
   !!o &&
   !isUnbilled(o) &&
+  !o.needsData &&
+  !isFreeRest(o) &&
   o.buyerType === 'langsung' &&
   logisticsKey(o.pickupLogistics) === '7eleven' &&
   o.paymentMethod === 'COD' &&
@@ -69,6 +74,8 @@ export const iopenOrderBlockReason = (o: any): string | null => {
   if (o.paymentMethod !== 'COD') return 'Pembayaran bukan COD';
   if (o.status && o.status !== 'draft') return 'Status SO bukan Pending';
   if (o.isDraft) return 'SO masih Draft, simpan dulu jadi Pending';
+  if (o.needsData) return 'Lengkapi datanya dulu';
+  if (isFreeRest(o)) return 'Nilainya NT$ 0, ditagih di SO awal';
   return null;
 };
 

@@ -13,6 +13,7 @@ import { isUnpaidTransferOrder } from '../../../lib/db-helpers';
 import type { RowView } from './OrderRow';
 import { Cover, Menu } from './parts';
 import { canReceiveHere } from './OrderRow';
+import { billedOnParent, leftOutText } from '../../../lib/split-order';
 import { isUnbilled, itemNote } from '../../../lib/wrong-ship';
 import { WrongShipPart, WrongTag, type WrongShipPartProps } from '../wrong-ship/WrongShipPart';
 
@@ -47,7 +48,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({ row, view, coverOfBook, 
   const main = mainAction(row, { canEdit: view.canEdit, canIncome: view.canIncome });
   // Ganti pilihan dan Batalkan salah kirim punya tempat sendiri di bagian Salah Kirim
   const actions = menuActions(row, view).filter((a) => a.key !== 'wrongChange' && a.key !== 'wrongCancel');
-  const transfer = order.paymentMethod === 'Transfer' && !isUnbilled(order);
+  const transfer = order.paymentMethod === 'Transfer' && !isUnbilled(order) && !billedOnParent(order);
   const pays = usePayments(order.id, transfer && view.canViewAmount && (order.amountPaid || 0) > 0);
   const tr = transfer ? fromSalesOrder(order) : null;
 
@@ -86,7 +87,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({ row, view, coverOfBook, 
       <ul className="kbi-sd-books">
         {(order.items || []).map((it, i) => {
           const note = itemNote(it, order);
-          const out = note ? '' : it.markedRefund ? 'Di-refund' : it.markedTertinggal ? 'Tidak ikut dikirim' : '';
+          const out = note ? '' : leftOutText(it, order);
           const short = out || note ? undefined : entry?.missing.find((m) => m.bookId === it.bookId);
           const price = view.canViewAmount ? `${it.qty} × ${formatNTDShort(it.unitPrice || 0)}` : `${it.qty} buku`;
           return (

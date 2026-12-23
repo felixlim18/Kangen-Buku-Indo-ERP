@@ -150,8 +150,8 @@ test('di-pin dan belum lunas: Menunggu transfer, alasan pin tetap tercatat', () 
   assert.equal(groupOrders([o], q).transfer.length, 1);
 });
 test('urutan grup Pending', () => {
-  assert.deepEqual(STAGE_GROUPS.pending, ['draft', 'ready', 'transfer', 'retur', 'hold', 'wait']);
-  assert.deepEqual(ALL_GROUPS.slice(0, 6), ['draft', 'ready', 'transfer', 'retur', 'hold', 'wait']);
+  assert.deepEqual(STAGE_GROUPS.pending, ['draft', 'ready', 'lengkapi', 'transfer', 'retur', 'hold', 'wait']);
+  assert.deepEqual(ALL_GROUPS.slice(0, 7), ['draft', 'ready', 'lengkapi', 'transfer', 'retur', 'hold', 'wait']);
 });
 test('tujuan setelah lunas', () => {
   const deps = {

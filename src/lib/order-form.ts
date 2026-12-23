@@ -7,7 +7,7 @@ import { commission, shareBasis } from './partner-commission';
 import { buildPendingQueue, isPendingOrder, type GroupKey, type MissingBook, type QueueDeps, type QueueEntry } from './sales-queue';
 
 export type BuyerType = 'langsung' | 'reseller' | 'marketplace';
-export type FieldKey = 'customerName' | 'customerPlatformName' | 'phoneNumber' | 'books' | 'match';
+export type FieldKey = 'customerName' | 'customerPlatformName' | 'phoneNumber' | 'courier' | 'store' | 'books' | 'match';
 
 export interface Problem {
   field: FieldKey;
@@ -33,6 +33,11 @@ export interface FormValues {
   customerPlatformName: string;
   phoneNumber: string;
   items: { bookId: string }[];
+  /** SO baru dari kirim sebagian: kurir dan tujuannya juga wajib, supaya keluar dari Perlu dilengkapi */
+  needsData?: boolean;
+  courier?: string;
+  store?: string;
+  photo?: string;
 }
 
 /** Yang harus dibereskan sebelum disimpan, urut seperti di form. Aturannya sama dengan submitOrder di SalesTab. */
@@ -47,6 +52,10 @@ export const formProblems = (f: FormValues): Problem[] => {
   text('customerPlatformName', f.customerPlatformName, 'nama akun', 'Isi nama akunnya');
   if (personal && !isValidOrderPhone(f.phoneNumber)) {
     list.push({ field: 'phoneNumber', short: 'telepon', text: f.phoneNumber.trim() ? 'Harus 10 angka dan mulai dari 0' : 'Isi nomor teleponnya' });
+  }
+  if (personal && f.needsData) {
+    if (!(f.courier || '').trim()) list.push({ field: 'courier', short: 'kurir', text: 'Pilih kurirnya' });
+    if (!(f.store || '').trim() && !f.photo) list.push({ field: 'store', short: 'toko tujuan', text: 'Isi toko atau alamatnya, atau pilih foto alamat' });
   }
   if (!f.items.length) list.push({ field: 'books', short: 'buku', text: 'Tambahkan minimal satu buku' });
   const unmatched = f.items.filter((it) => it.bookId === 'unknown').length;

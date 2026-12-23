@@ -72,7 +72,7 @@ export async function isShipAgentUser(lineUserId: string): Promise<boolean> {
 const noticeRef = (orderId: string) => db().doc(`lineShipNotices/${orderId}_${todayTaipei()}`);
 
 export const isShipCandidate = (o: any) =>
-  isPending(o) && activeItems(o).length > 0 && !isShipDateFuture(o.estimatedShippingDate) && !isUnpaidTransfer(o);
+  isPending(o) && !o.needsData && activeItems(o).length > 0 && !isShipDateFuture(o.estimatedShippingDate) && !isUnpaidTransfer(o);
 
 export async function findReadyToShipOrders(opts: { onlyUnnotifiedToday?: boolean; orderId?: string } = {}): Promise<any[]> {
   const pendingDocs = opts.orderId
@@ -519,7 +519,7 @@ export async function countOrdersByChannel(date: string) {
   const counts = new Map<string, number>();
   sos.forEach((d) => {
     const o = d.data();
-    if (o.status === 'cancelled' || o.isDraft || isUnbilled(o as any)) return;
+    if (o.status === 'cancelled' || o.isDraft || o.needsData || isUnbilled(o as any)) return;
     const ms = tsMs(o.orderDate) ?? tsMs(o.createdAt);
     if (!ms || taipeiDateOf(ms) !== date) return;
     const ch = String(o.platformChannel || '').trim() || 'Lainnya';

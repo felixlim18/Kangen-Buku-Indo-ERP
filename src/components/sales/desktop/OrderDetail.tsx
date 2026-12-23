@@ -9,6 +9,7 @@ import { buyerHistory } from '../../../lib/order-buyers';
 import { getOrderDateMs, getTimestampMs, shortDate } from '../../../lib/order-dates';
 import { detailActions, detailFacts, detailSteps, isMarketplaceOrder, orderReason } from '../../../lib/order-detail';
 import { isPendingOrder } from '../../../lib/sales-queue';
+import { leftOutText } from '../../../lib/split-order';
 import { displayCode, displayName, GROUP_STATUS, missingText, type ActionKey, type Row, type RowAction } from '../../../lib/sales-row-view';
 import type { RowView } from './OrderRow';
 import { itemNote } from '../../../lib/wrong-ship';
@@ -106,7 +107,7 @@ export const OrderDetail: React.FC<OrderDetailProps> = (props) => {
               {items.map((it, i) => {
                 const cover = it.bookCover || props.coverOfBook(it.bookId);
                 const from = itemNote(it, o);
-                const out = from ? '' : it.tertinggalCancelled ? 'Tidak jadi dikirim' : it.markedRefund ? 'Di-refund' : it.markedTertinggal ? 'Tidak ikut dikirim' : '';
+                const out = from ? '' : leftOutText(it, o);
                 const short = out || from ? undefined : entry?.missing.find((m) => m.bookId === it.bookId);
                 const unknown = it.bookId === 'unknown';
                 const note = from || out || (unknown ? 'Belum cocok dengan katalog' : short ? missingText(short) : isPendingOrder(o) && stockReady && !o.isDraft ? 'Stok ada' : '');

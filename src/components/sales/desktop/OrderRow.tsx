@@ -81,7 +81,7 @@ export const OrderRow: React.FC<OrderRowProps> = React.memo(({ row, view, search
       </td>
       <td className="c-info">
         {searching && <span className="kbi-sd-chip" data-tone={status.tone}>{status.label}</span>}
-        {t.info && <span className={`kbi-sd-info kbi-sd-cut ${t.infoIsResi ? 'kbi-sd-num' : ''}`} data-tone={t.infoTone} title={t.info}>{t.info}</span>}
+        {t.info && <span className={`kbi-sd-info ${row.group === 'lengkapi' ? '' : 'kbi-sd-cut'} ${t.infoIsResi ? 'kbi-sd-num' : ''}`} data-tone={t.infoTone} title={t.info}>{t.info}</span>}
         <span className="kbi-sd-sub kbi-sd-cut" data-tone={t.subTone}>{t.sub}<span className="lebar">{t.subMore}</span></span>
       </td>
       <td className="c-total kbi-sd-num">{view.canViewAmount && <><small>NT$</small> {formatNTDShort(order.totalPrice || 0).replace('NT$ ', '')}</>}</td>

@@ -4,18 +4,12 @@ import type { SalesOrder } from '../types';
 import { AUTO_SHIP_LABELS } from './auto-ship';
 import { isIopenManualCandidate } from './iopen-order';
 import { ageDays, getOrderDateMs, getShippedDateMs, getTimestampMs, isShippingDateFuture, shortDate } from './order-dates';
-import { getOrderResi, getResiSource, isPendingOrder, type MissingBook } from './sales-queue';
+import { getKemasItems, getOrderResi, getResiSource, isMarketplaceOrder, isPendingOrder, isResellerOrder, type MissingBook } from './sales-queue';
+import { billedOnParent, listText as list, missingData } from './split-order';
 import { isKu, isSk, isUnbilled, tagCode } from './wrong-ship';
 import { askedDate, draftIssue, mainAction, menuActions, orderSteps, type ActionOptions, type Row, type RowAction, type Step } from './sales-row-view';
 
-const MARKETPLACES = ['Shopee', 'Tokopedia', 'TikTok Shop', 'Lazada'];
-
-/** Order lama tidak punya buyerType, jadi dilihat dari platformnya. */
-export const isMarketplaceOrder = (o: SalesOrder): boolean =>
-  o.buyerType ? o.buyerType === 'marketplace' : MARKETPLACES.includes(o.platformOrder || '') || o.orderType === 'Marketplace';
-
-export const isResellerOrder = (o: SalesOrder): boolean =>
-  o.buyerType ? o.buyerType === 'reseller' : !isMarketplaceOrder(o) && (o.orderType === 'Reseller Order' || !!o.partnerId);
+export { isMarketplaceOrder, isResellerOrder };
 
 /** "Tidak jadi dikirim": hanya untuk SO sisa hasil kirim sebagian yang belum dikirim */
 export const canDropLeftover = (o: SalesOrder): boolean =>
@@ -37,8 +31,6 @@ export const openPurchase = (bookId: string, purchaseOrders: any[]): { ms: numbe
   }
   return found;
 };
-
-const list = (words: string[]) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} dan ${words[words.length - 1]}`);
 
 const waitingFor = (missing: MissingBook[], titles: number, purchaseOrders: any[], now?: number): string => {
   const short = missing.filter((m) => m.physical < m.need);
@@ -88,6 +80,13 @@ export const orderReason = ({ order: o, group, entry }: Row, { purchaseOrders, s
       };
     }
     case 'ready': return { tone: 'ok', head: 'Siap dikemas.', text: 'Semua buku ada di gudang.' };
+    case 'lengkapi': {
+      const empty = missingData(o);
+      return {
+        tone: 'warn', head: 'Perlu dilengkapi.',
+        text: `${empty.length ? `Belum ada ${list(empty)}. Lengkapi` : 'Datanya disalin dari order awal. Periksa'}, lalu simpan. Setelah itu order ini masuk antrian sendiri.`,
+      };
+    }
     case 'transfer': {
       const later = entry?.hold && entry.hold !== 'transfer';
       return {
@@ -232,7 +231,7 @@ export const detailFacts = (o: SalesOrder, { courier, unpaidTransfer, bankAccoun
         copyable('Nomor order', text(o.orderNumber)),
         ...[iopenFact(o)].filter((f): f is DetailFact => !!f),
         copyable('Nama akun', text(o.customerName) ? account : '', false),
-        { label: 'Bayar', value: isKu(o) ? 'Tidak ditagih, kirim ulang' : isSk(o) ? 'Tidak ditagih' : o.paymentMethod === 'Transfer' ? (unpaidTransfer ? 'Transfer, belum lunas' : 'Transfer, lunas') : text(o.paymentMethod), tone: unpaidTransfer ? 'amber' : undefined },
+        { label: 'Bayar', value: isKu(o) ? 'Tidak ditagih, kirim ulang' : isSk(o) ? 'Tidak ditagih' : billedOnParent(o) ? 'Ditagih di order awal' : o.paymentMethod === 'Transfer' ? (unpaidTransfer ? 'Transfer, belum lunas' : 'Transfer, lunas') : text(o.paymentMethod), tone: unpaidTransfer ? 'amber' : undefined },
         { label: 'Platform order', value: text(o.platformOrder) },
         { label: 'Campaign', value: text(o.orderType) },
         ...tail,
@@ -266,7 +265,7 @@ export const detailActions = (row: Row, { canEdit, canIncome, isOwner }: DetailA
   const extra: (RowAction | false)[] = canEdit ? [
     processed && isOwner && !isSk(o) && { key: 'edit', label: 'Edit data order' },
     pending && isIopenManualCandidate(o) && { key: 'iopenTry', label: 'Latihan order iOPEN' },
-    o.status === 'confirmed' && (o.items || []).length > 1 && { key: 'split', label: 'Kirim sebagian' },
+    o.status === 'confirmed' && getKemasItems(o).length > 1 && { key: 'split', label: 'Kirim sebagian' },
     canDropLeftover(o) && { key: 'dropLeft', label: 'Tidak jadi dikirim', danger: true },
     canRefund(o) && { key: 'refund', label: 'Refund Marketplace', danger: true },
   ] : [];

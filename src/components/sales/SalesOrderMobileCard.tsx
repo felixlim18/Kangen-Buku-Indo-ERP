@@ -15,11 +15,13 @@ import {
   ChevronRight,
   X,
   AlertCircle,
-  ArrowLeftRight
+  ArrowLeftRight,
+  Undo2
 } from 'lucide-react';
 import { SalesOrder, Book } from '../../types';
 import { formatDiscount, formatNTD } from '../../lib/decimal-utils';
 import { getEffectiveOrderLogistics } from '../../lib/sales-logistics-utils';
+import { canUndoSplit, missingData, listText } from '../../lib/split-order';
 import { isSk, isUnbilled, isWaitingReturn, startBlock } from '../../lib/wrong-ship';
 import { WrongTag } from './wrong-ship/WrongShipPart';
 
@@ -51,6 +53,7 @@ interface SalesOrderMobileCardProps {
   onDiambilClick?: (order: SalesOrder) => void;
   /** Salah kirim, atau Isi resi return untuk SO yang bukunya harus kembali */
   onWrong?: (kind: 'start' | 'resi', order: SalesOrder) => void;
+  onUndoSplit?: (order: SalesOrder) => void;
 }
 
 export const SalesOrderMobileCard: React.FC<SalesOrderMobileCardProps> = React.memo(({
@@ -79,6 +82,7 @@ export const SalesOrderMobileCard: React.FC<SalesOrderMobileCardProps> = React.m
   onReturnClick,
   onDiambilClick,
   onWrong,
+  onUndoSplit,
 }) => {
   const [isActionsOpen, setIsActionsOpen] = useState(false);
   const [copiedKey, setCopiedKey] = useState<'order-code' | 'order-number' | null>(null);
@@ -126,6 +130,8 @@ export const SalesOrderMobileCard: React.FC<SalesOrderMobileCardProps> = React.m
     pillBg = '#f1f2f4';
     pillBorder = '#e2e8f0';
     pillLabel = 'Cancel';
+  } else if (order.needsData && !order.isDraft) {
+    pillLabel = 'Perlu dilengkapi';
   }
 
   // Channel color
@@ -343,13 +349,23 @@ export const SalesOrderMobileCard: React.FC<SalesOrderMobileCardProps> = React.m
             )}
           </div>
 
+          {order.needsData && isDraftLike && !order.isDraft && (
+            <p className="text-xs font-semibold text-amber-700 dark:text-amber-400">
+              {missingData(order).length ? `Belum ada ${listText(missingData(order))}` : 'Periksa datanya, lalu simpan'}
+            </p>
+          )}
+
           {/* Actions Strip */}
           <div
             className="flex items-center gap-2 pt-1"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Primary Action Button */}
-            {isDraftLike && isStaffValue && onKemasClick ? (
+            {isDraftLike && order.needsData && isStaffValue && onEditOrder ? (
+              <button type="button" onClick={() => onEditOrder(order)} className="flex-1 h-10 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold text-xs flex items-center justify-center active:scale-98 transition cursor-pointer">
+                <span>Lengkapi data</span>
+              </button>
+            ) : isDraftLike && isStaffValue && onKemasClick ? (
               <button
                 type="button"
                 onClick={() => onKemasClick(order)}
@@ -485,6 +501,22 @@ export const SalesOrderMobileCard: React.FC<SalesOrderMobileCardProps> = React.m
                   <div className="text-left flex-1">
                     <div className="font-bold">Salah kirim</div>
                     <div className="text-[11px] text-neutral-400 font-normal">Buku yang terkirim bukan yang dipesan</div>
+                  </div>
+                </button>
+              )}
+
+              {isStaffValue && onUndoSplit && canUndoSplit(order) && (
+                <button
+                  type="button"
+                  onClick={() => { setIsActionsOpen(false); onUndoSplit(order); }}
+                  className="w-full min-h-[48px] px-4 rounded-xl bg-neutral-50 dark:bg-neutral-800/60 hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-800 dark:text-neutral-200 text-xs flex items-center gap-3 transition cursor-pointer"
+                >
+                  <div className="w-8 h-8 rounded-lg bg-white dark:bg-neutral-700 flex items-center justify-center text-amber-700 dark:text-amber-300 shadow-2xs">
+                    <Undo2 className="w-4 h-4" />
+                  </div>
+                  <div className="text-left flex-1">
+                    <div className="font-bold">Batalkan kirim sebagian</div>
+                    <div className="text-[11px] text-neutral-400 font-normal">Buku dan harga kembali ke order awal</div>
                   </div>
                 </button>
               )}

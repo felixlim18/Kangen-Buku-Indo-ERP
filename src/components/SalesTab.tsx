@@ -45,11 +45,12 @@ import {
   arrayRemove
 } from 'firebase/firestore';
 import { Book, SalesOrder, SalesOrderItem, InventoryRecord, OrderTypeConfig, ChannelConfig, PlatformOrderConfig, LogisticsConfig, BusinessPartner } from '../types';
-import { confirmSalesOrderTransaction, isUnpaidTransferOrder, generateOrderCode, completeSalesOrderTransaction, reverseSalesOrderTransaction, splitSalesOrderTransaction, processMarketplaceRefundTransaction, hasSalesOrderPayment, cancelTertinggalChildOrderTransaction } from '../lib/db-helpers';
-import { isKu, isSk, isUnbilled, isWaitingReturn, itemNote, leaves, removeBlock, returnBlock, revertBlock, startBlock, tagCode } from '../lib/wrong-ship';
+import { confirmSalesOrderTransaction, isUnpaidTransferOrder, generateOrderCode, completeSalesOrderTransaction, reverseSalesOrderTransaction, splitSalesOrderTransaction, undoSplitTransaction, processMarketplaceRefundTransaction, hasSalesOrderPayment, cancelTertinggalChildOrderTransaction } from '../lib/db-helpers';
+import { abandonedIds, isKu, isSk, isUnbilled, isWaitingReturn, itemNote, leaves, removeBlock, returnBlock, revertBlock, startBlock, tagCode } from '../lib/wrong-ship';
 import { markReturned } from '../lib/wrong-ship-posting';
 import { markOrderReturned, packOrders, revertOrder, setPinned, shipOrder, type BatchResult } from '../lib/sales-actions';
-import { autoKemasSkipReason, buildPendingQueue, getKemasItems, getOrderResi, getShipBlockers, hasUnmatchedBook, matchesSearch } from '../lib/sales-queue';
+import { autoKemasSkipReason, buildPendingQueue, getKemasItems, getOrderResi, getShipBlockers, hasUnmatchedBook, isPendingOrder, matchesSearch } from '../lib/sales-queue';
+import { canUndoSplit, listText, missingData, splitPair, splitRemoveBlock, undoSplitBlock, undoSplitText } from '../lib/split-order';
 import { revertTarget } from '../lib/sales-row-view';
 import { formatNTD, formatDiscount, formatInputWithCommas, cleanCommas } from '../lib/decimal-utils';
 import { getCurrentKontrolStokForBook, getPhysicalOnHandStockForBook } from "../lib/inventory-utils";
@@ -606,6 +607,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
   const [isDiambilSubmitting, setIsDiambilSubmitting] = useState(false);
   // Cara menentukan harga SO sisa: wajib dipilih tiap kali modal Kirim Sebagian dibuka
   const [splitPricingMode, setSplitPricingMode] = useState<'separate' | 'zero' | null>(null);
+  const [undoingSplit, setUndoingSplit] = useState(false);
   const [cancellingTertinggalId, setCancellingTertinggalId] = useState<string | null>(null);
 
   // Marketplace Refund Confirmation state
@@ -637,7 +639,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
     // Determine default items to move to child SO (items that are NOT ready/sufficient in stock)
     const isOrderAlreadyDeducted = order.status === 'packed' || order.status === 'shipped' || order.status === 'confirmed' || order.status === 'completed';
     const bookIdsToSplit: string[] = [];
-    for (const item of order.items || []) {
+    for (const item of getKemasItems(order)) {
       const physical = getPhysicalOnHandStockForBook(item.bookId, inventories, ledgerEntries, purchaseOrders, orders, damagedRecords);
       const avail = isOrderAlreadyDeducted ? physical + item.qty : physical;
       if (avail < item.qty) {
@@ -651,8 +653,10 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
 
   // Hitungan jendela Kirim sebagian, dipakai cabang desktop dan jendela lama (dipindah apa adanya dari JSX)
   const splitViewOf = (order: SalesOrder) => {
-    const keptItems = (order.items || []).filter(i => !selectedSplitBookIds.includes(i.bookId));
-    const splitItems = (order.items || []).filter(i => selectedSplitBookIds.includes(i.bookId));
+    // Buku yang sudah pindah lewat kirim sebagian sebelumnya tidak ikut lagi
+    const here = getKemasItems(order);
+    const keptItems = here.filter(i => !selectedSplitBookIds.includes(i.bookId));
+    const splitItems = here.filter(i => selectedSplitBookIds.includes(i.bookId));
 
     const splitTotal = splitItems.reduce((sum, i) => sum + i.lineTotal, 0);
     // Uang yang sudah diterima milik SO awal: harga tidak boleh dipisah, SO sisa harus 0 NTD
@@ -672,7 +676,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
       alert('Pilih minimal 1 barang yang belum ready untuk dipindahkan ke Sales Order Baru.');
       return;
     }
-    if (selectedSplitBookIds.length === splitOrderModalData.items.length) {
+    if (selectedSplitBookIds.length === getKemasItems(splitOrderModalData).length) {
       alert('Harus ada minimal 1 barang yang tetap dikirim di Sales Order Awal ini.');
       return;
     }
@@ -686,17 +690,35 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
       const res = await splitSalesOrderTransaction(
         splitOrderModalData.id,
         selectedSplitBookIds,
-        user?.email || 'System',
+        user?.uid || 'anonymous',
         splitPricingMode
       );
 
       setSplitOrderModalData(null);
-      alert(`Berhasil membagi order! Sales Order Baru #${res.childOrderCode} telah dibuat untuk barang tertinggal (status Draft).`);
+      alert(`${res.childOrderCode} dibuat untuk buku yang belum dikirim. Datanya perlu dilengkapi dulu di Pending sebelum bisa dikemas.`);
     } catch (err: any) {
       console.error(err);
       alert(err.message || 'Gagal membagi order');
     } finally {
       setIsSplitSubmitting(false);
+    }
+  };
+
+  /** Batalkan kirim sebagian di HP dan tablet. Di desktop lewat SalesDesktop. */
+  const handleUndoSplit = async (order: SalesOrder) => {
+    if (undoingSplit) return;
+    const pair = splitPair(order, orders);
+    if (stopWrong(order, 'Kirim sebagian belum bisa dibatalkan', undoSplitBlock(pair)) || !pair.child || !pair.parent) return;
+    if (!confirm(`Batalkan kirim sebagian?\n\n${undoSplitText(pair.parent, pair.child, canViewAmount ? formatNTD : undefined)}`)) return;
+    try {
+      setUndoingSplit(true);
+      const r = await undoSplitTransaction(pair.child.id);
+      setViewingOrderDetail(null);
+      setWrongToast(`Kirim sebagian dibatalkan. Buku kembali ke ${r.parentOrderCode}.`);
+    } catch (err: any) {
+      safeAlert(err.message || 'Gagal membatalkan kirim sebagian');
+    } finally {
+      setUndoingSplit(false);
     }
   };
 
@@ -2222,6 +2244,14 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
       return null;
     }
 
+    if (editingOrder?.needsData) {
+      const empty = missingData({ buyerType, customerName, customerPlatformName, phoneNumber, pickupLogistics, pickupDetails, addressPhotoUrl });
+      if (empty.length) {
+        safeAlert(`Belum ada ${listText(empty)}. Lengkapi dulu supaya order ini masuk antrian.`);
+        return null;
+      }
+    }
+
     if (cartItems.length === 0) {
       safeAlert("Peringatan: Keranjang orderan masih kosong. Silakan cari dan tambahkan buku terlebih dahulu.");
       return null;
@@ -2335,6 +2365,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
           partnerName: isMarketplace ? '' : (selectedPartner?.name || ''),
           addressPhotoUrl: resolvedAddressPhotoUrl,
           isDraft: options.isDraft ?? false,
+          ...(editingOrder.needsData ? { needsData: false } : {}),
           items: stripItemCovers(cartItems),
           subtotal: cartSubtotal,
           discount: discountCents,
@@ -2942,6 +2973,10 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
   const UNMATCHED_BOOK_KEMAS_MSG = 'Order ini masih punya buku yang belum cocok dengan katalog. Edit order, tekan "Cocokkan" atau "Tambah ke katalog" dulu sebelum dikemas.';
 
   const openKemas = (ord: SalesOrder) => {
+    if (ord.needsData) {
+      safeAlert('Data order ini belum dilengkapi. Lengkapi dan simpan dulu sebelum dikemas.');
+      return;
+    }
     if (isShippingDateFuture(ord.estimatedShippingDate)) {
       safeAlert(`Belum Waktunya Untuk Dikemas, Request Customer Adalah ${ord.estimatedShippingDate?.replace(/-/g, '/')}`);
       return;
@@ -3070,7 +3105,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
   };
 
   const handleDeleteOrder = (order: SalesOrder) => {
-    if (stopWrong(order, 'Belum bisa dihapus', removeBlock(order))) return;
+    if (stopWrong(order, 'Belum bisa dihapus', removeBlock(order) || splitRemoveBlock(order, orders))) return;
     setSelectedOrderForDelete(order);
   };
 
@@ -3316,9 +3351,13 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
     setCurrentPage(1);
   }, [appliedPlatform, appliedSumber, appliedCourier, appliedDetails, globalSearch, globalStartDate, globalEndDate]);
 
+  // -SK dan -KU yang salah kirimnya sudah dibatalkan tidak tampil dan tidak dihitung
+  const abandoned = useMemo(() => abandonedIds(orders), [orders]);
+
   // 0. Filter by Global Date Filter (Before cards and status tab)
   const dateFilteredOrders = useMemo(() => {
     const filtered = orders.filter(order => {
+      if (abandoned.has(order.id)) return false;
       const orderDateMs = getOrderDateMs(order);
       return isDateInRange(orderDateMs, globalStartDate, globalEndDate);
     });
@@ -3330,7 +3369,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
       const codeB = b.orderCode || '';
       return codeB.localeCompare(codeA);
     });
-  }, [orders, globalStartDate, globalEndDate]);
+  }, [orders, abandoned, globalStartDate, globalEndDate]);
 
   // Status card arrays using event-specific timestamps
   const pendingOrders = useMemo(() => {
@@ -3370,10 +3409,10 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
 
   const cancelledOrders = useMemo(() => {
     return orders.filter(o => {
-      if (o.status !== 'cancelled') return false;
+      if (o.status !== 'cancelled' || abandoned.has(o.id)) return false;
       return isDateInRange(getCancelledDateMs(o), globalStartDate, globalEndDate);
     });
-  }, [orders, globalStartDate, globalEndDate]);
+  }, [orders, abandoned, globalStartDate, globalEndDate]);
 
   // 1. Filter by Active Filter Tab (Status row selector)
   const statusFiltered = useMemo(() => {
@@ -3460,7 +3499,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
 
   const checkIsReadyStock = (order: SalesOrder) => {
     const isPendingStatus = !order.status || order.status === 'draft';
-    if (!isPendingStatus || !order.items || order.items.length === 0) return false;
+    if (!isPendingStatus || order.needsData || !order.items || order.items.length === 0) return false;
     return order.items.every((item) => {
       if (item.markedTertinggal || item.markedRefund) return true;
       const available = getPhysicalOnHandStockForBook(
@@ -4314,11 +4353,11 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
     setCustomerName(order.customerName || '');
     setCustomerPlatformName(order.customerPlatformName || '');
     setPlatformChannel(order.platformChannel || 'WhatsApp');
-    setPlatformOrder(order.platformOrder || (order.wrongShipOf ? '' : 'Shopee'));
+    setPlatformOrder(order.platformOrder || (order.wrongShipOf || order.parentOrderId ? '' : 'Shopee'));
     setOrderType(order.orderType || '');
     setPaymentMethod(order.paymentMethod || 'COD');
     setPhoneNumber(phoneDigits(order.phoneNumber).slice(0, 10));
-    setPickupLogistics(order.pickupLogistics || pickLogistics[0]?.name || '');
+    setPickupLogistics(order.pickupLogistics || (order.needsData ? '' : pickLogistics[0]?.name) || '');
     setPickupDetails(order.pickupDetails || '');
     // Disalin dulu: mengubah jumlah di form tidak boleh ikut mengubah order di daftar sebelum disimpan
     setCartItems(resolveUnknownByShopeeId((order.items || []).map(it => ({ ...it }))));
@@ -5078,7 +5117,13 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
             {lastUpdated ? `Terakhir diperbarui ${lastUpdated}` : ''}
           </span>
           <div className="foot-btns">
-            {isStaffValue && (o.status === 'draft' || o.status === 'confirmed') && (o.items?.length || 0) > 1 && (
+            {isStaffValue && isPendingOrder(o) && o.needsData && (
+              <button type="button" className="btn text-white bg-[#2b5a9e] hover:bg-[#1e4275]" onClick={() => { setViewingOrderDetail(null); handleEditOrderClick(o); }}>Lengkapi data</button>
+            )}
+            {isStaffValue && canUndoSplit(o) && (
+              <button type="button" className="btn" disabled={undoingSplit} onClick={() => handleUndoSplit(o)}>Batalkan kirim sebagian</button>
+            )}
+            {isStaffValue && (o.status === 'draft' || o.status === 'confirmed') && !isKu(o) && getKemasItems(o).length > 1 && (
               <button
                 type="button"
                 className="btn bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border-indigo-200 dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-800"
@@ -6086,6 +6131,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
               onReturnClick={(ordId) => handleTransitionToReturned(ordId)}
               onDiambilClick={(ord) => openDiambilConfirm(ord)}
               onWrong={(kind, ord) => setWrongOpen({ kind, id: ord.id })}
+              onUndoSplit={handleUndoSplit}
             />
           );
         })}
@@ -6125,6 +6171,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
             else if (order.status === 'returned') { pillColor = '#a8323b'; pillBg = '#fbecec'; pillLabel = 'Return'; }
             else if (order.status === 'cancelled') { pillColor = '#5b6472'; pillBg = '#f1f2f4'; pillLabel = 'Cancel'; }
             else if (order.isDraft) { pillLabel = 'Draft'; }
+            else if (order.needsData) { pillLabel = 'Perlu dilengkapi'; }
 
             const isActive = viewingOrderDetail?.id === order.id;
 
@@ -7527,7 +7574,7 @@ createPortal(
             </button>
           ) : !isLockedOrder ? (
             <>
-              <button
+              {!editingOrder?.needsData && <button
                 disabled={isOrderSubmitting}
                 className="kbi-so-btn-outline disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
                 onClick={(e) => handleOrderSubmit(e, { isDraft: true })}
@@ -7540,7 +7587,7 @@ createPortal(
                 ) : (
                   'Simpan Draft'
                 )}
-              </button>
+              </button>}
               <button
                 disabled={isOrderSubmitting}
                 className="kbi-so-btn-primary disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
@@ -7828,6 +7875,7 @@ createPortal(
           onOpenRefundConfirm={(ord) => setRefundConfirmOrder(ord)}
           onCancelTertinggal={handleCancelTertinggal}
           canCancelTertinggal={canCancelTertinggal}
+          onUndoSplit={handleUndoSplit}
           onOpenSelesaiConfirm={(ord) => openSelesaiConfirm(ord)}
           onTransitionToReturned={(orderId) => handleTransitionToReturned(orderId)}
           onEditOrder={(ord) => handleEditOrderClick(ord)}
@@ -8203,7 +8251,7 @@ createPortal(
                   >
                     Batal
                   </button>
-                  {(confirmingKemasOrder.items?.length || 0) > 1 && (
+                  {getKemasItems(confirmingKemasOrder).length > 1 && (
                     <button
                       type="button"
                       disabled={isKemasSubmitting}
@@ -8418,17 +8466,17 @@ createPortal(
               </div>
 
               <div className="p-3 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 rounded-xl text-xs text-amber-800 dark:text-amber-300 leading-relaxed">
-                Pilih barang yang <strong>belum ready / tertinggal</strong> untuk dipindahkan ke <strong>Sales Order Baru</strong> (status Draft).
+                Pilih barang yang <strong>belum ready / tertinggal</strong> untuk dipindahkan ke <strong>Sales Order Baru</strong>. SO baru masuk Pending dan menunggu datanya dilengkapi.
                 Barang yang centang dibuka akan <strong>tetap dikirim sekarang</strong> di SO awal ini.
               </div>
 
               {/* Items checklist */}
               <div className="space-y-2.5">
                 <div className="text-xs font-bold text-neutral-700 dark:text-neutral-300 uppercase tracking-wider">
-                  Daftar Barang Transaksi ({splitOrderModalData.items?.length || 0} item)
+                  Daftar Barang Transaksi ({getKemasItems(splitOrderModalData).length} item)
                 </div>
                 <div className="divide-y divide-neutral-100 dark:divide-neutral-800 border border-neutral-200 dark:border-neutral-800 rounded-xl overflow-hidden">
-                  {splitOrderModalData.items?.map((item) => {
+                  {getKemasItems(splitOrderModalData).map((item) => {
                     const isSplit = selectedSplitBookIds.includes(item.bookId);
                     const avail = availOf(item);
                     const isSufficient = avail >= item.qty;
@@ -8543,7 +8591,7 @@ createPortal(
                 </button>
                 <button
                   type="button"
-                  disabled={isSplitSubmitting || !effectivePricingMode || selectedSplitBookIds.length === 0 || selectedSplitBookIds.length === splitOrderModalData.items.length}
+                  disabled={isSplitSubmitting || !effectivePricingMode || selectedSplitBookIds.length === 0 || selectedSplitBookIds.length === getKemasItems(splitOrderModalData).length}
                   onClick={handleConfirmSplitOrder}
                   className="px-4 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-xs transition cursor-pointer flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
                 >

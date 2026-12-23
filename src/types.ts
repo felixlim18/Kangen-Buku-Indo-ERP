@@ -46,6 +46,7 @@ export interface SalesOrderItem {
   markedRefund?: boolean;     // flag if marked as not shipped / refund
   markedTertinggal?: boolean; // flag if item was left behind / split to child SO
   tertinggalPriceMoved?: boolean; // harga item tertinggal ikut pindah ke SO sisa (opsi "Harga dipisah"), tidak dihitung di total SO ini
+  splitTo?: string;               // id SO baru tempat item tertinggal ini dipindah
   tertinggalCancelled?: boolean;  // item tertinggal tidak jadi dikirim (SO sisa di-cancel), tidak dihitung di total SO ini
   // Salah kirim (lib/wrong-ship.ts). sentVia dan chargeOnly selalu bersama markedTertinggal: barisnya tidak keluar dari SO ini
   sentVia?: string;           // kode SO yang mengirim buku ini (-KU)
@@ -188,6 +189,8 @@ export interface SalesOrder {
   suppliesUsed?: { at: any; journalId: string; lines: { itemId: string; name: string; qty: number; cents: number; account: string }[] } | null;
   addressPhotoUrl?: string;
   isDraft?: boolean;
+  needsData?: boolean;        // SO baru dari kirim sebagian yang datanya belum diperiksa: tidak bisa dikemas, tidak diorder ke iOPEN
+  sudahDikirimKeMeta?: boolean;
   shipment?: {
     shippingNumber: string;
     shippingDate: any;

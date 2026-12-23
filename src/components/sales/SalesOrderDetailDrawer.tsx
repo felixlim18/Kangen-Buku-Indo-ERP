@@ -26,7 +26,9 @@ import { SalesOrder, Book } from '../../types';
 import { formatDiscount, formatNTD } from '../../lib/decimal-utils';
 import { nominalNote } from '../../lib/receivables';
 import { getEffectiveOrderLogistics } from '../../lib/sales-logistics-utils';
-import { isSk, isUnbilled, isWaitingReturn, itemNote, startBlock } from '../../lib/wrong-ship';
+import { getKemasItems, isPendingOrder } from '../../lib/sales-queue';
+import { canUndoSplit } from '../../lib/split-order';
+import { isKu, isSk, isUnbilled, isWaitingReturn, itemNote, startBlock } from '../../lib/wrong-ship';
 import { WrongTag } from './wrong-ship/WrongShipPart';
 
 interface SalesOrderDetailDrawerProps {
@@ -42,6 +44,7 @@ interface SalesOrderDetailDrawerProps {
   onOpenRefundConfirm?: (order: SalesOrder) => void;
   onCancelTertinggal?: (order: SalesOrder) => void;
   canCancelTertinggal?: (order: SalesOrder) => boolean;
+  onUndoSplit?: (order: SalesOrder) => void;
   onOpenSelesaiConfirm?: (order: SalesOrder) => void;
   onTransitionToReturned?: (orderId: string) => void;
   onEditOrder?: (order: SalesOrder) => void;
@@ -66,6 +69,7 @@ export const SalesOrderDetailDrawer: React.FC<SalesOrderDetailDrawerProps> = ({
   onOpenRefundConfirm,
   onCancelTertinggal,
   canCancelTertinggal,
+  onUndoSplit,
   onOpenSelesaiConfirm,
   onTransitionToReturned,
   onEditOrder,
@@ -156,7 +160,7 @@ export const SalesOrderDetailDrawer: React.FC<SalesOrderDetailDrawerProps> = ({
     return { label: 'Direct', bg: 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800' };
   };
 
-  const statusBadge = isWaitingReturn(order) ? { ...getStatusBadge('returned'), label: 'Menunggu resi return' } : getStatusBadge(order.status);
+  const statusBadge = isPendingOrder(order) && order.needsData ? { ...getStatusBadge(order.status), label: 'Perlu dilengkapi' } : isWaitingReturn(order) ? { ...getStatusBadge('returned'), label: 'Menunggu resi return' } : getStatusBadge(order.status);
   const categoryBadge = getCategoryBadge(order);
   const totalQty = order.items?.reduce((sum, item) => sum + (Number(item.qty) || 0), 0) || 0;
   const rawCode = order.orderCode || '';
@@ -653,8 +657,19 @@ export const SalesOrderDetailDrawer: React.FC<SalesOrderDetailDrawerProps> = ({
               </button>
             )}
 
+            {isStaffValue && isPendingOrder(order) && order.needsData && onEditOrder && (
+              <button type="button" onClick={() => { onClose(); onEditOrder(order); }} className="h-11 px-3.5 rounded-xl bg-brand-600 text-white text-xs font-bold flex items-center justify-center active:scale-95 transition cursor-pointer">
+                Lengkapi data
+              </button>
+            )}
+            {isStaffValue && onUndoSplit && canUndoSplit(order) && (
+              <button type="button" onClick={() => onUndoSplit(order)} className="h-11 px-3 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-200 text-xs font-bold flex items-center justify-center active:scale-95 transition cursor-pointer whitespace-nowrap">
+                Batalkan kirim sebagian
+              </button>
+            )}
+
             {/* Split Order */}
-            {isStaffValue && (order.status === 'draft' || order.status === 'confirmed') && (order.items?.length || 0) > 1 && onOpenSplitOrderModal && (
+            {isStaffValue && (order.status === 'draft' || order.status === 'confirmed') && !isKu(order) && getKemasItems(order).length > 1 && onOpenSplitOrderModal && (
               <button
                 type="button"
                 onClick={() => {
@@ -664,7 +679,7 @@ export const SalesOrderDetailDrawer: React.FC<SalesOrderDetailDrawerProps> = ({
                 className="h-11 px-3 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 text-xs font-bold flex items-center justify-center gap-1.5 active:scale-95 transition cursor-pointer"
               >
                 <GitFork className="w-4 h-4" />
-                <span>Split</span>
+                <span>Kirim sebagian</span>
               </button>
             )}
 
