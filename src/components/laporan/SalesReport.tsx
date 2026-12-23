@@ -8,7 +8,7 @@ import {
 } from '../../lib/report';
 import type { Sheet } from '../../lib/stock-export';
 import { PeriodBar, todayKey } from './PeriodBar';
-import { Bars, Card, Delta, Kpi, Seg, Share, ntd, num, pct, short } from './pieces';
+import { Bars, Card, Delta, Kpi, Seg, Share, bare, ntd, num, pct, short } from './pieces';
 import { configNames, useTargets, type ReportData } from './use-report-data';
 
 interface Props {
@@ -180,7 +180,7 @@ export const SalesReport: React.FC<Props> = ({ data, pick, setPick, isOwner, set
       <Card title={`${metric === 'nominal' ? 'Nominal' : 'Jumlah SO'} per ${p.byMonth ? 'bulan' : 'hari'}${pick.mode === 'hari' ? ', 7 hari terakhir' : ''}`}
         aside={<Seg small label="Isi grafik" value={metric} onChange={setMetric} options={[['nominal', 'Nominal'], ['so', 'Jumlah SO']]} />}>
         <div className="kbi-lp-card__body">
-          <Bars points={maxSeries} show={metric === 'nominal' ? short : num} label={`Grafik ${metric === 'nominal' ? 'nominal' : 'jumlah SO'} ${p.title}`} />
+          <Bars points={maxSeries} show={metric === 'nominal' ? bare : num} label={`Grafik ${metric === 'nominal' ? 'nominal' : 'jumlah SO'} ${p.title}`} />
         </div>
       </Card>
 

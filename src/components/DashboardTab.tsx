@@ -1423,9 +1423,14 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({ setTab }) => {
               </div>
 
               {/* Sparkline 7 Batang */}
-              <div className="flex items-end gap-1.5 h-[46px] mt-auto pt-4">
+              <div className="flex items-end gap-1.5 mt-auto pt-3">
                 {sparklineWeek.map((item, idx) => (
-                  <div key={idx} className="flex-1 flex flex-col items-center gap-1.5 group cursor-pointer" title={`${item.d}: NT$ ${formatNumber(item.v)}`}>
+                  <div key={idx} className="flex-1 min-w-0 flex flex-col items-center gap-1 group cursor-pointer" title={`${item.d}: NT$ ${formatNumber(item.v)}`}>
+                    {Math.round(item.v) !== 0 && (
+                      <span className={`font-numeric text-[10px] leading-none whitespace-nowrap ${item.today ? 'text-[#7fdcae] font-bold' : 'text-white/70'}`}>
+                        {Math.round(item.v).toLocaleString('en-US')}
+                      </span>
+                    )}
                     <div 
                       className={`w-full rounded-xs transition-colors ${
                         item.today ? 'bg-[#7fdcae] group-hover:bg-[#9ce9c4]' : 'bg-white/15 group-hover:bg-white/35'

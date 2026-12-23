@@ -111,6 +111,7 @@ export const ActivityReport: React.FC<Props> = ({ setTab, exportRef }) => {
                 {hours.map((n, h) => (
                   <div key={h} title={`${String(h).padStart(2, '0')}:00 – ${num(n)} kegiatan`}>
                     <i style={{ opacity: n ? 0.15 + (n / maxHour) * 0.85 : 0.06 }} />
+                    {n > 0 && <b data-dark={n / maxHour > 0.7 || undefined}>{n}</b>}
                     <span>{h}</span>
                   </div>
                 ))}

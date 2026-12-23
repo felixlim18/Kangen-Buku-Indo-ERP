@@ -7,7 +7,7 @@ import { toLocalDateStr } from '../../lib/date-utils';
 import { formatInputWithCommas } from '../../lib/decimal-utils';
 import { useModalEsc } from '../../lib/use-modal-esc';
 import {
-  bankKas, dateOf, KIND_LABEL, moneyText, monthEnd, monthName, ntdText, revalCalc, rpText, shiftYm,
+  bankKas, dateOf, KIND_LABEL, moneyText, monthEnd, monthName, ntdText, revalCalc, rpText, shiftYm, shortText,
   type CashLine, type CheckRow, type Kas, type RevalMonth,
 } from '../../lib/bank-kas';
 import type { BankValues, CheckValues, TransferValues } from '../../lib/bank-kas-posting';
@@ -139,6 +139,7 @@ export const CheckWindow: React.FC<{
           <ul>
             {[...prev].reverse().map((r) => (
               <li key={r.id} title={`${short(r.date)}: ${moneyText(kas, r.diff)}`}>
+                <b className="kbi-sd-num">{shortText(kas, r.diff, true) || '0'}</b>
                 <span className="kbi-bk-trend__bar" data-minus={r.diff < 0 || undefined} style={{ height: `${Math.max(3, (Math.abs(r.diff) / biggest) * 44)}px` }} />
                 <small className="kbi-sd-num">{short(r.date).replace(/ \d{4}$/, '')}</small>
               </li>

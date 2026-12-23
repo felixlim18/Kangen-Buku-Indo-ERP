@@ -85,10 +85,16 @@ select.kbi-lp-field { min-width: 170px; font-weight: 600; }
 .dark .kbi-lp-c-off { background: #5a554b; }
 
 /* ===== Grafik batang ===== */
-.kbi-lp-bars { display: flex; align-items: flex-end; height: 210px; padding: 0 2px; border-bottom: 1px solid var(--sd-edge); }
-.kbi-lp-bars > div { display: flex; flex: 1 1 0; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; height: 100%; }
-.kbi-lp-bars > div > span { color: var(--sd-soft); font-size: 11px; white-space: nowrap; }
-.kbi-lp-bars > div > i { width: 100%; max-width: 46px; border-radius: 4px 4px 0 0; background: var(--sd-solid); }
+.kbi-lp-bars { --lab: 46px; display: flex; align-items: flex-end; height: 240px; padding: 0 2px; border-bottom: 1px solid var(--sd-edge); }
+.kbi-lp-bars > div { display: flex; flex: 1 1 0; flex-direction: column; align-items: center; justify-content: flex-end; min-width: 0; height: 100%; }
+.kbi-lp-bars > div > span { padding: 4px 0; color: var(--sd-ink-2); font-size: 11.5px; line-height: 1; white-space: nowrap; writing-mode: vertical-rl; transform: rotate(180deg); }
+.kbi-lp-bars > div > i { flex: none; width: 100%; max-width: 46px; height: calc((100% - var(--lab)) * var(--h)); border-radius: 4px 4px 0 0; background: var(--sd-solid); }
+.kbi-lp-bars[data-flat='always'] { --lab: 22px; }
+.kbi-lp-bars[data-flat='always'] > div > span { writing-mode: horizontal-tb; transform: none; }
+@container (min-width: 720px) {
+  .kbi-lp-bars[data-flat='wide'] { --lab: 22px; }
+  .kbi-lp-bars[data-flat='wide'] > div > span { writing-mode: horizontal-tb; transform: none; }
+}
 .kbi-lp-bars > div:hover > i { background: var(--sd-solid-hover); }
 .kbi-lp-bars > div > i[data-today] { background: #e9a23b; }
 .kbi-lp-axis { display: flex; padding: 6px 2px 0; }
@@ -134,8 +140,8 @@ select.kbi-lp-field { min-width: 170px; font-weight: 600; }
 .kbi-lp-t tbody tr[data-click] { cursor: pointer; }
 .kbi-lp-t tbody tr[data-click]:hover { background: var(--sd-row); }
 .kbi-lp-share { display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
-.kbi-lp-share > span { width: 70px; height: 6px; overflow: hidden; border-radius: 999px; background: var(--sd-rule); }
-.kbi-lp-share > span > i { display: block; height: 100%; background: var(--sd-solid); }
+.kbi-lp-share > span[aria-hidden] { width: 70px; height: 6px; overflow: hidden; border-radius: 999px; background: var(--sd-rule); }
+.kbi-lp-share > span[aria-hidden] > i { display: block; height: 100%; background: var(--sd-solid); }
 .kbi-lp-empty-line { padding: 10px 18px 14px; border-top: 1px solid var(--sd-rule); color: var(--sd-soft); font-size: 12.5px; }
 
 /* ===== Target ===== */
@@ -170,8 +176,10 @@ select.kbi-lp-field { min-width: 170px; font-weight: 600; }
 .kbi-lp-search { flex: 1 1 220px; min-width: 180px; }
 .kbi-lp-note { padding: 10px 14px; border: 1px solid var(--sd-warn-line); border-radius: 12px; background: var(--sd-warn-bg); color: var(--sd-amber); font-size: 13px; }
 .kbi-lp-heat { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 3px; }
-.kbi-lp-heat > div { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.kbi-lp-heat > div { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .kbi-lp-heat > div > i { width: 100%; height: 34px; border-radius: 5px; background: var(--sd-solid); }
+.kbi-lp-heat > div > b { position: absolute; top: 0; color: var(--sd-ink); font-size: 11px; font-weight: 600; line-height: 34px; }
+.kbi-lp-heat > div > b[data-dark] { color: #fff; }
 .kbi-lp-heat > div > span { color: var(--sd-soft); font-size: 10.5px; }
 .kbi-lp-people { display: flex; flex-wrap: wrap; gap: 12px; }
 .kbi-lp-person { display: flex; flex: 1 1 240px; flex-direction: column; gap: 8px; max-width: 420px; padding: 14px 16px; border: 1px solid var(--sd-edge); border-radius: 14px; background: var(--sd-card); text-align: left; }
@@ -210,8 +218,7 @@ select.kbi-lp-field { min-width: 170px; font-weight: 600; }
   .kbi-lp-kpi { padding: 12px 14px; }
   .kbi-lp-kpi b { font-size: 20px; }
   .kbi-lp-grid2 { grid-template-columns: minmax(0, 1fr); }
-  .kbi-lp-bars { height: 160px; }
-  .kbi-lp-bars > div > span { display: none; }
+  .kbi-lp-bars { height: 200px; }
   .kbi-lp-heat { grid-template-columns: repeat(12, minmax(0, 1fr)); }
   .kbi-lp-act { grid-template-columns: 44px minmax(0, 1fr); }
   .kbi-lp-act > .kbi-lp-avatar { display: none; }

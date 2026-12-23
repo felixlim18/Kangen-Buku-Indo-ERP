@@ -1,10 +1,12 @@
 // Potongan kecil menu Laporan: format angka, kartu angka, grafik batang, dan pembungkus kartu.
-import React from 'react';
+import React, { useLayoutEffect, useRef } from 'react';
 import { change } from '../../lib/report';
 
 /** NT$ 12,345 (sen dibulatkan ke dolar) */
 export const ntd = (cents: number): string => `${cents < 0 ? '−' : ''}NT$ ${Math.round(Math.abs(cents) / 100).toLocaleString('en-US')}`;
-/** Ringkas untuk label grafik: 12.3k */
+/** 12,345 tanpa "NT$", untuk angka di grafik; kosong kalau 0 */
+export const bare = (cents: number): string => (Math.round(cents / 100) ? ntd(cents).replace('NT$ ', '') : '');
+/** Ringkas untuk kolom sempit: 12rb */
 export const short = (cents: number): string => {
   const v = cents / 100, a = Math.abs(v);
   if (a >= 1_000_000) return `${(v / 1_000_000).toFixed(1).replace(/\.0$/, '')}jt`;
@@ -47,25 +49,35 @@ export const Card: React.FC<{ title: string; note?: React.ReactNode; aside?: Rea
   </section>
 );
 
-/** Batang sederhana; label angka hanya kalau kotaknya tidak terlalu banyak */
+/** Pembungkus grafik: kalau lebih lebar dari layar bisa digeser ke samping, mulai dari tanggal terbaru */
+export const ChartScroll: React.FC<{ label: string; minWidth: number; watch: unknown; children: React.ReactNode }> = ({ label, minWidth, watch, children }) => {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { if (ref.current) ref.current.scrollLeft = ref.current.scrollWidth; }, [watch]);
+  return <div className="kbi-lp-plwrap" ref={ref} tabIndex={0} role="group" aria-label={label}><div style={{ minWidth }}>{children}</div></div>;
+};
+
+/** Batang sederhana dengan angka di atasnya; angka tegak kalau batangnya banyak dan angkanya panjang */
 export const Bars: React.FC<{ points: { key: string; label: string; value: number; tip: string; today?: boolean }[]; show: (v: number) => string; label: string }> = ({ points, show, label }) => {
+  const n = points.length;
   const max = Math.max(1, ...points.map((p) => p.value));
-  const labels = points.length <= 16;
-  const step = points.length > 16 ? Math.ceil(points.length / 11) : 1;
+  const texts = points.map((p) => (p.value > 0 ? show(p.value) : ''));
+  const tiny = Math.max(0, ...texts.map((t) => t.length)) <= 3;
+  const step = n > 16 ? Math.ceil(n / 11) : 1;
+  const gap = n > 20 ? 3 : 8;
   return (
-    <>
-      <div className="kbi-lp-bars" role="img" aria-label={label} style={{ gap: points.length > 20 ? 3 : 8 }}>
-        {points.map((p) => (
+    <ChartScroll label="Grafik batang" minWidth={n * (22 + gap)} watch={points[0]?.key}>
+      <div className="kbi-lp-bars num" role="img" aria-label={label} data-flat={tiny ? 'always' : n <= 12 ? 'wide' : undefined} style={{ gap }}>
+        {points.map((p, i) => (
           <div key={p.key} title={p.tip}>
-            {labels && p.value > 0 && <span className="num">{show(p.value)}</span>}
-            <i data-today={p.today || undefined} style={{ height: `${Math.max(p.value > 0 ? 2 : 0, (p.value / max) * 100 * 0.86)}%` }} />
+            {texts[i] && <span>{texts[i]}</span>}
+            <i data-today={p.today || undefined} style={{ '--h': Math.max(p.value > 0 ? 0.01 : 0, p.value / max) } as React.CSSProperties} />
           </div>
         ))}
       </div>
-      <div className="kbi-lp-axis num" aria-hidden="true" style={{ gap: points.length > 20 ? 3 : 8 }}>
-        {points.map((p, i) => <span key={p.key}>{i % step === 0 || i === points.length - 1 ? p.label : ''}</span>)}
+      <div className="kbi-lp-axis num" aria-hidden="true" style={{ gap }}>
+        {points.map((p, i) => <span key={p.key}>{i % step === 0 || i === n - 1 ? p.label : ''}</span>)}
       </div>
-    </>
+    </ChartScroll>
   );
 };
 
