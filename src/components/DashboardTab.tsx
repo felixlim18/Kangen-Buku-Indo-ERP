@@ -1,3 +1,4 @@
+import { useLowSupplies } from '../lib/use-low-supplies';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { formatDate } from '../lib/date-utils';
 import { 
@@ -127,6 +128,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({ setTab }) => {
 
   // Permission checks for 4 sub-tabs
   const isOwner = profile?.role === 'owner';
+  const lowSupplies = useLowSupplies(isOwner || !!profile?.permissions?.['perlengkapan']);
   const hasDashboardMain = isOwner || !!profile?.permissions?.['dashboard'];
 
   const canAccessOmset = isOwner || (hasDashboardMain && profile?.permissions?.['dashboard.omset'] !== false);
@@ -817,12 +819,25 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({ setTab }) => {
       });
     }
 
+    // Perlengkapan yang stoknya sudah sampai batas minimum
+    if (lowSupplies.length > 0) {
+      list.push({
+        sev: lowSupplies.some((x) => x.qty === 0) ? 'kritis' : 'perhatian',
+        mod: 'Perlengkapan',
+        ic: 'box',
+        t: `${lowSupplies.length} perlengkapan hampir habis`,
+        d: lowSupplies.slice(0, 3).map((x) => `${x.name} sisa ${x.qty}`).join(', ') + (lowSupplies.length > 3 ? `, dan ${lowSupplies.length - 3} lainnya` : ''),
+        act: 'Beli lagi',
+        tabTarget: 'perlengkapan'
+      });
+    }
+
     // Sort Kritis first, then Perlu Perhatian, then Info
     const orderMap = { kritis: 0, perhatian: 1, info: 2 };
     list.sort((a, b) => orderMap[a.sev] - orderMap[b.sev]);
 
     return list;
-  }, [salesOrders, minusBooks, minBooks, purchaseOrders, freightIns]);
+  }, [salesOrders, minusBooks, minBooks, purchaseOrders, freightIns, lowSupplies]);
 
   const alertCounts = useMemo(() => {
     return {

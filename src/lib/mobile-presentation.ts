@@ -118,6 +118,8 @@ const readColumnLabels = (table: HTMLTableElement): string[] => {
 };
 
 const enhanceTable = (table: HTMLTableElement) => {
+  /* Tabel yang sudah punya susunan HP sendiri tidak diubah jadi kartu. */
+  if (table.hasAttribute('data-kbi-own')) return;
   const labels = readColumnLabels(table);
 
   /* A table with no header can't be labelled, but it still must not scroll —

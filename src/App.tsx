@@ -69,7 +69,7 @@ const MainAppContent: React.FC = () => {
     if (key === 'user-management' || key === 'cs-ai') return false;
     if (key === 'financial') return !!profile?.permissions?.['financial'];
     if (key === 'partners') return !!profile?.permissions?.['financial.partners'];
-    if (key === 'expenses') return !!profile?.permissions?.['perlengkapan'] || !!profile?.permissions?.['iklan'] || !!profile?.permissions?.['financial.partners'];
+    if (key === 'expenses') return ['iklan', 'ongkir', 'beban-lainnya'].some((id) => !!profile?.permissions?.[id]);
     if (key === 'double-entry') return !!profile?.permissions?.['double-entry'];
     const doubleEntryTabs = ['coa', 'journal', 'ledger-summary', 'trial-balance', 'closing'];
     if (doubleEntryTabs.includes(key)) {
@@ -93,6 +93,12 @@ const MainAppContent: React.FC = () => {
       }
     }
   }, [profile, activeTab]);
+
+  // Order yang dikirim waktu koneksi putus: perlengkapannya dipotong menyusul. Tidak berbuat apa-apa kalau isi paket belum diatur.
+  const signedIn = !!profile;
+  useEffect(() => {
+    if (signedIn) import('./lib/supplies-posting').then((m) => m.catchUpSupplies()).catch((err) => console.error('Stok perlengkapan belum disusulkan', err));
+  }, [signedIn]);
 
   // Pilihan tampilan di perangkat ini; tanpa simpanan = ikut perangkat.
   const [themePref, setThemePref] = useState<ThemePref>(() => {
@@ -309,9 +315,9 @@ const MainAppContent: React.FC = () => {
             {activeTab === 'income' && <IncomeTab setTab={setActiveTab} />}
             {activeTab === 'piutang' && <PiutangTab setTab={setActiveTab} />}
             {activeTab === 'perlengkapan' && <PerlengkapanTab />}
-            {activeTab === 'iklan' && <IklanTab />}
-            {activeTab === 'beban-lainnya' && <BebanLainnyaTab />}
-            {activeTab === 'ongkir' && <OngkosKirimTab setTab={setActiveTab} />}
+            {activeTab === 'iklan' && <IklanTab setTab={setActiveTab} can={hasPerm} />}
+            {activeTab === 'beban-lainnya' && <BebanLainnyaTab setTab={setActiveTab} can={hasPerm} />}
+            {activeTab === 'ongkir' && <OngkosKirimTab setTab={setActiveTab} can={hasPerm} />}
             {activeTab === 'partners' && <BusinessPartnerTab />}
             {(activeTab === 'daily-report' || activeTab === 'report-sales-detail' || activeTab === 'report-user-activity') && (
               <LaporanTab tab={activeTab} setTab={setActiveTab} hasPerm={hasPerm} />

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useAuth } from '../lib/auth-context';
 import { useSettings } from '../lib/use-settings';
+import { useLowSupplies } from '../lib/use-low-supplies';
 import {
   LayoutDashboard,
   ShoppingCart,
@@ -110,7 +111,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
     if (key === 'user-management' || key === 'cs-ai') return false;
     if (key === 'financial') return !!profile?.permissions?.['financial'];
     if (key === 'partners') return !!profile?.permissions?.['financial.partners'];
-    if (key === 'expenses') return !!profile?.permissions?.['perlengkapan'] || !!profile?.permissions?.['iklan'] || !!profile?.permissions?.['financial.partners'] || !!profile?.permissions?.['beban-lainnya'];
+    if (key === 'expenses') return ['iklan', 'ongkir', 'beban-lainnya'].some((id) => !!profile?.permissions?.[id]);
     if (key === 'double-entry') return !!profile?.permissions?.['double-entry'];
     const doubleEntryTabs = ['coa', 'journal', 'ledger-summary', 'trial-balance', 'closing'];
     if (doubleEntryTabs.includes(key)) {
@@ -170,11 +171,11 @@ export const MobileNav: React.FC<MobileNavProps> = ({
       case 'amortisasi': return 'Jadwal Amortisasi';
       case 'income': return 'Penerimaan Transfer';
       case 'piutang': return 'Piutang Usaha';
-      case 'perlengkapan': return 'Beban Perlengkapan';
-      case 'iklan': return 'Beban Iklan Marketplace';
-      case 'ongkir': return 'Ongkos Kirim';
+      case 'perlengkapan': return 'Perlengkapan';
+      case 'iklan': return 'Iklan';
+      case 'ongkir': return 'Ongkir Transfer';
       case 'beban-lainnya': return 'Beban Lainnya';
-      case 'partners': return 'Business Partners / Reseller';
+      case 'partners': return 'Partner';
       case 'report-sales-detail': return 'Laporan';
       case 'report-user-activity': return 'Laporan';
       case 'user-management': return 'Manajemen Pengguna';
@@ -204,12 +205,13 @@ export const MobileNav: React.FC<MobileNavProps> = ({
     { id: 'catalog', label: 'Katalog Buku', icon: BookOpen },
   ].filter((m) => hasPerm(m.id)).filter((m) => matches(m.label));
 
+  const lowSupplies = useLowSupplies(hasPerm('perlengkapan')).length;
   const biaya = [
     { id: 'perlengkapan', label: 'Perlengkapan', emoji: '🧹', permKey: 'perlengkapan' },
-    { id: 'iklan', label: 'Iklan Marketplace', emoji: '📢', permKey: 'iklan' },
-    { id: 'ongkir', label: 'Ongkos Kirim', emoji: '🚚', permKey: 'ongkir' },
+    { id: 'iklan', label: 'Iklan', emoji: '📢', permKey: 'iklan' },
+    { id: 'ongkir', label: 'Ongkir Transfer', emoji: '🚚', permKey: 'ongkir' },
     { id: 'beban-lainnya', label: 'Beban Lainnya', emoji: '🧾', permKey: 'beban-lainnya' },
-    { id: 'partners', label: 'Business Partners', emoji: '🤝', permKey: 'financial.partners' },
+    { id: 'partners', label: 'Partner', emoji: '🤝', permKey: 'financial.partners' },
   ].filter((s) => hasPerm(s.permKey)).filter((s) => matches(s.label));
 
   const transaksi = [
@@ -588,7 +590,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
                           className={`kbi-mtile t-rust ${isActive ? 'is-active' : ''}`}
                         >
                           <span className="kbi-mtile__glyph">{sub.emoji}</span>
-                          <span className="kbi-mtile__label">{sub.label}</span>
+                          <span className="kbi-mtile__label">{sub.label}{sub.id === 'perlengkapan' && lowSupplies > 0 && <span className="ml-1.5 px-1.5 rounded-full bg-amber-100 dark:bg-amber-950 text-amber-900 dark:text-amber-200 text-[11px] font-semibold font-numeric" aria-label={`${lowSupplies} barang hampir habis`}>{lowSupplies}</span>}</span>
                         </button>
                       );
                     })}

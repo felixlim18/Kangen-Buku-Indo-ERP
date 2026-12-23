@@ -117,11 +117,11 @@ textarea.kbi-set-in { height: auto; padding-block: 10px; line-height: 20px; resi
 .kbi-set-row[data-off] .kbi-set-dot { opacity: .4; }
 .kbi-set-mid { color: var(--sd-ink-2); font-size: 13.5px; }
 .kbi-set-used { color: var(--sd-soft); font-size: 12.5px; text-align: right; }
-.kbi-set-sws { display: grid; grid-template-columns: repeat(3, 68px); justify-items: center; }
+.kbi-set-sws { display: grid; grid-template-columns: repeat(2, 68px); justify-items: center; }
 .kbi-set-sws small { display: none; }
 .kbi-set-split[data-open] .kbi-set-row { grid-template-columns: 24px 12px minmax(0, 1fr) auto 60px; }
 .kbi-set-split[data-open] [data-kind='platform'] > .kbi-set-row { grid-template-columns: 24px 12px minmax(0, 1fr) 168px 60px; }
-.kbi-set-split[data-open] .kbi-set-sws { grid-template-columns: repeat(3, 56px); }
+.kbi-set-split[data-open] .kbi-set-sws { grid-template-columns: repeat(2, 56px); }
 .kbi-set-split[data-open] .kbi-set-used { display: none; }
 .kbi-set-panel { scroll-margin: 16px; }
 .kbi-set-panel > .kbi-set-head { flex-wrap: nowrap; padding: 12px 10px 12px 18px; }
@@ -198,7 +198,7 @@ textarea.kbi-set-in { height: auto; padding-block: 10px; line-height: 20px; resi
   .kbi-set-row > .kbi-set-mid:empty { display: none; }
   .kbi-set-row--head { display: none !important; }
   .kbi-set-grip { width: 36px; height: 44px; margin-left: -8px; }
-  .kbi-set-sws, .kbi-set-split[data-open] .kbi-set-sws { grid-template-columns: repeat(3, auto); justify-content: start; gap: 4px 16px; padding-block: 2px 4px; }
+  .kbi-set-sws, .kbi-set-split[data-open] .kbi-set-sws { grid-template-columns: repeat(2, auto); justify-content: start; gap: 4px 16px; padding-block: 2px 4px; }
   .kbi-set-sws small { display: block; margin-bottom: 3px; color: var(--sd-soft); font-size: 12px; }
   .kbi-set-ev { grid-template-columns: minmax(0, 1fr) 58px 58px; padding-inline: 14px; }
   .kbi-set-set { padding-inline: 16px; }

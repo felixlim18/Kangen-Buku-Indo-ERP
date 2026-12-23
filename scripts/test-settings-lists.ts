@@ -50,7 +50,7 @@ test('mata uang terkunci kalau sudah dipakai PO atau jumlahnya belum diketahui',
 });
 test('kolom yang ditulis hanya milik daftarnya', () => {
   assert.deepEqual(itemFields('marketplace', it('m', ' Lazada ', { adminFee: 5, currency: 'IDR' })), { name: 'Lazada', color: '#3B82F6' });
-  assert.deepEqual(itemFields('platform', it('p', 'A')), { name: 'A', color: '#3B82F6', isCod: true, isTransfer: true, ongkosKirim: false, adminFee: 0 });
+  assert.deepEqual(itemFields('platform', it('p', 'A')), { name: 'A', color: '#3B82F6', isCod: true, isTransfer: true, adminFee: 0 });
 });
 test('urutan, yang disembunyikan, dan nama yang dikenali', () => {
   assert.deepEqual([it('a', 'a'), it('b', 'b', { position: 1 }), it('c', 'c', { position: 0 })].sort(byPosition).map((x) => x.id), ['c', 'b', 'a']);

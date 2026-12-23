@@ -56,11 +56,12 @@ const MODULES = [
       { key: 'financial.payroll', label: 'Gaji & Payroll', sensitive: true }
     ]
   },
+  { key: 'perlengkapan', label: 'Perlengkapan', sub: [] },
+  { key: 'financial.partners', label: 'Partner', sub: [] },
   { key: 'expenses', label: 'Expenses', sub: [
-      { key: 'perlengkapan', label: 'Perlengkapan', sensitive: true },
       { key: 'iklan', label: 'Iklan', sensitive: true },
-      { key: 'ongkir', label: 'Ongkos Kirim', sensitive: true },
-      { key: 'financial.partners', label: 'Business Partners / Reseller', sensitive: true }
+      { key: 'ongkir', label: 'Ongkir Transfer', sensitive: true },
+      { key: 'beban-lainnya', label: 'Beban Lainnya', sensitive: true }
   ] },
   { key: 'double-entry', label: 'Double Entry System', sub: [
       { key: 'coa', label: 'Bagan Akun (CoA)', sensitive: true },
