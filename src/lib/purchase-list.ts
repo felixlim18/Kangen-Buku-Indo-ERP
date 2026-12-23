@@ -70,7 +70,7 @@ export const boughtMs = (po: any): number => getTimestampMs(po.purchaseDate) || 
 export const shippedMs = (po: any): number => (po.isShipped ? getTimestampMs(po.shippedAt) || 0 : 0);
 export const arrivedMs = (po: any): number => (po.isArrivedAtForwarder ? getTimestampMs(po.arrivedAtForwarderAt) || 0 : 0);
 /** Tanggal terima yang dipilih, kalau dicatat belakangan. `receivedDate` tetap waktu mencatat: dipakai menghitung modal. */
-const receiptMs = (r: any): number => (r.receivedOn ? new Date(`${r.receivedOn}T12:00:00`).getTime() : getTimestampMs(r.receivedDate) || 0);
+export const receiptMs = (r: any): number => (r.receivedOn ? new Date(`${r.receivedOn}T12:00:00`).getTime() : getTimestampMs(r.receivedDate) || 0);
 /** Penerimaan terakhir, atau kapan PO ditutup */
 export const doneMs = (po: any): number => {
   const last = Math.max(0, ...(Array.isArray(po.receipts) ? po.receipts : []).map(receiptMs));
