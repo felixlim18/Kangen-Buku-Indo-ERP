@@ -2,7 +2,7 @@
 import React, { useMemo, useState } from 'react';
 import { Plus } from 'lucide-react';
 import type { SalesOrder } from '../types';
-import { adMonths, joinWords, MIN, nt, rpText, shortDay, KAS_TEXT, type AdBuy, type AdMonth } from '../lib/expense-list';
+import { adMonths, joinWords, nt, roasText, rpText, shortDay, KAS_TEXT, type AdBuy, type AdMonth } from '../lib/expense-list';
 import { deleteAd, saveAd, setNoAds } from '../lib/expense-posting';
 import { lastDayOf, MONTHS } from '../lib/report';
 import { settingsNav, visibleItems } from '../lib/settings-lists';
@@ -68,6 +68,8 @@ export function IklanTab({ setTab, can }: ExpensePageProps) {
   };
   const netOf = (m: AdMonth): { text: string; sub: string; tone?: string } => {
     const net = m.laba - m.spend, wait = m.waiting ? `${m.waiting} order belum dikirim` : '';
+    // Di HP kolom Belanja tidak tampil dan tempatnya sempit; warnanya sudah menunjukkan balik modal atau belum
+    if (mobile) return !m.missing && (m.spend || m.orders) ? { text: nt(net), sub: '', tone: !m.spend ? undefined : net < 0 ? 'red' : 'green' } : { text: '–', sub: '' };
     if (m.missing) return { text: 'Belum bisa dihitung', sub: 'Catat belanjanya dulu' };
     if (!m.spend) return m.orders ? { text: nt(net), sub: m.none ? 'Tidak beriklan' : wait } : { text: '–', sub: '' };
     return { text: nt(net), tone: net < 0 ? 'red' : 'green', sub: wait || (net < 0 ? 'Belum balik modal' : 'Sudah balik modal') };
@@ -93,10 +95,10 @@ export function IklanTab({ setTab, can }: ExpensePageProps) {
           <div className="kbi-sd-list">
             {loading ? <section className="kbi-sd-card kbi-sd-wait" role="status">Memuat iklan…</section> : (
               <section className="kbi-sd-card" aria-label="Hasil per bulan">
-                <table data-kbi-own className="kbi-ex-t">
+                <table data-kbi-own className="kbi-ex-t kbi-ex-ads">
                   <thead><tr>
                     <th scope="col">Bulan</th><th scope="col" className="r x3" style={{ width: 126 }}>Belanja</th><th scope="col" className="r x1" style={{ width: 64 }}>Order</th>
-                    <th scope="col" className="r x1" style={{ width: 108 }}>Omset</th><th scope="col" className="r x2" style={{ width: 108 }}>Laba kotor</th><th scope="col" className="r" style={{ width: 168 }}>Sisa sesudah iklan</th>
+                    <th scope="col" className="r x1" style={{ width: 108 }}>Omset</th><th scope="col" className="r x2" style={{ width: 108 }}>Laba kotor</th><th scope="col" className="r roas">ROAS</th><th scope="col" className="r sisa">{mobile ? 'Sisa' : 'Sisa sesudah iklan'}</th>
                   </tr></thead>
                   <tbody>
                     {months.slice(0, limit).map((m) => {
@@ -108,7 +110,8 @@ export function IklanTab({ setTab, can }: ExpensePageProps) {
                           <td className="r x1 kbi-sd-num">{m.orders || '–'}</td>
                           <td className="r x1 kbi-sd-num">{m.orders ? nt(m.omset) : '–'}</td>
                           <td className="r x2 kbi-sd-num">{m.orders ? nt(m.laba) : '–'}</td>
-                          <td className="r kbi-sd-num"><b data-tone={net.tone} className={m.missing ? 'kbi-ex-off' : undefined}>{net.text}</b><span className="kbi-sd-sub">{net.sub}</span></td>
+                          <td className="r roas kbi-sd-num"><b>{roasText(m.laba, m.spend)}</b>{m.spend > 0 && <span className="kbi-sd-sub">omset {roasText(m.omset, m.spend)}</span>}</td>
+                          <td className="r sisa kbi-sd-num"><b data-tone={net.tone} className={m.missing ? 'kbi-ex-off' : undefined}>{net.text}</b><span className="kbi-sd-sub">{net.sub}</span></td>
                         </tr>
                       );
                     })}
@@ -118,7 +121,8 @@ export function IklanTab({ setTab, can }: ExpensePageProps) {
               </section>
             )}
             <p className="kbi-ex-note">
-              Sisa sesudah iklan = laba kotor order dari iklan yang sudah dikirim, dikurangi belanja iklan bulan itu.{' '}
+              ROAS = laba kotor dibagi belanja iklan. Angka kecil di bawahnya memakai omset. Di bawah 1x laba kotor berarti belum balik modal.<br />
+              {mobile ? 'Sisa' : 'Sisa sesudah iklan'} = laba kotor order dari iklan yang sudah dikirim, dikurangi belanja iklan bulan itu.{' '}
               {setTab && (!can || can('settings')) ? <>Sumber iklan diatur di <button type="button" onClick={() => { settingsNav.open = 'campaign'; setTab('settings'); }}>Pengaturan</button>.</> : 'Sumber iklan diatur di Pengaturan.'}
             </p>
           </div>
@@ -130,12 +134,12 @@ export function IklanTab({ setTab, can }: ExpensePageProps) {
             >
               <div className="kbi-fi-total"><span>Belanja iklan</span><strong className="kbi-sd-num">{d.spend ? nt(d.spend) : d.missing ? 'Belum dicatat' : 'NT$ 0'}</strong>{d.idr > 0 && <span className="kbi-sd-num">{rpText(d.idr)}, kurs waktu dicatat</span>}</div>
               <dl className="kbi-fi-pair">
-                <div><dt>Laba kotor</dt><dd className="kbi-sd-num">{nt(d.laba)}</dd><dd className="kbi-sd-num">{d.orders} order{d.waiting ? `, ${d.waiting} belum dikirim` : ''}</dd></div>
-                <div><dt>Tiap NT$ 1 iklan</dt><dd className="kbi-sd-num">{d.spend ? `${d.laba < 0 ? MIN : ''}NT$ ${Math.abs(d.laba / d.spend).toFixed(2)}` : '–'}</dd><dd>{d.spend ? 'laba kotor kembali' : 'menunggu belanja'}</dd></div>
+                <div><dt>ROAS laba kotor</dt><dd className="kbi-sd-num">{roasText(d.laba, d.spend)}</dd><dd className="kbi-sd-num">{nt(d.laba)}{d.waiting ? `, ${d.waiting} order belum dikirim` : ''}</dd></div>
+                <div><dt>ROAS omset</dt><dd className="kbi-sd-num">{roasText(d.omset, d.spend)}</dd><dd className="kbi-sd-num">{nt(d.omset)}, {d.orders} order</dd></div>
               </dl>
               {d.sources.length > 1 && (
-                <div><h3>Per sumber</h3>
-                  <ul className="kbi-ex-rows">{d.sources.map((s) => <li key={s.name}><span><b>{s.name}</b><span className="kbi-sd-sub kbi-sd-num">{s.orders} order, laba kotor {nt(s.laba)}</span></span><b className="kbi-sd-num">{s.spend ? nt(s.spend) : '–'}</b></li>)}</ul>
+                <div><h3>ROAS per sumber</h3>
+                  <ul className="kbi-ex-rows">{d.sources.map((s) => <li key={s.name}><span><b>{s.name}</b><span className="kbi-sd-sub kbi-sd-num">{s.orders} order, laba kotor {nt(s.laba)}, belanja {nt(s.spend)}</span></span><span className="kbi-ex-roas kbi-sd-num"><b>{roasText(s.laba, s.spend)}</b>{s.spend > 0 && <span className="kbi-sd-sub">omset {roasText(s.omset, s.spend)}</span>}</span></li>)}</ul>
                 </div>
               )}
               <div><h3>Belanja</h3>

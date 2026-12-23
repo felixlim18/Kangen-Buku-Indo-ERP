@@ -1,7 +1,7 @@
 // Uji hitungan Iklan, Ongkir Transfer, Beban, Perlengkapan, dan Partner (murni, tanpa Firestore).
 // Jalankan: npx tsx scripts/test-expenses.ts
 import assert from 'node:assert/strict';
-import { adMonths, bebanMonths, joinWords, monthlyRows, nt, ongkirOpen, ongkirPayments, ongkirSince } from '../src/lib/expense-list';
+import { adMonths, bebanMonths, joinWords, monthlyRows, nt, ongkirOpen, ongkirPayments, ongkirSince, roasText } from '../src/lib/expense-list';
 import { commission, partnerViews, ruleText } from '../src/lib/partner-commission';
 import { avgAfter, enoughText, historyOf, monthlyUse, packCents, packUse, stepText, suggestRule, supplies, takeFromStock } from '../src/lib/supplies';
 
@@ -23,6 +23,8 @@ test('iklan: hanya order dari sumber iklan, laba dari yang sudah dikirim', () =>
   assert.deepEqual(m.map((x) => x.ym), ['2026-12', '2026-11', '2026-10', '2026-09']);
   assert.deepEqual([by['2026-10'].orders, by['2026-10'].laba, by['2026-10'].idr, by['2026-10'].missing], [1, 60000, 7000000, false]);
   assert.deepEqual([by['2026-11'].orders, by['2026-11'].omset, by['2026-11'].laba, by['2026-11'].waiting, by['2026-11'].missing], [1, 100000, 0, 1, true]);
+  const o = by['2026-10'], meta = o.sources[0];
+  assert.deepEqual([roasText(o.laba, 48000), roasText(o.omset, 48000), roasText(o.laba, 0), roasText(-24000, 48000), meta.omset, meta.laba, meta.spend], ['1.25x', '2.08x', '–', '−0.50x', 100000, 60000, 1250000]);
   assert.equal(by['2026-09'].missing, false, 'sebelum belanja pertama tidak diperingatkan');
   assert.equal(adMonths(ads, orders, ['Google'], ['2026-11'], today)[1].missing, false, 'ditandai tidak beriklan');
   assert.equal(joinWords(['Oktober', 'November', 'Desember']), 'Oktober, November, dan Desember');
