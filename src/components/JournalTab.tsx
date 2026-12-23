@@ -639,6 +639,17 @@ export const JournalTab: React.FC<JournalTabProps> = ({ setTab }) => {
     setJournalPage(1);
   }, [searchQuery, startDate, endDate]);
 
+  // Datang dari Freight In: cari nomor jurnalnya di semua tanggal
+  useEffect(() => {
+    const id = localStorage.getItem('search_journal_filter');
+    if (!id) return;
+    localStorage.removeItem('search_journal_filter');
+    setSearchQuery(id);
+    setStartDate(null);
+    setEndDate(null);
+    setPresetLabel('Semua Tanggal');
+  }, []);
+
   // Currency tracking (NTD vs IDR)
   const [selectedCurrency, setSelectedCurrency] = useState<'NTD' | 'IDR'>('NTD');
   const [exchangeRate, setExchangeRate] = useState<number>(FALLBACK_IDR_PER_NTD); // 1 TWD = ~500 IDR rate
