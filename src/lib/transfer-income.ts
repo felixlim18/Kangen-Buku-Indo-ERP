@@ -4,7 +4,7 @@
 import type { ExtraBill, SalesOrder } from '../types';
 import { getOrderDateMs, getTimestampMs } from './order-dates';
 import { displayCode, displayName } from './sales-row-view';
-import { EXTRA_PAY_REF, EXTRA_REFUND_REF, isUnbilled } from './wrong-ship';
+import { EXTRA_PAY_REF, EXTRA_REFUND_REF, unbilledText } from './wrong-ship';
 
 /** Sisa di bawah ini hanya pembulatan (5 sen), sama dengan isUnpaidTransferOrder */
 export const ROUNDING = 5;
@@ -42,7 +42,7 @@ export const fromSalesOrder = (o: SalesOrder): TransferOrder => {
   const paid = o.amountPaid || 0, total = o.totalPrice || 0;
   return {
     id: o.id, code: displayCode(o), name: displayName(o), channel: o.platformChannel || (o as any).platformOrder || 'Lainnya', via: (o as any).pickupLogistics || '',
-    billed: o.paymentMethod === 'Transfer' && !isUnbilled(o), status: o.status || 'draft', unconfirmed: !!(o as any).isDraft, total, paid,
+    billed: o.paymentMethod === 'Transfer' && !unbilledText(o), status: o.status || 'draft', unconfirmed: !!(o as any).isDraft, total, paid,
     settled: o.paymentStatus === 'paid' || paid >= total - ROUNDING,
     orderMs: getOrderDateMs(o), books: (o.items || []).map((it) => it.bookName).filter(Boolean), order: o,
   };

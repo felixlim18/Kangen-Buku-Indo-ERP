@@ -46,11 +46,11 @@ import {
 } from 'firebase/firestore';
 import { Book, SalesOrder, SalesOrderItem, InventoryRecord, OrderTypeConfig, ChannelConfig, PlatformOrderConfig, LogisticsConfig, BusinessPartner } from '../types';
 import { confirmSalesOrderTransaction, isUnpaidTransferOrder, generateOrderCode, completeSalesOrderTransaction, reverseSalesOrderTransaction, splitSalesOrderTransaction, undoSplitTransaction, processMarketplaceRefundTransaction, hasSalesOrderPayment, cancelTertinggalChildOrderTransaction } from '../lib/db-helpers';
-import { abandonedIds, isKu, isSk, isUnbilled, isWaitingReturn, itemNote, leaves, removeBlock, returnBlock, revertBlock, startBlock, tagCode } from '../lib/wrong-ship';
+import { abandonedIds, isKu, isSk, isWaitingReturn, itemNote, leaves, removeBlock, returnBlock, revertBlock, startBlock, tagCode, billedOnParent, unbilledText } from '../lib/wrong-ship';
 import { markReturned } from '../lib/wrong-ship-posting';
 import { markOrderReturned, packOrders, revertOrder, setPinned, shipOrder, type BatchResult } from '../lib/sales-actions';
 import { autoKemasSkipReason, buildPendingQueue, getKemasItems, getOrderResi, getShipBlockers, hasUnmatchedBook, isPendingOrder, matchesSearch } from '../lib/sales-queue';
-import { canUndoSplit, listText, missingData, splitPair, splitRemoveBlock, undoSplitBlock, undoSplitText } from '../lib/split-order';
+import { canUndoSplit, listText, missingData, splitPair, splitRemoveBlock, undoSplitBlock, undoSplitText, splitCode } from '../lib/split-order';
 import { revertTarget } from '../lib/sales-row-view';
 import { formatNTD, formatDiscount, formatInputWithCommas, cleanCommas } from '../lib/decimal-utils';
 import { getCurrentKontrolStokForBook, getPhysicalOnHandStockForBook } from "../lib/inventory-utils";
@@ -1924,6 +1924,8 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
     ? (Math.round(parseFloat(cleanCommas(platformFeeInput)) * 100) || 0)
     : 0;
   const cartTotalPrice = Math.max(0, cartSubtotal - discountCents - platformFeeCents);
+  /** Sisa kirim sebagian NT$ 0: metode bayarnya dikunci. Kalau diberi harga, terbuka lagi. */
+  const isRestFree = !!editingOrder && billedOnParent({ ...editingOrder, totalPrice: cartTotalPrice });
 
   // Business partner profit share percentage calculation
   const partnerSharePercent = parseFloat(partnerProfitPercent) || 0;
@@ -2277,7 +2279,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
       const finalPhone = isMarketplace ? '' : cleanPhone;
       const finalPickupLogistics = isMarketplace ? '' : (pickupLogistics || '');
       const finalPickupDetails = isMarketplace ? '' : (pickupDetails || '');
-      const finalPaymentMethod = isResend ? editingOrder!.paymentMethod || '' : isMarketplace ? '' : (paymentMethod || '');
+      const finalPaymentMethod = isResend ? editingOrder!.paymentMethod || '' : isRestFree ? (isLockedOrder ? editingOrder!.paymentMethod || '' : 'Transfer') : isMarketplace ? '' : (paymentMethod || '');
       const finalOrderType = isMarketplace ? '' : (orderType || '');
       const finalPlatformOrder = isMarketplace ? '' : (platformOrder || '');
       const finalPlatformChannel = isMarketplace ? (platformChannel || 'Shopee') : (platformChannel || '');
@@ -2577,7 +2579,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
         <div className="p-3 bg-neutral-50 rounded-lg border border-neutral-200">
           <p className="font-bold text-neutral-400 uppercase text-[10px] tracking-wider mb-1">Metode Pengiriman:</p>
           <p className="font-bold text-neutral-800">{order.pickupLogistics}</p>
-          <p className="mt-1">Metode Bayar: <strong className="uppercase">{order.paymentMethod}</strong></p>
+          <p className="mt-1">Metode Bayar: <strong className="uppercase">{unbilledText(order) || order.paymentMethod}</strong></p>
           <p className="mt-1 text-neutral-600">Keterangan: {order.pickupDetails || '-'}</p>
         </div>
       </div>
@@ -4620,7 +4622,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
     const phoneFormatted = o.phoneNumber?.trim() || '–';
     const logisticsFormatted = getEffectiveOrderLogistics(o, resolvedLogistics, '–');
     const pickupDetailsFormatted = o.pickupDetails?.trim() || '–';
-    const paymentMethodFormatted = isUnbilled(o) ? 'Tidak ditagih' : o.paymentMethod?.trim() || '–';
+    const paymentMethodFormatted = unbilledText(o) || o.paymentMethod?.trim() || '–';
 
     const platformOrderFormatted = o.platformOrder?.trim() || '–';
     const sumberCampaignFormatted = o.orderType?.trim() || '–';
@@ -5069,9 +5071,9 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              const parent = orders.find(o => o.id === o.parentOrderId || o.orderCode === o.parentOrderCode || `#${o.orderCode}` === o.parentOrderCode);
+                              const parent = orders.find(x => x.id === o.parentOrderId);
                               if (parent) setViewingOrderDetail(parent);
-                              else alert(`SO #${o.parentOrderCode} tidak ditemukan`);
+                              else alert(`SO ${tagCode(o.parentOrderCode)} tidak ditemukan`);
                             }}
                             className="underline hover:text-indigo-800 dark:hover:text-indigo-300 cursor-pointer"
                           >
@@ -7124,8 +7126,9 @@ createPortal(
                   <div>
                     <label className="kbi-so-label">Metode Bayar</label>
                     <div className="kbi-so-select-wrap">
-                      <select className="kbi-so-ledger-input" disabled={isFormLockedForMetadata || isResend} value={isResend ? '' : paymentMethod} onChange={(e: any) => handlePaymentMethodChange(e.target.value)}>
+                      <select className="kbi-so-ledger-input" disabled={isFormLockedForMetadata || isResend || isRestFree} value={isResend || isRestFree ? '' : paymentMethod} onChange={(e: any) => handlePaymentMethodChange(e.target.value)}>
                         {isResend && <option value="">Tidak ditagih, kirim ulang</option>}
+                        {isRestFree && <option value="">Ditagih di SO induk</option>}
                         <option value="COD">COD</option>
                         <option value="Transfer">Transfer</option>
                       </select>
@@ -8401,6 +8404,7 @@ createPortal(
       {/* ================= MODAL: Opsi Kirim / Split Order ================= */}
       {splitOrderModalData && (() => {
         const { keptItems, splitItems, splitTotal, splitHasPayment, effectivePricingMode, availOf } = splitViewOf(splitOrderModalData);
+        const newSplitCode = splitCode(splitOrderModalData.orderCode, orders.map((x) => x.orderCode || ''));
         if (isDesktopTier) {
           return (
             <SplitWindow
@@ -8410,6 +8414,7 @@ createPortal(
               moved={selectedSplitBookIds} setMoved={setSelectedSplitBookIds}
               pricing={effectivePricingMode} setPricing={setSplitPricingMode}
               disabledPricing={splitHasPayment ? ['separate'] : []}
+              newCode={newSplitCode}
               keptTotal={Math.max(0, (splitOrderModalData.totalPrice || 0) - splitTotal)} movedTotal={splitTotal}
               busy={isSplitSubmitting}
               onClose={() => setSplitOrderModalData(null)}
@@ -8429,7 +8434,7 @@ createPortal(
           {
             key: 'zero',
             title: 'SO sisa 0 NTD',
-            desc: 'Seluruh nilai tetap di SO awal. SO sisa bernilai NT$0 (barangnya tetap dihitung di SO awal dengan label Tertinggal).',
+            desc: 'Seluruh nilai tetap di SO induk. SO sisa tidak ditagih, dan ongkirnya masuk Ongkir Transfer setelah dikirim.',
             disabled: false,
           },
         ];
@@ -8466,7 +8471,7 @@ createPortal(
               </div>
 
               <div className="p-3 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 rounded-xl text-xs text-amber-800 dark:text-amber-300 leading-relaxed">
-                Pilih barang yang <strong>belum ready / tertinggal</strong> untuk dipindahkan ke <strong>Sales Order Baru</strong>. SO baru masuk Pending dan menunggu datanya dilengkapi.
+                Pilih barang yang <strong>belum ready / tertinggal</strong> untuk dipindahkan ke SO baru <strong>{newSplitCode}</strong>. SO baru masuk Pending dan menunggu datanya dilengkapi.
                 Barang yang centang dibuka akan <strong>tetap dikirim sekarang</strong> di SO awal ini.
               </div>
 

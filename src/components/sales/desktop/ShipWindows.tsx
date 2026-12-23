@@ -149,8 +149,10 @@ export const SplitWindow: React.FC<{
   /** Pilihan harga yang tidak boleh dipilih, mis. 'separate' kalau order sudah dibayar */
   disabledPricing: ('separate' | 'zero')[];
   keptTotal: number; movedTotal: number;
+  /** Kode SO baru nanti */
+  newCode: string;
   busy: boolean; onClose: () => void; onConfirm: () => void;
-}> = ({ order, coverOf, availOf, moved, setMoved, pricing, setPricing, disabledPricing, keptTotal, movedTotal, busy, onClose, onConfirm }) => {
+}> = ({ order, coverOf, availOf, moved, setMoved, pricing, setPricing, disabledPricing, keptTotal, movedTotal, newCode, busy, onClose, onConfirm }) => {
   useModalEsc(true, () => { if (!busy) onClose(); });
   const items = getKemasItems(order);
   const kept = items.filter((it) => !moved.includes(it.bookId));
@@ -163,7 +165,7 @@ export const SplitWindow: React.FC<{
     : !pricing ? 'Pilih dulu cara menentukan harga order baru.' : '';
   const options: { key: 'separate' | 'zero'; title: string; desc: string }[] = [
     { key: 'separate', title: 'Dipisah per buku', desc: `Order ini ${formatNTDShort(keptTotal)}, order baru ${formatNTDShort(movedTotal)}.` },
-    { key: 'zero', title: 'Order baru NT$ 0', desc: 'Semua tetap dibayar di order ini. Order baru hanya catatan buku tertinggal.' },
+    { key: 'zero', title: 'Order baru NT$ 0', desc: 'Semua tetap dibayar di order ini. Order baru tidak ditagih, ongkirnya masuk Ongkir Transfer setelah dikirim.' },
   ];
   return createPortal(
     <div className="kbi-sd-theme kbi-sd-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
@@ -191,7 +193,7 @@ export const SplitWindow: React.FC<{
               </ul>
             </div>
             <div className="kbi-sd-split__col kbi-sd-split__col--new">
-              <h3>Pindah ke order baru <small>{out.length} buku · {formatNTDShort(pricing === 'zero' ? 0 : movedTotal)}</small></h3>
+              <h3>Pindah ke {newCode} <small>{out.length} buku · {formatNTDShort(pricing === 'zero' ? 0 : movedTotal)}</small></h3>
               <ul className="kbi-sd-act__books">
                 {out.map((it) => (
                   <li key={it.bookId}>
@@ -218,7 +220,7 @@ export const SplitWindow: React.FC<{
           {hint && <p className="kbi-sd-act__hint">{hint}</p>}
         </div>
         <div className="kbi-sd-act__foot kbi-sd-split__foot">
-          <span className="kbi-sd-act__hint">Order baru masuk Pending, di grup Perlu dilengkapi</span>
+          <span className="kbi-sd-act__hint">{newCode} masuk Pending, di grup Perlu dilengkapi</span>
           <button type="button" className="kbi-sd-btn" onClick={onClose} disabled={busy}>Batal</button>
           <button type="button" className="kbi-sd-btn kbi-sd-btn--solid" onClick={onConfirm} disabled={locked}>
             {busy && <Loader2 size={15} className="kbi-sd-spin" aria-hidden="true" />}Pisahkan order

@@ -7,6 +7,7 @@ import { getAutoShipPlatform } from '../../../lib/auto-ship';
 import { isUnpaidTransferOrder } from '../../../lib/db-helpers';
 import { displayCode, displayName } from '../../../lib/sales-row-view';
 import { BigWindow, Cover, Menu } from './parts';
+import { unbilledText } from '../../../lib/wrong-ship';
 import './BulkWindow.css';
 
 /** Satu baris Proses Massal, sama dengan RowData di BulkProcessModal. */
@@ -60,6 +61,7 @@ export interface BulkWindowProps {
 const items = (o: SalesOrder) => (o.items || []).filter((it) => !it.markedTertinggal && !it.markedRefund);
 
 const payText = (o: SalesOrder): string => {
+  if (unbilledText(o)) return unbilledText(o);
   const method = o.paymentMethod || 'COD';
   if (method !== 'Transfer') return method;
   return isUnpaidTransferOrder(o) ? 'Transfer belum lunas' : 'Transfer lunas';

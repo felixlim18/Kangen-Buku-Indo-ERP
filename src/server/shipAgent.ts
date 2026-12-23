@@ -16,7 +16,7 @@ import { Decimal } from 'decimal.js';
 import { getDb, getNextJournalId, Timestamp } from './firestore-admin';
 import { getPhysicalOnHandStockForBook } from '../lib/inventory-utils';
 import { getMovingAverageLandedCost } from '../lib/landed-cost';
-import { isSk, isUnbilled } from '../lib/wrong-ship';
+import { billedOnParent, isSk, isUnbilled } from '../lib/wrong-ship';
 import { sanitizeResiNumber, detectLogisticsFromResi } from '../lib/sales-logistics-utils';
 
 type LineMessage = { type: string; [key: string]: any };
@@ -123,7 +123,7 @@ const titleOf = (o: any) => isMarketplace(o)
   ? (o.platformChannel || o.platformOrder || 'Marketplace')
   : (o.customerName || o.customerPlatformName || 'Pembeli');
 const buyerOf = (o: any) => o.customerPlatformName || o.customerName || '';
-const payOf = (o: any) => isUnbilled(o) ? 'Tidak ditagih, kirim ulang' : `${o.paymentMethod || '-'} · ${fmtNTD(o.totalPrice || 0)}`;
+const payOf = (o: any) => isUnbilled(o) ? 'Tidak ditagih, kirim ulang' : billedOnParent(o) ? 'Tidak ditagih, sudah termasuk di SO induk' : `${o.paymentMethod || '-'} · ${fmtNTD(o.totalPrice || 0)}`;
 
 // LINE hanya bisa menampilkan gambar https (JPEG/PNG). Cover base64 lama & gambar default Unsplash dilewati.
 const coverUrl = (u: any) => (typeof u === 'string' && /^https:\/\//.test(u) && !u.includes('images.unsplash.com') ? u : '');

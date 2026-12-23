@@ -16,6 +16,7 @@ import { buildShelfLists, putText } from '../lib/shelf-list';
 import { dayKey, isPut, putLastTouch } from '../lib/shelf-putaway';
 import { setPut, useShelfPutaway } from '../lib/shelf-putaway-store';
 import { useMediaQuery } from '../lib/use-media-query';
+import { unbilledText } from '../lib/wrong-ship';
 import { BulkWindow } from './sales/desktop/BulkWindow';
 import { ShelfWindow } from './sales/desktop/ShelfWindow';
 import { setPicked, usePackingProgress } from '../lib/packing-progress-store';
@@ -1209,7 +1210,7 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
                               </span>
                               {/* Metode bayar - sama seperti daftar Sales Order (kosong = COD) */}
                               {(() => {
-                                const method = row.order.paymentMethod || 'COD';
+                                const method = unbilledText(row.order) || row.order.paymentMethod || 'COD';
                                 const isTransfer = method === 'Transfer';
                                 const unpaid = isUnpaidTransferOrder(row.order);
                                 return (

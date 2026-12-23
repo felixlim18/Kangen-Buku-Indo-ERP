@@ -4,7 +4,8 @@
 import assert from 'node:assert/strict';
 import { collection, doc, getDoc, getDocs, setDoc, Timestamp, updateDoc } from 'firebase/firestore';
 import { db } from '../../src/lib/firebase';
-import { cancelTertinggalChildOrderTransaction, packSalesOrderTransaction, reverseSalesOrderTransaction, splitSalesOrderTransaction, undoSplitTransaction } from '../../src/lib/db-helpers';
+import { cancelTertinggalChildOrderTransaction, completeSalesOrderTransaction, confirmSalesOrderTransaction, packSalesOrderTransaction, reverseSalesOrderTransaction, splitSalesOrderTransaction, undoSplitTransaction } from '../../src/lib/db-helpers';
+import { ongkirOpen } from '../../src/lib/expense-list';
 import { getPhysicalOnHandStockForBook } from '../../src/lib/inventory-utils';
 import type { SalesOrder } from '../../src/types';
 
@@ -44,6 +45,7 @@ for (const pricing of ['separate', 'zero'] as const) {
     const child = await order(r.childOrderId), parent = await order(x.id);
     assert.deepEqual([child.status, child.isDraft, child.needsData, child.addressPhotoUrl, child.phoneNumber], ['draft', false, true, 'foto', '0900000001']);
     assert.equal(parent.totalPrice + child.totalPrice, 49000);
+    assert.equal(child.orderCode, `${x.before.orderCode}-SISA`);
     assert.deepEqual([parent.childOrderIds, parent.childOrderCodes], [[child.id], [child.orderCode]]);
     const back = await undoSplitTransaction(child.id);
     assert.equal(back.parentOrderCode, x.before.orderCode);
@@ -82,6 +84,36 @@ await test('Dua kali ditekan bersamaan: hanya satu yang jalan, total tidak naik 
   const both = await Promise.allSettled([undoSplitTransaction(r.childOrderId), undoSplitTransaction(r.childOrderId)]);
   assert.equal(both.filter((p) => p.status === 'fulfilled').length, 1);
   assert.equal((await order(x.id)).totalPrice, 49000);
+});
+await test('Dibagi dua kali: -SISA lalu -SISA2, dan kode yang dibatalkan bisa dipakai lagi', async () => {
+  const x = await start(), c = `sc${n}`;
+  await seedBook(c);
+  await updateDoc(doc(db, 'salesOrders', x.id), { items: [...x.before.items, { ...x.before.items[0], bookId: c, bookName: c }] });
+  const one = await splitSalesOrderTransaction(x.id, [x.b], uid, 'zero'), two = await splitSalesOrderTransaction(x.id, [c], uid, 'zero');
+  assert.deepEqual([one.childOrderCode, two.childOrderCode], [`${x.before.orderCode}-SISA`, `${x.before.orderCode}-SISA2`]);
+  await undoSplitTransaction(one.childOrderId);
+  assert.equal((await splitSalesOrderTransaction(x.id, [x.b], uid, 'zero')).childOrderCode, one.childOrderCode);
+});
+await test('Dibagi dari dua perangkat bersamaan: kodenya tidak kembar', async () => {
+  const x = await start(), c = `sc${n}`;
+  await seedBook(c);
+  await updateDoc(doc(db, 'salesOrders', x.id), { items: [...x.before.items, { ...x.before.items[0], bookId: c, bookName: c }] });
+  const both = await Promise.all([splitSalesOrderTransaction(x.id, [x.b], uid, 'zero'), splitSalesOrderTransaction(x.id, [c], uid, 'zero')]);
+  assert.equal(new Set(both.map((r) => r.childOrderCode)).size, 2);
+  assert.deepEqual([...(await order(x.id)).childOrderCodes!].sort(), both.map((r) => r.childOrderCode).sort());
+});
+await test('NT$ 0 dikemas, dikirim, dan selesai tanpa menunggu pembayaran', async () => {
+  const x = await start(), r = await splitSalesOrderTransaction(x.id, [x.b], uid, 'zero');
+  await updateDoc(doc(db, 'salesOrders', r.childOrderId), { needsData: false });
+  await packSalesOrderTransaction(r.childOrderId, uid);
+  await confirmSalesOrderTransaction(r.childOrderId, uid);
+  await updateDoc(doc(db, 'salesOrders', r.childOrderId), { status: 'shipped', shippedAt: Timestamp.now() }); // sama dengan sales-actions.ts
+  assert.deepEqual(ongkirOpen([await order(r.childOrderId)], [], 0).map((o) => [o.code, o.tag]), [[r.childOrderCode, 'Sisa kirim']]);
+  await completeSalesOrderTransaction(r.childOrderId, uid);
+  assert.equal((await order(r.childOrderId)).status, 'completed');
+  const lines = (await list('journalEntries')).filter((j) => j.refId === r.childOrderId).flatMap((j) => j.lines);
+  const net = (code: string) => lines.filter((l) => l.accountCode === code).reduce((s, l) => s + l.debit - l.credit, 0);
+  assert.deepEqual([net('5100'), net('1110'), lines.reduce((s, l) => s + l.debit - l.credit, 0)], [10000, 0, 0]);
 });
 await test('Sisa order Shopee menjadi Direct Order', async () => {
   const x = await start({ buyerType: 'marketplace', platformChannel: 'Shopee', customerName: '', phoneNumber: '', pickupLogistics: '', pickupDetails: '', addressPhotoUrl: '', paymentMethod: '' as any });
