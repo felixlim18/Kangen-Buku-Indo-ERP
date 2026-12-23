@@ -1,0 +1,102 @@
+/* Accounting Suite: yang khusus halaman ini. Warna, tabel, rincian, dan jendela dari SalesDesktop.css, Freight.css, dan Expenses.css. */
+
+.kbi-ac-step { display: flex; align-items: center; height: 44px; border: 1px solid var(--sd-edge); border-radius: 10px; background: var(--sd-card); }
+.kbi-ac-step button { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 9px; color: var(--sd-ink-2); }
+.kbi-ac-step button:not(:disabled):hover, .kbi-ac-step select:hover { background: var(--sd-hover); }
+.kbi-ac-step button:disabled { opacity: .35; }
+.kbi-sd-theme .kbi-ac-step select { appearance: none; min-width: 128px; height: 42px; padding: 0 6px; border: 0; border-radius: 8px; background: transparent; color: var(--sd-ink); font-size: 13.5px; font-weight: 600; text-align: center; text-align-last: center; cursor: pointer; }
+.dark .kbi-ac-step option { background: #171717; }
+
+.kbi-ac-sw { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.kbi-ac-sw button { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 14px 16px; border: 1px solid var(--sd-edge); border-radius: 14px; background: var(--sd-card); text-align: left; }
+.kbi-ac-sw button:hover { background: var(--sd-row); }
+.kbi-ac-sw button[aria-pressed='true'] { border-color: var(--sd-brand); background: var(--sd-tint); box-shadow: inset 0 0 0 1px var(--sd-brand); }
+.kbi-ac-sw b { font-size: 15px; font-weight: 600; }
+.kbi-ac-sw strong { font-size: 24px; font-weight: 700; letter-spacing: -.02em; line-height: 1.3; }
+.kbi-ac-sw button > span { color: var(--sd-soft); font-size: 12.5px; }
+
+.kbi-ex .kbi-ac-t thead th { padding-block: 13px 8px; }
+.kbi-ex .kbi-ac-t thead .kbi-ac-gt { color: var(--sd-ink); font-size: 15px; font-weight: 600; }
+.kbi-ex .kbi-ac-t tfoot :is(th, td) { background: #faf8f3; font-weight: 600; }
+.dark .kbi-ex .kbi-ac-t tfoot :is(th, td) { background: #1c1c1c; }
+.kbi-ex .kbi-ac-t tfoot td b { font-size: 16px; }
+.kbi-ex .kbi-ac-t tfoot .kbi-sd-sub { font-weight: 400; }
+.kbi-ex .kbi-ac-t b[data-plain] { font-weight: 500; }
+.kbi-ac-name { max-width: 100%; text-align: left; }
+.kbi-ex .kbi-ex-t span.kbi-ac-ph { display: none; }
+@container kbi-sd-list (max-width: 620px) { .kbi-ex .kbi-ex-t span.kbi-ac-ph { display: block; } .kbi-ex .kbi-ac-t th.r:not(.x2) { width: 42% !important; } }
+.kbi-ex-rows > li > :first-child > .kbi-ac-item { overflow-wrap: anywhere; font-weight: 500; }
+.kbi-sd-theme .kbi-ac-all { margin: 4px 0 0 -10px; height: 40px; }
+.kbi-ac-ok { display: flex; align-items: center; gap: 8px; color: var(--sd-ink-2); font-size: 13px; }
+.kbi-ac-ok svg { flex: none; color: var(--sd-green); }
+
+@media (max-width: 767px) {
+  .kbi-fi[data-mobile] .kbi-ac-step { flex: 2 1 45%; height: 48px; border-radius: 12px; }
+  .kbi-sd-theme .kbi-ac-step select { flex: 1; min-width: 0; width: 100%; font-size: 16px !important; }
+  .kbi-sd-theme .kbi-ac-step select { padding: 0; }
+  .kbi-ac-step button { width: 38px; flex: none; }
+  .kbi-ac-word { display: none; }
+  .kbi-fi[data-mobile] .kbi-ac-pdf { flex: 0 1 100px; }
+  .kbi-ac-sw { gap: 8px; }
+  .kbi-ac-sw button { padding: 10px; }
+  .kbi-ac-sw b { font-size: 13px; }
+  .kbi-ac-sw strong { font-size: 18px; }
+  .kbi-ac-cap { display: none; }
+}
+
+/* ===== Jendela uang ===== */
+.kbi-ac-opts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0; padding: 0; border: 0; }
+.kbi-ac-opts label { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border: 1px solid var(--sd-line); border-radius: 10px; cursor: pointer; }
+.kbi-ac-opts label:has(input:checked) { border-color: var(--sd-brand); background: var(--sd-tint); }
+.kbi-ac-opts input { flex: none; width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--sd-solid); }
+.kbi-ac-opts b { display: block; font-weight: 600; }
+.kbi-ac-full { grid-column: 1 / -1; }
+.kbi-ac-split { margin-top: -6px !important; }
+.kbi-ac-split .kbi-sd-link { height: 28px; margin-left: -10px; }
+.kbi-sd-theme .kbi-ac-calc[data-tone='red'] { color: var(--sd-red); }
+
+/* ===== Utang ===== */
+.kbi-ex .kbi-ac-sum { margin-left: auto; font-size: 17px !important; font-weight: 700 !important; }
+.kbi-ac-quiet { color: var(--sd-soft); font-size: 13.5px; }
+
+/* ===== Gaji ===== */
+.kbi-ac-yr { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 10px; padding: 4px 16px 16px; }
+.kbi-ac-yr button { display: flex; flex-direction: column; gap: 2px; min-height: 64px; padding: 10px 12px; border: 1px solid var(--sd-edge); border-radius: 10px; background: var(--sd-card); text-align: left; }
+.kbi-ac-yr button:not(:disabled):hover { background: var(--sd-row); }
+.kbi-ac-yr button[data-state='due'] { border-color: #e3b872; background: #fffaf0; }
+.dark .kbi-ac-yr button[data-state='due'] { border-color: var(--sd-warn-line); background: var(--sd-warn-bg); }
+.kbi-ac-yr button[aria-pressed='true'] { border-color: var(--sd-brand); background: var(--sd-tint); box-shadow: inset 0 0 0 1px var(--sd-brand); }
+.kbi-ac-yr button:disabled { opacity: .45; }
+.kbi-ac-yr b { font-weight: 600; }
+.kbi-ac-yr span { color: var(--sd-soft); font-size: 12.5px; }
+.kbi-ex .kbi-ac-pay { position: sticky; top: 16px; display: flex; flex-direction: column; gap: 14px; padding: 20px 22px; }
+.kbi-ac-pay h2 { font-size: 20px; font-weight: 700; }
+.kbi-ac-pay h2 + p { color: var(--sd-ink-2); }
+.kbi-ac-pay .kbi-sd-in { height: 44px; }
+
+@media (max-width: 767px) {
+  .kbi-ac-opts { grid-template-columns: minmax(0, 1fr); }
+  .kbi-ac-yr { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .kbi-ac-yr button { padding: 10px 9px; }
+  .kbi-ac-yr button b { font-size: 13.5px; }
+  .kbi-ex .kbi-ac-pay { position: static; }
+  .kbi-ex-win .kbi-fi-two > .kbi-ac-full { grid-column: 1 / -1; }
+}
+
+.kbi-ac-word { margin-right: -4px; }
+.kbi-ac-nb, .kbi-ex .kbi-ac-debts td, .kbi-ex .kbi-ac-debts td span, .kbi-ex .kbi-ac-equity td, .kbi-ex .kbi-ac-equity td span { white-space: nowrap; }
+@container kbi-sd-list (max-width: 620px) { .kbi-ex .kbi-ac-debts th.r:last-child { width: 148px !important; } }
+@container kbi-sd-list (max-width: 460px) {
+  .kbi-ex .kbi-ac-equity th.r { width: 98px !important; white-space: nowrap; }
+  .kbi-ex .kbi-ac-equity th, .kbi-ex .kbi-ac-equity td { padding-left: 10px; padding-right: 10px; }
+  .kbi-ex .kbi-ac-dh { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; }
+  .kbi-ex .kbi-ac-dh > p { grid-column: 1; grid-row: 2; }
+  .kbi-ex .kbi-ac-dh > .kbi-ac-sum { grid-column: 2; grid-row: 1; }
+  .kbi-ex .kbi-ac-dh > button { grid-column: 2; grid-row: 2; justify-self: end; }
+}
+
+/* Tablet tegak: daftar dan rincian tidak muat berdampingan, jadi rincian menggantikan daftarnya */
+@media (min-width: 768px) and (max-width: 940px) {
+  .kbi-ex .kbi-sd-body[data-open]:has(.kbi-ac-debts, .kbi-ac-equity, .kbi-ac-t) { grid-template-columns: minmax(0, 1fr); }
+  .kbi-ex .kbi-sd-body[data-open] > .kbi-sd-list:has(.kbi-ac-debts, .kbi-ac-equity, .kbi-ac-t) { display: none; }
+}

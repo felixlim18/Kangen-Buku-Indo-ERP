@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { useAuth } from '../lib/auth-context';
 import { useSettings } from '../lib/use-settings';
+import type { AccountingTab as AccountingSub } from '../lib/accounting';
+import { useDueSalary } from '../lib/use-due-salary';
 import { useLowSupplies } from '../lib/use-low-supplies';
 import {
   LayoutDashboard,
@@ -32,8 +34,8 @@ import { motion, AnimatePresence, useDragControls, useMotionValue, useTransform,
 interface MobileNavProps {
   currentTab: string;
   setTab: (tab: string) => void;
-  activeSubTab: 'cashflow' | 'profit-loss' | 'payroll' | 'partners' | 'prive' | 'neraca' | 'equity-change' | 'utang';
-  setActiveSubTab: (subTab: 'cashflow' | 'profit-loss' | 'payroll' | 'partners' | 'prive' | 'neraca' | 'equity-change' | 'utang') => void;
+  activeSubTab: AccountingSub;
+  setActiveSubTab: (subTab: AccountingSub) => void;
   theme: 'light' | 'dark';
   toggleTheme: () => void;
 }
@@ -123,7 +125,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
 
   const handleNavigate = (
     tab: string,
-    subTab?: 'cashflow' | 'profit-loss' | 'payroll' | 'partners' | 'prive' | 'neraca' | 'equity-change' | 'utang',
+    subTab?: AccountingSub,
     source: 'nav' | 'sheet' = 'sheet'
   ) => {
     setEntryPoint(source);
@@ -154,14 +156,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
       case 'inventory': return 'Stok & Value Buku';
       case 'bank-kas': return 'Bank & Kas';
       case 'financial':
-        if (activeSubTab === 'cashflow') return 'Laporan Arus Kas';
-        if (activeSubTab === 'profit-loss') return 'Laporan Laba Rugi';
-        if (activeSubTab === 'prive') return 'Modal & Prive';
-        if (activeSubTab === 'neraca') return 'Neraca / Balance Sheet';
-        if (activeSubTab === 'equity-change') return 'Perubahan Modal';
-        if (activeSubTab === 'utang') return 'Utang Usaha';
-        if (activeSubTab === 'payroll') return 'Gaji & Payroll';
-        return 'Accounting Suite';
+        return { laporan: 'Laporan Keuangan', modal: 'Modal', utang: 'Utang', gaji: 'Gaji' }[activeSubTab] || 'Accounting Suite';
       case 'coa': return 'Chart of Accounts (CoA)';
       case 'journal': return 'Jurnal Umum';
       case 'ledger-summary': return 'Ringkasan Buku Besar';
@@ -221,14 +216,12 @@ export const MobileNav: React.FC<MobileNavProps> = ({
     { id: 'amortisasi', label: 'Amortisasi', icon: Receipt, tone: 't-gold' },
   ].filter((s) => hasPerm(s.id)).filter((s) => matches(s.label));
 
-  const laporanKeuangan = [
-    { id: 'cashflow', label: 'Arus Kas', emoji: '📂' },
-    { id: 'profit-loss', label: 'Laba Rugi', emoji: '📊' },
-    { id: 'prive', label: 'Modal & Prive', emoji: '💸' },
-    { id: 'neraca', label: 'Neraca', emoji: '🏛️' },
-    { id: 'equity-change', label: 'Perubahan Modal', emoji: '📈' },
-    { id: 'utang', label: 'Utang Usaha', emoji: '💳' },
-    { id: 'payroll', label: 'Payroll', emoji: '💵', permKey: 'financial.payroll' },
+  const dueSalary = useDueSalary(hasPerm('financial') && hasPerm('financial.payroll'));
+  const accounting = [
+    { id: 'laporan' as const, label: 'Laporan Keuangan', emoji: '📊' },
+    { id: 'modal' as const, label: 'Modal', emoji: '💸' },
+    { id: 'utang' as const, label: 'Utang', emoji: '💳' },
+    { id: 'gaji' as const, label: 'Gaji', emoji: '💵', permKey: 'financial.payroll' },
   ].filter((s) => (s.permKey ? hasPerm(s.permKey) : true)).filter((s) => matches(s.label));
 
   const doubleEntry = [
@@ -250,7 +243,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
 
   const nothingFound =
     !heroCatalog && !heroFreight && operasional.length === 0 && biaya.length === 0 &&
-    transaksi.length === 0 && laporanKeuangan.length === 0 && doubleEntry.length === 0 &&
+    transaksi.length === 0 && accounting.length === 0 && doubleEntry.length === 0 &&
     !showLaporan && !showUsers && !showCsAi && !showSettings;
 
   const dockTouchStartX = React.useRef(0);
@@ -625,25 +618,25 @@ export const MobileNav: React.FC<MobileNavProps> = ({
                 </div>
               )}
 
-              {/* Accounting Suite — Laporan Keuangan */}
-              {hasPerm('financial') && laporanKeuangan.length > 0 && (
+              {/* Accounting Suite */}
+              {hasPerm('financial') && accounting.length > 0 && (
                 <div>
                   <div className="kbi-msheet__legend">
                     <DollarSign className="w-3.5 h-3.5" />
-                    Laporan Keuangan
+                    Accounting Suite
                   </div>
                   <div className="kbi-msheet__grid">
-                    {laporanKeuangan.map((sub) => {
+                    {accounting.map((sub) => {
                       const isActive = currentTab === 'financial' && activeSubTab === sub.id;
                       return (
                         <button
                           key={sub.id}
                           type="button"
-                          onClick={() => handleNavigate('financial', sub.id as any)}
+                          onClick={() => handleNavigate('financial', sub.id)}
                           className={`kbi-mtile t-forest ${isActive ? 'is-active' : ''}`}
                         >
                           <span className="kbi-mtile__glyph">{sub.emoji}</span>
-                          <span className="kbi-mtile__label">{sub.label}</span>
+                          <span className="kbi-mtile__label">{sub.label}{sub.id === 'gaji' && dueSalary > 0 && <span className="ml-1.5 px-1.5 rounded-full bg-amber-100 dark:bg-amber-950 text-amber-900 dark:text-amber-200 text-[11px] font-semibold font-numeric" aria-label={`${dueSalary} bulan belum dibayar`}>{dueSalary}</span>}</span>
                         </button>
                       );
                     })}

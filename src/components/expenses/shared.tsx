@@ -84,10 +84,11 @@ export type ExpenseTab = 'iklan' | 'ongkir' | 'beban-lainnya';
 export const EXPENSE_TABS: [ExpenseTab, string][] = [['iklan', 'Iklan'], ['ongkir', 'Ongkir'], ['beban-lainnya', 'Beban']];
 export interface ExpensePageProps { setTab?: (tab: string) => void; can?: (tab: string) => boolean }
 
-export const Page: React.FC<{ title: string; sub: React.ReactNode; actions?: React.ReactNode; tab?: ExpenseTab; mobile: boolean; children: React.ReactNode } & ExpensePageProps> = ({ title, sub, actions, tab, mobile, setTab, can, children }) => {
+export const Page: React.FC<{ title: string; sub: React.ReactNode; actions?: React.ReactNode; tab?: ExpenseTab; /** Tombol antar halaman punya kelompok lain, hanya di HP */ nav?: React.ReactNode; mobile: boolean; children: React.ReactNode } & ExpensePageProps> = ({ title, sub, actions, tab, nav, mobile, setTab, can, children }) => {
   const tabs = EXPENSE_TABS.filter(([k]) => k === tab || !can || can(k));
   return (
     <div className="kbi-sd kbi-sd-theme kbi-fi kbi-ex" data-mobile={mobile || undefined}>
+      {mobile && nav}
       {/* Di desktop ketiganya ada di menu samping */}
       {mobile && tab && setTab && tabs.length > 1 && (
         <nav className="kbi-ex-tabs" aria-label="Expenses">
