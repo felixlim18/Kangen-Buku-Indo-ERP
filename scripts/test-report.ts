@@ -5,7 +5,7 @@ import {
   adsOf, bucketsOf, cashOf, channelOf, counts, groupOf, goodsOf, lossOf, monthsOf, ongkirBySo, ordersIn, periodOf, plOf, poSpeedOf,
   seriesOf, slowOf, soSpeedOf, splitEmpty, statusOf, stuckOf, targetOf, topBooks, totalsOf,
 } from '../src/lib/report';
-import { byDay, clock, fromLog, hoursOf, needsCheck, NO_ACT_FILTER, passes, peopleOf } from '../src/lib/activity-view';
+import { accountsOf, byDay, clock, fromLog, hoursOf, needsCheck, NO_ACT_FILTER, passes, peopleOf, whoOf, withNames } from '../src/lib/activity-view';
 
 let failed = 0;
 const test = (name: string, fn: () => void) => {
@@ -222,6 +222,17 @@ test('kegiatan: perlu dicek, saringan, jam ramai, per orang', () => {
   assert.deepEqual([clock(ani.start), clock(ani.end)], ['08:35', '13:25']);
   assert.equal(budi.check, 2);
   assert.deepEqual(byDay(acts).map((d) => [d.day, d.acts.length]), [['2026-12-21', 3], ['2026-12-20', 2]]);
+});
+test('kegiatan: akun tanpa kegiatan tetap tampil di Siapa', () => {
+  const accounts = accountsOf([
+    { id: 'felix@x', data: { displayName: 'Felix', status: 'aktif' } }, { id: 'admin@x', data: { displayName: 'Admin' } }, { id: 'lama@x', data: { displayName: 'Lama', status: 'nonaktif' } },
+  ]);
+  assert.deepEqual(accounts.map((a) => a.name), ['Admin', 'Felix']);
+  const acts = withNames([fromLog('1', { timestamp: ts('2026-12-24', 0), userEmail: 'Felix@x', userDisplayName: 'felix@x', action: 'UPDATE', entityType: 'PARTNER' })], accounts);
+  assert.equal(acts[0].name, 'Felix');
+  assert.deepEqual(whoOf(peopleOf(acts), accounts), [{ email: 'felix@x', name: 'Felix' }, { email: 'admin@x', name: 'Admin' }]);
+  // Akun yang sudah dihapus atau nonaktif tapi punya kegiatan tetap ada
+  assert.deepEqual(whoOf([{ email: 'lama@x', name: 'Lama' }], accounts).map((a) => a.name), ['Lama', 'Admin', 'Felix']);
 });
 
 if (failed) { console.log(`\n${failed} gagal`); process.exit(1); }
