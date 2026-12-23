@@ -25,9 +25,11 @@ const nextProductId = (books: Book[]): string => {
 export async function createCatalogBook(
   payload: Omit<Book, 'id' | 'productId' | 'createdAt'>,
   existingBooks: Book[],
+  /** Product ID dari file impor; kosong = dibuat otomatis */
+  productId = '',
 ): Promise<Book> {
   const bookId = doc(collection(db, 'catalog')).id;
-  const book = { ...payload, id: bookId, productId: nextProductId(existingBooks), createdAt: Timestamp.now() } as Book;
+  const book = { ...payload, id: bookId, productId: productId || nextProductId(existingBooks), createdAt: Timestamp.now() } as Book;
   await setDoc(doc(db, 'catalog', bookId), book);
   await setDoc(doc(db, 'inventory', bookId), {
     bookId,

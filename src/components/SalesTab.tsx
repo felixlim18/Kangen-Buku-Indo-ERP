@@ -1742,10 +1742,10 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
     }
   }, [availableLogistics, pickupLogistics, editingOrder]);
 
-  const matchingBooks = bookSearch.trim().length >= 1 ? books.filter(b =>
+  const matchingBooks = bookSearch.trim().length >= 1 ? books.filter(b => b.isActive !== false && (
     b.bookNameLower?.includes(bookSearch.toLowerCase()) ||
     b.author?.toLowerCase().includes(bookSearch.toLowerCase())
-  ) : [];
+  )) : [];
 
   // Baris draft Tarik Shopee yang bukunya belum cocok dan sedang dicocokkan lewat kotak cari buku:
   // buku yang dipilih berikutnya menggantikan baris itu (qty & ID Shopee tetap), bukan menambah baris baru.
