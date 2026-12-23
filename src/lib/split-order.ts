@@ -41,8 +41,14 @@ export const leftOutText = (it: SalesOrderItem, o: SalesOrder): string =>
     : it.markedTertinggal && o.childOrderIds?.length ? 'Pindah ke order baru'
     : it.markedRefund ? 'Di-refund' : it.markedTertinggal ? 'Tidak ikut dikirim' : '';
 
-/** Sisa kirim sebagian NT$ 0: uangnya ditagih di SO awal */
-export const billedOnParent = (o: SalesOrder): boolean => !!o.parentOrderId && !((o.totalPrice || 0) > 0);
+/** Kode SO barunya mengikuti SO induk: #S261222011-SISA, lalu -SISA2 */
+export const splitBase = (raw?: string): string => `${code(raw).slice(1).replace(/-SISA\d*$/, '')}-SISA`;
+export const splitCode = (raw: string | undefined, taken: Iterable<string>): string => {
+  const used = new Set([...taken].map(code)), base = code(splitBase(raw));
+  let n = 1;
+  while (used.has(n > 1 ? `${base}${n}` : base)) n++;
+  return n > 1 ? `${base}${n}` : base;
+};
 
 // ===================================================================== Membagi
 export interface SplitPlan {
@@ -76,7 +82,8 @@ export const planSplit = (o: SalesOrder, bookIds: string[], pricing: SplitPricin
       // Sisa order Shopee tidak dikirim lewat Shopee: jadi Direct Order, dan data kirimnya diisi di form
       platformOrder: market ? '' : o.platformOrder || '', orderType: market ? '' : o.orderType || '',
       buyerType: isResellerOrder(o) ? 'reseller' : 'langsung',
-      paymentMethod: market ? (separate ? 'COD' : 'Transfer') : o.paymentMethod || 'Transfer',
+      // NT$ 0 tidak ditagih. Disimpan sebagai Transfer seperti kirim ulang, jadi ongkirnya masuk Ongkir Transfer
+      paymentMethod: !separate ? 'Transfer' : market ? 'COD' : o.paymentMethod || 'Transfer',
       partnerId: o.partnerId, partnerName: o.partnerName, komisiMode: o.komisiMode, komisiValue: o.komisiValue,
       items: moved.map((it) => (separate ? { ...it } : { ...it, unitPrice: 0, lineTotal: 0 })),
       subtotal: cents, discount: 0, totalPrice: cents, splitPricingMode: pricing,

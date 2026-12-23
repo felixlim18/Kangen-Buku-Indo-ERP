@@ -3,7 +3,7 @@
 import type { SalesOrder } from '../types';
 import type { Kas } from './bank-kas';
 import { getOrderDateMs, getReturnedDateMs, getShippedDateMs, getTimestampMs } from './order-dates';
-import { isKu, isSk, isUnbilled, isWaitingReturn } from './wrong-ship';
+import { billedOnParent, isKu, isSk, isUnbilled, isWaitingReturn } from './wrong-ship';
 import { dayKey, dayText, hppOf, isBatal, monthName, nominalOf, shiftMonth } from './report';
 import { getOrderResi } from './sales-queue';
 import { displayCode, displayName } from './sales-row-view';
@@ -106,7 +106,7 @@ export interface OngkirRow {
   docNo: string;
   soId: string;
   code: string; who: string; kurir: string; resi: string;
-  /** Ongkir karena salah kirim */
+  /** Ongkir karena salah kirim atau kirim sebagian */
   tag?: string;
   ms: number;
   /** Nominal yang sudah pernah diisi, sen */
@@ -129,10 +129,10 @@ export const ongkirSince = (config: Record<string, { enabledAt?: string }> | und
   return all.length ? Math.min(...all) : now - 30 * DAY;
 };
 
-/** Ongkir yang ditanggung toko: order Transfer, kirim ulang, dan buku salah kirim yang ongkir returnnya dicatat (sesudah resinya diisi) */
+/** Ongkir yang ditanggung toko: order Transfer, kirim ulang, sisa kirim sebagian NT$ 0, dan buku salah kirim yang ongkir returnnya dicatat (sesudah resinya diisi) */
 const hasOngkir = (o: SalesOrder): boolean => {
   if (isSk(o)) return !!o.returnShipping && !isWaitingReturn(o) && (o.status === 'returned' || (o.status === 'cancelled' && o.precedingStatus === 'returned'));
-  return (o.paymentMethod === 'Transfer' || isKu(o)) && ['shipped', 'completed', 'returned'].includes(o.status);
+  return (o.paymentMethod === 'Transfer' || isKu(o) || (billedOnParent(o) && o.needsData !== undefined)) && ['shipped', 'completed', 'returned'].includes(o.status);
 };
 
 /** Order Transfer yang sudah dikirim dan ongkirnya belum dibayar, ditambah catatan manual yang belum dibayar. Yang terbaru di atas. */
@@ -152,7 +152,7 @@ export const ongkirOpen = (orders: SalesOrder[], entries: any[], since: number):
     rows.push({
       id: e?.id || `ok_auto_${o.id}`, saved: !!e, docNo: e?.docNo || '', soId: o.id, code: displayCode(o), who: displayName(o),
       kurir: o.pickupLogistics || o.platformOrder || '', resi: getOrderResi(o), ms, cents: e ? ongkirCents(e) : 0,
-      ...(isUnbilled(o) ? { tag: isSk(o) ? 'Ongkir return' : 'Kirim ulang' } : {}),
+      ...(isUnbilled(o) ? { tag: isSk(o) ? 'Ongkir return' : 'Kirim ulang' } : billedOnParent(o) ? { tag: 'Sisa kirim' } : {}),
     });
   }
   for (const e of entries) {

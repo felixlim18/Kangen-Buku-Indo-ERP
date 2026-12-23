@@ -11,8 +11,8 @@ import {
 import {
   getKemasItems, getOrderResi, getResiSource, hasUnmatchedBook, isLateShipped, shippedAge, type GroupKey, type MissingBook, type QueueEntry,
 } from './sales-queue';
-import { billedOnParent, canUndoSplit, listText, missingData } from './split-order';
-import { isKu, isSk, isUnbilled, isWaitingReturn, startBlock, wrongShipTag, type TagTone } from './wrong-ship';
+import { canUndoSplit, listText, missingData } from './split-order';
+import { isKu, isSk, isUnbilled, isWaitingReturn, startBlock, unbilledText, wrongShipTag, type TagTone } from './wrong-ship';
 
 export type Tone = 'ink' | 'soft' | 'amber' | 'red' | 'green';
 
@@ -159,8 +159,8 @@ const iopenText = (o: SalesOrder): string => {
   return state === 'running' ? 'iOPEN diproses' : state === 'unknown' ? 'iOPEN perlu dicek' : 'iOPEN gagal';
 };
 
-const payment = (o: SalesOrder, unpaid: boolean): string => isUnbilled(o) ? 'Tidak ditagih' : billedOnParent(o) ? 'Ditagih di order awal' :
-  o.paymentMethod === 'Transfer' ? (unpaid ? 'Belum lunas' : 'Transfer lunas') : o.paymentMethod || '';
+const payment = (o: SalesOrder, unpaid: boolean): string => unbilledText(o) || (
+  o.paymentMethod === 'Transfer' ? (unpaid ? 'Belum lunas' : 'Transfer lunas') : o.paymentMethod || '');
 
 /** Sisa tagihan Transfer, dalam sen */
 const leftToPay = (o: SalesOrder): number => Math.max(0, (o.totalPrice || 0) - (o.amountPaid || 0));
@@ -203,7 +203,9 @@ export const rowText = ({ order: o, group, entry }: Row, { courier, unpaidTransf
     case 'lengkapi': {
       const empty = missingData(o);
       info = empty.length ? `Belum ada ${listText(empty)}` : 'Periksa datanya';
-      infoTone = 'amber'; sub = `sisa dari #${(o.parentOrderCode || '').replace(/^#+/, '')}`;
+      infoTone = 'amber'; sub = `dipesan ${ordered}`;
+      // SO sisa dari sebelum ada kode -SISA
+      if (!/-SISA\d*$/.test(o.orderCode || '')) sub = `sisa dari #${(o.parentOrderCode || '').replace(/^#+/, '')}`;
       break;
     }
     case 'transfer': {
@@ -326,8 +328,6 @@ export const orderFacts = ({ order: o, group, entry }: Row, courier: string, now
     { label: 'Tertahan', value: group === 'hold' ? holdText(o, entry, now) : '' },
     { label: 'Minta dikirim', value: group === 'hold' && entry?.hold === 'date' ? '' : askedDate(o, now) },
     { label: 'Catatan', value: (o.customerNote || '').trim() },
-    { label: 'Bagian dari', value: o.parentOrderCode ? `#${o.parentOrderCode.replace(/^#+/, '')}` : '' },
-    { label: 'Sisanya di', value: (o.childOrderCodes || []).map((c) => `#${c.replace(/^#+/, '')}`).join(', ') },
   ].filter((f) => f.value);
 };
 

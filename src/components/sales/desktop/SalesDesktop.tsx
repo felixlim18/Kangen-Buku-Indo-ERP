@@ -679,10 +679,6 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
           stockReady={stock === 'ready'} canShip={stock === 'ready' && canShipNow(detailRow.order, stockOf)} isOwner={props.isOwner} author={props.authorOf(detailRow.order)}
           bankAccount={props.bankAccount} coverOfBook={(id) => covers.get(id) || ''} busy={busyOf(detailRow.order.id)} menuOpen={menu === 'detail'} covered={props.windowOpen}
           onWrong={openWrong} onOpenOrder={openOther} onCopy={copy} onPreview={props.onPreview} onClose={() => { setMenu(''); props.onCloseDetail(); }}
-          onOpenCode={(code) => {
-            const other = orders.find((o) => displayCode(o) === `#${code.replace(/^#+/, '')}`);
-            if (other) props.onWindow('detail', other); else setToast({ text: `Order ${code} tidak ditemukan`, error: true });
-          }}
         />
       )}
       {props.form && (

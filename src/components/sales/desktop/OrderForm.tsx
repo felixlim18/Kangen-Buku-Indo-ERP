@@ -2,7 +2,7 @@
 // SalesTab (dipakai juga oleh form di HP); komponen ini memegang tampilan, pembeli lama, dan pemeriksaan sebelum simpan.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, Loader2, Minus, Plus, Search, X } from 'lucide-react';
-import { isKu, itemNote } from '../../../lib/wrong-ship';
+import { isKu, itemNote, billedOnParent, tagCode } from '../../../lib/wrong-ship';
 import type { Book, BusinessPartner, SalesOrder, SalesOrderItem } from '../../../types';
 import { isUnpaidTransferOrder } from '../../../lib/db-helpers';
 import { formatNTDShort } from '../../../lib/decimal-utils';
@@ -142,6 +142,7 @@ export const OrderForm: React.FC<OrderFormProps> = (props) => {
   const locked = lock === 'all';
   const processed = lock !== 'none';
   const resend = !!editing && isKu(editing); // kirim ulang tidak ditagih: buku, harga, dan bayarnya tidak diubah di sini
+  const noBill = resend ? 'Tidak ditagih, kirim ulang' : editing && billedOnParent({ ...editing, totalPrice: money.total }) ? 'Ditagih di SO induk' : '';
   const fixed = processed || resend; // buku dan harga
   const [tried, setTried] = useState(false);
   const [asking, setAsking] = useState(false);
@@ -393,8 +394,8 @@ export const OrderForm: React.FC<OrderFormProps> = (props) => {
               </div>
               <div className="kbi-sd-field">
                 <span className="kbi-sd-lab">Bayar</span>
-                {resend
-                  ? <input className="kbi-sd-in" aria-label="Bayar" disabled value="Tidak ditagih, kirim ulang" />
+                {noBill
+                  ? <input className="kbi-sd-in" aria-label="Bayar" disabled value={noBill} title={resend ? undefined : `Sudah termasuk di ${tagCode(editing!.parentOrderCode)}`} />
                   : <Segments label="Bayar" options={[['COD', 'COD'], ['Transfer', 'Transfer']]} value={v.payment} onPick={set.payment} />}
               </div>
               <Field id="kbi-sd-store" label={store.label} wide={tall ? 3 : undefined} error={errorOf('store')}>

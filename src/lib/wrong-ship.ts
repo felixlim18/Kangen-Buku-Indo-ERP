@@ -16,6 +16,10 @@ export const isSk = (o: Maybe): boolean => roleOf(o) === 'sk';
 export const isKu = (o: Maybe): boolean => roleOf(o) === 'ku';
 /** SO yang tidak pernah ditagih ke pembeli dan bukan order baru */
 export const isUnbilled = (o: Maybe): boolean => isSk(o) || isKu(o);
+/** Sisa kirim sebagian NT$ 0: uangnya sudah termasuk di SO induk */
+export const billedOnParent = (o: Pick<SalesOrder, 'parentOrderId' | 'totalPrice'> | null | undefined): boolean => !!o?.parentOrderId && !((o.totalPrice || 0) > 0);
+/** Pengganti metode bayar untuk SO yang tidak ditagih, atau '' */
+export const unbilledText = (o: SalesOrder): string => (isUnbilled(o) ? 'Tidak ditagih' : billedOnParent(o) ? 'Ditagih di SO induk' : '');
 /** -SK yang nomor order dan resi returnnya belum diisi: disimpan sebagai Dikirim, tampil di Pending */
 export const isWaitingReturn = (o: (Maybe & { status?: string }) | null | undefined): boolean => isSk(o) && (o as any)?.status === 'shipped';
 
@@ -376,7 +380,11 @@ export const wrongShipTag = (o: SalesOrder): { text: string; tone: TagTone } | n
     case 'bl': return { text: 'Beli lagi', tone: 'green' };
   }
   const ws = o.wrongShip;
-  if (!ws) return null;
+  if (!ws) {
+    if (o.parentOrderId) return { text: 'Sisa kirim', tone: 'blue' };
+    const split = !!o.childOrderIds?.length && (o.items || []).some((it) => it.markedTertinggal && !it.tertinggalCancelled && !it.sentVia && !it.chargeOnly);
+    return split ? { text: 'Dikirim sebagian', tone: 'amber' } : null;
+  }
   if (ws.choice === 'return') return ws.returned ? { text: 'Buku sudah kembali', tone: 'green' } : { text: 'Menunggu buku kembali', tone: 'amber' };
   return { text: ws.choice === 'gift' ? 'Ada gift' : 'Buku diganti', tone: 'amber' };
 };
@@ -398,6 +406,8 @@ export const eventText = (ws: Pick<WrongShip, 'choice' | 'wanted' | 'sent' | 'ku
 export const relatedOrders = (o: SalesOrder, find: Find): SalesOrder[] => {
   const home = o.wrongShipOf ? find(o.wrongShipOf.id) : o;
   const ids = [...(home && home.id !== o.id ? [home.id] : []), ...(home ? eventsOf(home).flatMap((w) => [w.sk, w.ku, w.bl]) : []).flatMap((r) => (r ? [r.id] : [])), ...eventsOf(o).flatMap((w) => [w.sk, w.ku, w.bl]).flatMap((r) => (r ? [r.id] : []))];
+  if (o.parentOrderId) ids.unshift(o.parentOrderId);
+  ids.push(...(o.childOrderIds || []));
   return [...new Set(ids)].filter((id) => id !== o.id).flatMap((id) => { const so = find(id); return so ? [so] : []; });
 };
 

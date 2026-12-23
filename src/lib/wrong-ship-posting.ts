@@ -5,6 +5,7 @@ import { collection, doc, getDoc, getDocs, query, runTransaction, Timestamp, whe
 import type { ExtraBill, SalesOrder, SalesOrderItem, WrongShip } from '../types';
 import { logActivity } from './activity-logger';
 import { toLocalDateStr } from './date-utils';
+import { codesLike } from './db-helpers';
 import { at, assertOpen } from './expense-posting';
 import { db } from './firebase';
 import { AUTO_ACCOUNTS, ensureAutoAccountExists } from './journalAuto';
@@ -51,11 +52,6 @@ const costsOf = async (bookIds: string[]): Promise<Map<string, number>> => {
     out.set(id, getMovingAverageLandedCost(id, pos, journals, ledgers, orders, freights, inv?.initialStock || 0, inv?.movingAverageCost || 0) || inv?.movingAverageCost || 0);
   }
   return out;
-};
-const codesLike = async (code: string): Promise<string[]> => {
-  const root = rootCode(code);
-  const lists = await Promise.all(['#', ''].map((p) => getDocs(query(collection(db, 'salesOrders'), where('orderCode', '>=', `${p}${root}`), where('orderCode', '<=', `${p}${root}\uf8ff`)))));
-  return lists.flatMap((s) => s.docs.map((d) => d.data().orderCode));
 };
 
 // ===================================================================== SO baru
@@ -200,7 +196,7 @@ export interface SaveOptions {
 export interface Saved { created: SalesOrder[]; bill: ExtraBill | null }
 
 const build = async (live: SalesOrder, body: Body, input: WrongShipInput, o: SaveOptions, old: WrongShip | null): Promise<{ plan: WrongShipPlan; ws: WrongShip; create: SalesOrder[]; drop: Child[] }> => {
-  const code = tagCode(live.orderCode), taken = await codesLike(live.orderCode);
+  const code = tagCode(live.orderCode), taken = await codesLike(rootCode(live.orderCode));
   const buy = input.choice === 'buy', keepKu = !buy && old?.ku ? old.ku : null;
   const plan = planWrongShip(body, input, buy ? '' : keepKu?.code || freeCode(code, 'ku', taken)), create: SalesOrder[] = [];
   const make = (role: 'sk' | 'ku' | 'bl', p: PlannedOrder | null) => {
@@ -273,7 +269,7 @@ export async function cancelWrongShip(order: SalesOrder, uid: string, physical?:
 export async function createBuyAgain(order: SalesOrder, o: Pick<SaveOptions, 'uid' | 'pay'>): Promise<SalesOrder> {
   const live = await read(order.id), ws = live.wrongShip;
   if (!ws || ws.choice !== 'buy') throw new Error(CHANGED);
-  const so = newOrder(live, 'bl', freeCode(live.orderCode, 'bl', await codesLike(live.orderCode)), planBuyAgain(ws, live.platformFee), o.uid, o);
+  const so = newOrder(live, 'bl', freeCode(live.orderCode, 'bl', await codesLike(rootCode(live.orderCode))), planBuyAgain(ws, live.platformFee), o.uid, o);
   await runTransaction(db, async (tx) => {
     const now = (await tx.get(soRef(live.id))).data() as SalesOrder | undefined;
     if (!now?.wrongShip || now.wrongShip.id !== ws.id || now.wrongShip.choice !== 'buy') throw new Error(CHANGED);

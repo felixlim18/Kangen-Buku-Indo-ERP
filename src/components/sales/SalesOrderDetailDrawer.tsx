@@ -28,7 +28,7 @@ import { nominalNote } from '../../lib/receivables';
 import { getEffectiveOrderLogistics } from '../../lib/sales-logistics-utils';
 import { getKemasItems, isPendingOrder } from '../../lib/sales-queue';
 import { canUndoSplit } from '../../lib/split-order';
-import { isKu, isSk, isUnbilled, isWaitingReturn, itemNote, startBlock } from '../../lib/wrong-ship';
+import { isKu, isSk, isWaitingReturn, itemNote, startBlock, unbilledText } from '../../lib/wrong-ship';
 import { WrongTag } from './wrong-ship/WrongShipPart';
 
 interface SalesOrderDetailDrawerProps {
@@ -172,7 +172,7 @@ export const SalesOrderDetailDrawer: React.FC<SalesOrderDetailDrawerProps> = ({
   const phoneFormatted = order.phoneNumber?.trim() || '–';
   const logisticsFormatted = getEffectiveOrderLogistics(order, availableLogistics, '–');
   const pickupDetailsFormatted = order.pickupDetails?.trim() || '–';
-  const paymentMethodFormatted = isUnbilled(order) ? 'Tidak ditagih' : order.paymentMethod?.trim() || '–';
+  const paymentMethodFormatted = unbilledText(order) || order.paymentMethod?.trim() || '–';
   const platformOrderFormatted = order.platformOrder?.trim() || '–';
   const sumberCampaignFormatted = order.orderType?.trim() || '–';
   const orderNumberFormatted = order.orderNumber?.trim() || '–';

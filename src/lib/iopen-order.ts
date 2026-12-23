@@ -2,7 +2,7 @@
 // di toko iOPEN Mall sendiri (mall.iopenmall.tw/050497) lewat extension KBI, lalu 訂單編號 diisi ke SO.
 // Modul ini murni (tanpa Firebase) supaya aturan data bisa diuji: scripts/test-iopen-order.ts.
 
-import { isUnbilled } from './wrong-ship';
+import { billedOnParent, isUnbilled } from './wrong-ship';
 
 export interface IopenOrderStore {
   /** 6 digit 門市店號, kalau ada di Kode Toko / Alamat */
@@ -44,9 +44,6 @@ const logisticsKey = (v: unknown) => {
   return k === '711' || k === 'seveneleven' || k === '統一超商' ? '7eleven' : k;
 };
 
-/** Sisa kirim sebagian yang nilainya tetap ditagih di SO awal: tidak ada uang yang ditagih lewat iOPEN */
-const isFreeRest = (o: any): boolean => !!o.parentOrderId && !((o.totalPrice || 0) > 0);
-
 /**
  * Syarat data SO (tanpa syarat waktu/aktif fitur): Direct Order, 7-Eleven, COD, Nomor Order kosong, Pending.
  * SO Draft (isDraft, mis. buatan AI CS dari chat LINE) tidak pernah diproses: harus disimpan owner dulu jadi Pending.
@@ -55,7 +52,7 @@ export const isIopenOrderCandidate = (o: any): boolean =>
   !!o &&
   !isUnbilled(o) &&
   !o.needsData &&
-  !isFreeRest(o) &&
+  !billedOnParent(o) &&
   o.buyerType === 'langsung' &&
   logisticsKey(o.pickupLogistics) === '7eleven' &&
   o.paymentMethod === 'COD' &&
@@ -71,11 +68,11 @@ export const iopenOrderBlockReason = (o: any): string | null => {
   if (isUnbilled(o)) return 'Kirim ulang tidak ditagih';
   if (!o || o.buyerType !== 'langsung') return 'Bukan Direct Order';
   if (logisticsKey(o.pickupLogistics) !== '7eleven') return 'Pengiriman bukan 7-Eleven';
+  if (billedOnParent(o)) return 'Nilainya NT$ 0, ditagih di SO induk';
   if (o.paymentMethod !== 'COD') return 'Pembayaran bukan COD';
   if (o.status && o.status !== 'draft') return 'Status SO bukan Pending';
   if (o.isDraft) return 'SO masih Draft, simpan dulu jadi Pending';
   if (o.needsData) return 'Lengkapi datanya dulu';
-  if (isFreeRest(o)) return 'Nilainya NT$ 0, ditagih di SO awal';
   return null;
 };
 

@@ -5,8 +5,8 @@ import { AUTO_SHIP_LABELS } from './auto-ship';
 import { isIopenManualCandidate } from './iopen-order';
 import { ageDays, getOrderDateMs, getShippedDateMs, getTimestampMs, isShippingDateFuture, shortDate } from './order-dates';
 import { getKemasItems, getOrderResi, getResiSource, isMarketplaceOrder, isPendingOrder, isResellerOrder, type MissingBook } from './sales-queue';
-import { billedOnParent, listText as list, missingData } from './split-order';
-import { isKu, isSk, isUnbilled, tagCode } from './wrong-ship';
+import { listText as list, missingData } from './split-order';
+import { isKu, isSk, isUnbilled, tagCode, unbilledText } from './wrong-ship';
 import { askedDate, draftIssue, mainAction, menuActions, orderSteps, type ActionOptions, type Row, type RowAction, type Step } from './sales-row-view';
 
 export { isMarketplaceOrder, isResellerOrder };
@@ -155,7 +155,7 @@ export interface DetailFact {
   soft?: boolean;
   tone?: 'red' | 'amber';
   /** Tombol selain Salin */
-  open?: { label: string; photo?: string; orderCode?: string };
+  open?: { label: string; photo: string };
 }
 
 export interface FactGroup {
@@ -197,8 +197,6 @@ export const detailFacts = (o: SalesOrder, { courier, unpaidTransfer, bankAccoun
   const resiFact: DetailFact = resi ? copyable('Nomor resi', resi)
     : { label: 'Nomor resi', value: waitingResi && source ? `Diambil dari ${AUTO_SHIP_LABELS[source].site} setelah dikemas` : '', soft: true };
   const links: DetailFact[] = [
-    ...(o.parentOrderCode ? [{ label: 'Bagian dari', value: `#${o.parentOrderCode.replace(/^#/, '')}`, num: true, open: { label: 'Buka', orderCode: o.parentOrderCode } }] : []),
-    ...(o.childOrderCodes || []).map((code) => ({ label: 'Sisanya di', value: `#${code.replace(/^#/, '')}`, num: true, open: { label: 'Buka', orderCode: code } })),
   ];
   const tail: DetailFact[] = [
     { label: 'Minta dikirim', value: askedDate(o, now) },
@@ -231,7 +229,7 @@ export const detailFacts = (o: SalesOrder, { courier, unpaidTransfer, bankAccoun
         copyable('Nomor order', text(o.orderNumber)),
         ...[iopenFact(o)].filter((f): f is DetailFact => !!f),
         copyable('Nama akun', text(o.customerName) ? account : '', false),
-        { label: 'Bayar', value: isKu(o) ? 'Tidak ditagih, kirim ulang' : isSk(o) ? 'Tidak ditagih' : billedOnParent(o) ? 'Ditagih di order awal' : o.paymentMethod === 'Transfer' ? (unpaidTransfer ? 'Transfer, belum lunas' : 'Transfer, lunas') : text(o.paymentMethod), tone: unpaidTransfer ? 'amber' : undefined },
+        { label: 'Bayar', value: isKu(o) ? 'Tidak ditagih, kirim ulang' : unbilledText(o) ? unbilledText(o) : o.paymentMethod === 'Transfer' ? (unpaidTransfer ? 'Transfer, belum lunas' : 'Transfer, lunas') : text(o.paymentMethod), tone: unpaidTransfer ? 'amber' : undefined },
         { label: 'Platform order', value: text(o.platformOrder) },
         { label: 'Campaign', value: text(o.orderType) },
         ...tail,
