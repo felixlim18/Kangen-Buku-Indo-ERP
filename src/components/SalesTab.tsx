@@ -62,6 +62,7 @@ import type { FilterModel } from './sales/desktop/FilterPanel';
 import { SalesDesktop, type OrderWindow, type SalesDesktopProps } from './sales/desktop/SalesDesktop';
 import { phoneDigits } from '../lib/order-buyers';
 import { displayCode } from '../lib/sales-row-view';
+import { partnerCommission } from '../lib/order-form';
 import { ShipWindow, SplitWindow } from './sales/desktop/ShipWindows';
 import { InvoiceFrame, ImportWindow } from './sales/desktop/SmallWindows';
 import { CompleteWindow, DeleteWindow, KemasWindow, PickedUpWindow, PreKemasWindow, RevertWindow, ReturnWindow } from './sales/desktop/ConfirmWindows';
@@ -7402,7 +7403,7 @@ createPortal(
               {buyerType === 'reseller' && selectedPartner && (
                 <div className="kbi-so-summary-row" style={{ color: '#6B4C9A', fontWeight: 600 }}>
                   <span>Estimasi Komisi Partner</span>
-                  <span className="val">{formatNTD((cartTotalPrice * selectedPartner.profitSharePercent) / 100)} ({selectedPartner.profitSharePercent}%)</span>
+                  <span className="val">{formatNTD(partnerCommission(partners.find(p => p.id === selectedPartner.id), cartItems).cents)}</span>
                 </div>
               )}
               <div className="kbi-so-grand-total-row">

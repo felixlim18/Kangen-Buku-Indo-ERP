@@ -3,7 +3,10 @@ import { useAuth } from '../lib/auth-context';
 import { useSettings } from '../lib/use-settings';
 import { motion, AnimatePresence } from 'motion/react';
 
+import { useLowSupplies } from '../lib/use-low-supplies';
+
 const LAPORAN_IDS = ['daily-report', 'report-sales-detail', 'report-user-activity'];
+const EXPENSE_IDS = ['iklan', 'ongkir', 'beban-lainnya'];
 import { 
   BookOpen, 
   ShoppingCart, 
@@ -28,7 +31,9 @@ import {
   Receipt,
   TrendingUp,
   ShieldCheck,
-  Bot
+  Bot,
+  PackageOpen,
+  Handshake
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -56,7 +61,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const { branding } = useSettings();
   const [isAccountingOpen, setIsAccountingOpen] = useState(currentTab === 'financial');
   const [isDoubleEntryOpen, setIsDoubleEntryOpen] = useState(currentTab === 'coa' || currentTab === 'journal' || currentTab === 'closing' || currentTab === 'ledger-summary' || currentTab === 'trial-balance' || currentTab === 'audit-log');
-  const [isExpensesOpen, setIsExpensesOpen] = useState(currentTab === 'perlengkapan' || currentTab === 'iklan' || currentTab === 'partners' || currentTab === 'beban-lainnya');
+  const [isExpensesOpen, setIsExpensesOpen] = useState(EXPENSE_IDS.includes(currentTab));
   const [isOnline, setIsOnline] = useState(() => typeof window !== 'undefined' ? window.navigator.onLine : true);
 
   useEffect(() => {
@@ -78,7 +83,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   }, [currentTab]);
 
   useEffect(() => {
-    if (currentTab === 'perlengkapan' || currentTab === 'iklan' || currentTab === 'partners' || currentTab === 'beban-lainnya') {
+    if (EXPENSE_IDS.includes(currentTab)) {
       setIsExpensesOpen(true);
     }
   }, [currentTab]);
@@ -96,7 +101,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     if (key === 'user-management' || key === 'cs-ai') return false;
     if (key === 'financial') return !!profile?.permissions?.['financial'];
     if (key === 'partners') return !!profile?.permissions?.['financial.partners'];
-    if (key === 'expenses') return !!profile?.permissions?.['perlengkapan'] || !!profile?.permissions?.['iklan'] || !!profile?.permissions?.['financial.partners'] || !!profile?.permissions?.['beban-lainnya'];
+    if (key === 'expenses') return EXPENSE_IDS.some((id) => !!profile?.permissions?.[id]);
     if (key === 'double-entry') return !!profile?.permissions?.['double-entry'];
     const doubleEntryTabs = ['coa', 'journal', 'ledger-summary', 'trial-balance', 'closing'];
     if (doubleEntryTabs.includes(key)) {
@@ -105,6 +110,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
     }
     return !!profile?.permissions?.[key];
   };
+
+  const inExpenses = EXPENSE_IDS.includes(currentTab);
+  const lowSupplies = useLowSupplies(hasPerm('perlengkapan')).length;
 
   const menuItems = [
     { id: 'dashboard', label: 'Dashboard', icon: Grid },
@@ -115,6 +123,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'purchases', label: 'Purchase Orders', icon: Package },
     { id: 'freight-in', label: 'Freight In', icon: Truck },
     { id: 'inventory', label: 'Stok & Value', icon: ShieldAlert },
+    { id: 'perlengkapan', label: 'Perlengkapan', icon: PackageOpen },
+    { id: 'partners', label: 'Partner', icon: Handshake },
     { id: 'bank-kas', label: 'Bank & Kas', icon: Building }
   ].filter(m => hasPerm(m.id));
 
@@ -213,7 +223,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               key={item.id}
               onClick={() => setTab(item.id)}
               className={sidebarHidden
-                ? `h-10 w-10 flex items-center justify-center rounded-lg transition duration-200 select-text ${
+                ? `relative h-10 w-10 flex items-center justify-center rounded-lg transition duration-200 select-text ${
                     isActive 
                       ? 'bg-blue-50/50 dark:bg-blue-950/15 text-blue-600 dark:text-blue-450 border border-blue-200/55 dark:border-blue-900/30 shadow-xs' 
                       : 'text-neutral-550 dark:text-neutral-400 hover:bg-neutral-100/50 dark:hover:bg-neutral-850/45 hover:text-neutral-900 dark:hover:text-white'
@@ -224,7 +234,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       : 'px-3 font-medium text-neutral-500 dark:text-neutral-400 hover:bg-neutral-100/50 dark:hover:bg-neutral-850/40 hover:text-neutral-950 dark:hover:text-white'
                   }`
               }
-              title={sidebarHidden ? item.label : undefined}
+              title={item.id === 'perlengkapan' && lowSupplies ? `${item.label}: ${lowSupplies} barang hampir habis` : sidebarHidden ? item.label : undefined}
             >
               {/* Vertical pill border indicator */}
               {!sidebarHidden && isActive && (
@@ -232,6 +242,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
               )}
               <Icon className={`h-4.5 w-4.5 transition duration-150 ${isActive ? 'text-blue-500 dark:text-blue-400' : 'text-neutral-400 group-hover:text-neutral-900 dark:group-hover:text-white'}`} />
               {!sidebarHidden && <span>{item.label}</span>}
+              {item.id === 'perlengkapan' && lowSupplies > 0 && (
+                <span className={`${sidebarHidden ? 'absolute top-0.5 right-0.5 min-w-4 h-4 text-[10px]' : 'ml-auto min-w-5 h-5 text-[11px]'} px-1 rounded-full bg-amber-100 dark:bg-amber-950 text-amber-900 dark:text-amber-200 font-semibold font-numeric inline-flex items-center justify-center`} aria-label={`${lowSupplies} barang hampir habis`}>{lowSupplies}</span>
+              )}
             </button>
           );
         })}
@@ -294,7 +307,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         </>
         )}
-        {(hasPerm("perlengkapan") || hasPerm("iklan") || hasPerm("financial.partners") || hasPerm("beban-lainnya")) && (
+        {hasPerm('expenses') && (
         <>
         {/* Accordion Expenses section */}
         <div className="flex flex-col space-y-1">
@@ -303,23 +316,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
             onClick={() => setIsExpensesOpen(!isExpensesOpen)}
             className={sidebarHidden
               ? `h-10 w-10 flex items-center justify-center rounded-lg transition duration-200 select-text relative ${
-                  (currentTab === 'perlengkapan' || currentTab === 'iklan' || currentTab === 'partners' || currentTab === 'beban-lainnya')
+                  inExpenses
                     ? 'bg-rose-50/50 dark:bg-rose-950/15 text-rose-600 dark:text-rose-450 border border-rose-200/55 dark:border-rose-900/30 shadow-xs' 
                     : 'text-neutral-550 dark:text-neutral-400 hover:bg-neutral-100/50 dark:hover:bg-neutral-850/45 hover:text-neutral-900 dark:hover:text-white'
                 }`
               : `relative w-full flex items-center justify-between py-2.5 rounded-r-full text-sm transition duration-200 select-text ${
-                  (currentTab === 'perlengkapan' || currentTab === 'iklan' || currentTab === 'partners' || currentTab === 'beban-lainnya')
+                  inExpenses
                     ? 'pl-6 pr-3 font-semibold text-rose-600 dark:text-rose-400 bg-rose-50/50 dark:bg-rose-900/15' 
                     : 'px-3 font-medium text-neutral-500 dark:text-neutral-400 hover:bg-neutral-100/50 dark:hover:bg-neutral-850/40 hover:text-neutral-950 dark:hover:text-white'
                 }`
             }
             title={sidebarHidden ? 'Expenses' : undefined}
           >
-            {!sidebarHidden && (currentTab === 'perlengkapan' || currentTab === 'iklan' || currentTab === 'partners' || currentTab === 'beban-lainnya') && (
+            {!sidebarHidden && inExpenses && (
               <div className="absolute left-0 top-1.5 bottom-1.5 w-1 rounded-r-gradient bg-gradient-to-b from-rose-550 via-pink-500 to-rose-500" style={{ width: '4px' }} />
             )}
             <div className="flex items-center gap-3 min-w-0">
-              <Receipt className={`h-4.5 w-4.5 transition duration-150 ${(currentTab === 'perlengkapan' || currentTab === 'iklan' || currentTab === 'partners' || currentTab === 'beban-lainnya') ? 'text-rose-500 dark:text-rose-400' : 'text-neutral-400 group-hover:text-neutral-905'}`} />
+              <Receipt className={`h-4.5 w-4.5 transition duration-150 ${inExpenses ? 'text-rose-500 dark:text-rose-400' : 'text-neutral-400 group-hover:text-neutral-905'}`} />
               {!sidebarHidden && <span className="truncate font-semibold">Expenses</span>}
             </div>
             {!sidebarHidden && (
@@ -337,11 +350,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 className={`flex flex-col space-y-1 overflow-hidden ${sidebarHidden ? 'items-center pt-1 pb-2' : 'pl-4 pb-2'}`}
               >
                 {[
-                  { id: 'perlengkapan', label: 'Perlengkapan', emoji: '🧹', permKey: 'perlengkapan' },
                   { id: 'iklan', label: 'Iklan', emoji: '📢', permKey: 'iklan' },
-                  { id: 'ongkir', label: 'Ongkos Kirim', emoji: '🚚', permKey: 'ongkir' },
-                  { id: 'beban-lainnya', label: 'Beban Lainnya', emoji: '🧾', permKey: 'beban-lainnya' },
-                  { id: 'partners', label: 'Business Partners / Reseller', emoji: '🤝', permKey: 'financial.partners' }
+                  { id: 'ongkir', label: 'Ongkir Transfer', emoji: '🚚', permKey: 'ongkir' },
+                  { id: 'beban-lainnya', label: 'Beban Lainnya', emoji: '🧾', permKey: 'beban-lainnya' }
                 ].filter(sub => hasPerm(sub.permKey)).map((sub) => {
                   const isSubActive = currentTab === sub.id;
                   return (

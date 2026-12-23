@@ -8,7 +8,7 @@ import { useAuth } from '../lib/auth-context';
 import { db } from '../lib/firebase';
 import { IOPEN_AUTO_SETTINGS_DOC, setIopenAuto } from '../lib/iopen-auto-order';
 import { LIST_IDS, LISTS, settingsNav, type ListId } from '../lib/settings-lists';
-import { countUsage, explainError, isOngkirOn, requireOnline, useLists } from '../lib/settings-store';
+import { countUsage, explainError, requireOnline, useLists } from '../lib/settings-store';
 import { useSettings } from '../lib/use-settings';
 import { AskDialog, Toast, type Ask, type ToastState } from './sales/desktop/parts';
 import { changedKeys, Identity, type BrandEdits } from './settings/Identity';
@@ -23,7 +23,7 @@ type Section = 'usaha' | ListId | 'auto' | 'line' | 'akun';
 
 const PAGES: Record<Exclude<Section, ListId>, { title: string; words: string }> = {
   usaha: { title: 'Identitas usaha', words: 'logo ikon nama alamat kontak rekening bank post office invoice laporan branding' },
-  auto: { title: 'Otomatisasi', words: 'auto order iopen ongkir ongkos kirim cs ai' },
+  auto: { title: 'Otomatisasi', words: 'auto order iopen cs ai' },
   line: { title: 'Notifikasi LINE', words: 'owner reseller token webhook laporan pagi return siap dikirim' },
   akun: { title: 'Akun saya', words: 'nama email peran tema gelap terang keluar logout' },
 };
@@ -35,7 +35,7 @@ export const SettingsTab: React.FC<{ setTab: (tab: string) => void; theme: Theme
   const { branding, lineSettings, saveBranding, saveLineSettings } = useSettings();
   const { user, profile, logout, updateDisplayName } = useAuth();
   const owner = profile?.role === 'owner';
-  const { lists, ongkir, ready } = useLists();
+  const { lists, ready } = useLists();
 
   const [section, setSection] = useState<Section>(() => settingsNav.open || (owner ? 'usaha' : 'channel'));
   /** Di HP hanya satu yang tampil: menunya atau isinya */
@@ -123,7 +123,6 @@ export const SettingsTab: React.FC<{ setTab: (tab: string) => void; theme: Theme
       run: () => { run('Auto Order iOPEN menyala', () => save(true)); },
     });
   };
-  const ongkirNames = lists.platform.filter((p) => !p.hidden && isOngkirOn(ongkir, p.name)).map((p) => p.name);
   const name = accountName ?? profile?.displayName ?? '';
 
   return (
@@ -148,13 +147,12 @@ export const SettingsTab: React.FC<{ setTab: (tab: string) => void; theme: Theme
 
           {section === 'usaha' && allowed('usaha') && <Identity saved={branding} edits={edits} setEdits={setEdits} save={saveBranding} run={run} warn={warn} />}
 
-          {listed && <ListPage key={`${listed}:${openId || ''}`} list={listed} lists={lists} ongkir={ongkir} ready={ready} usage={usage} openId={openId} run={run} ask={setAsk} />}
+          {listed && <ListPage key={`${listed}:${openId || ''}`} list={listed} lists={lists} ready={ready} usage={usage} openId={openId} run={run} ask={setAsk} />}
 
           {section === 'auto' && allowed('auto') && (
             <section className="kbi-set-card">
               <div className="kbi-set-head"><div><h2>Otomatisasi</h2><p className="kbi-set-soft">Semua yang berjalan sendiri di ERP, dalam satu tempat.</p></div></div>
               <div className="kbi-set-set"><div><b>Auto Order iOPEN</b><p className="kbi-set-soft">Order baru Direct Order, 7-Eleven, COD, dan belum punya nomor order langsung dibuatkan di iOPEN Mall.</p><p className="kbi-set-hint" data-tone={iopenOn ? 'green' : undefined}>{iopenOn ? 'Aktif selama ERP terbuka di Chrome yang memakai extension KBI' : 'Mati. Order iOPEN dibuat lewat tombol di tiap order'}</p></div><Switch on={iopenOn} label="Auto Order iOPEN" onChange={toggleIopen} /></div>
-              <div className="kbi-set-set"><div><b>Catat ongkos kirim</b><p className="kbi-set-soft">Order dari platform ini otomatis masuk ke Ongkos Kirim sebagai Belum Dibayar.</p><p className="kbi-set-hint" data-tone={ongkirNames.length ? 'green' : undefined}>{ongkirNames.length ? `Aktif untuk ${ongkirNames.join(', ')}` : 'Mati untuk semua platform'}</p></div><button type="button" className="kbi-sd-btn kbi-sd-btn--big" onClick={() => go('platform')}>Atur platform</button></div>
               <div className="kbi-set-set"><div><b>CS AI di LINE</b><p className="kbi-set-soft">Menyiapkan balasan untuk chat pelanggan di LINE Kangenbukuindo CS.</p></div><button type="button" className="kbi-sd-btn kbi-sd-btn--big" onClick={() => setTab('cs-ai')}>Buka CS AI</button></div>
               <div className="kbi-set-set"><div><b>Notifikasi LINE</b><p className="kbi-set-soft">Order baru, siap dikirim, return, dan laporan pagi.</p></div><button type="button" className="kbi-sd-btn kbi-sd-btn--big" onClick={() => go('line')}>Atur notifikasi</button></div>
             </section>

@@ -129,7 +129,8 @@ export const nominalOf = (o: SalesOrder): number => o.totalPrice || 0;
 export const booksOf = (o: SalesOrder): number => sentItems(o).reduce((n, it) => n + (it.isFree ? 0 : it.qty || 0), 0);
 /** Modal buku yang keluar, termasuk hadiah */
 export const hppOf = (o: SalesOrder): number => sentItems(o).reduce((n, it) => n + (it.cogsSnapshot || 0) * (it.qty || 0), 0);
-export const komisiOf = (o: SalesOrder): number => (o.orderType === 'Business Partner' ? o.partnerProfitShare || 0 : 0);
+/** Komisi partner yang sudah dibayar; order lama tipe Business Partner memakai bagian yang tersimpan di ordernya */
+export const komisiOf = (o: SalesOrder): number => o.paidKomisi || (o.orderType === 'Business Partner' ? o.partnerProfitShare || 0 : 0);
 
 export interface Totals { so: number; books: number; nominal: number; hpp: number; laba: number; avg: number; margin: number }
 export const totalsOf = (list: SalesOrder[]): Totals => {

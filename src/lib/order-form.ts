@@ -3,6 +3,7 @@
 import type { BusinessPartner, SalesOrder } from '../types';
 import { isIopenOrderCandidate } from './iopen-order';
 import { parseShippingDate, shortDate } from './order-dates';
+import { commission, shareBasis } from './partner-commission';
 import { buildPendingQueue, isPendingOrder, type GroupKey, type MissingBook, type QueueDeps, type QueueEntry } from './sales-queue';
 
 export type BuyerType = 'langsung' | 'reseller' | 'marketplace';
@@ -129,13 +130,12 @@ export const orderOutcome = (order: SalesOrder, orders: SalesOrder[], deps: Queu
 /** Order baru ini akan langsung dibuatkan order iOPEN oleh pemantau otomatis. */
 export const willOrderIopen = (order: SalesOrder, autoOn: boolean): boolean => autoOn && isIopenOrderCandidate(order);
 
-/** Perkiraan komisi (sen), dihitung dari harga barang seperti di tab Business Partner. Barang ko-produksi tidak dihitung. */
-export const partnerCommission = (partner: BusinessPartner | undefined, items: { bookId: string; lineTotal: number }[]): { cents: number; percent?: number } => {
+/** Perkiraan komisi (sen) menurut aturan partner. `percent` hanya kalau seluruhnya satu persen dari penjualan. */
+export const partnerCommission = (partner: BusinessPartner | undefined, items: { bookId: string; lineTotal: number; qty?: number }[]): { cents: number; percent?: number } => {
   if (!partner) return { cents: 0 };
-  const shared = new Set((partner.coProducedBooks || []).map((b) => b.bookId));
-  const base = items.reduce((n, it) => (shared.has(it.bookId) ? n : n + it.lineTotal), 0);
-  if (base <= 0) return { cents: 0 };
-  if (partner.komisiMode === 'nominal') return { cents: partner.komisiValue || 0 };
-  const percent = partner.komisiValue ?? partner.profitSharePercent ?? 0;
-  return { cents: Math.round((base * percent) / 100), percent };
+  // Bagi hasil dari laba belum bisa dihitung: modal bukunya baru tercatat waktu dikirim
+  const later = new Set((partner.coProducedBooks || []).filter((b) => shareBasis(b) !== 'jual').map((b) => b.bookId));
+  const cents = commission(partner, items.filter((it) => !later.has(it.bookId)).map((it) => ({ ...it, qty: it.qty || 0 })), '');
+  const flat = partner.komisiMode !== 'nominal' && !partner.coProducedBooks?.length;
+  return flat && cents ? { cents, percent: partner.komisiValue ?? partner.profitSharePercent ?? 0 } : { cents };
 };

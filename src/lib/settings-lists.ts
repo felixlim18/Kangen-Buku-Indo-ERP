@@ -18,7 +18,6 @@ export interface ListItem {
   orderCategory?: OrderKind;
   isCod?: boolean;
   isTransfer?: boolean;
-  ongkosKirim?: boolean;
   adminFee?: number;
   /** Opsi pengiriman: nama platform yang boleh memakainya; kosong = semua */
   platforms?: string[];
@@ -94,7 +93,7 @@ export const ownsOrder = (list: ListId, item: ListItem, lists: Lists, order: Sal
   return (twins.find((t) => channelKind(t) === kind) || twins[0]).id === item.id;
 };
 
-/** Nama yang dibaca sinkron Ongkos Kirim untuk sebuah platform (OngkosKirimTab). */
+/** Nama baku sebuah platform. */
 export const normalizePlatform = (name: string): string => {
   if (!name) return '7-Eleven';
   const lower = name.toLowerCase();
@@ -110,7 +109,7 @@ export const normalizePlatform = (name: string): string => {
 const KNOWN: Partial<Record<ListId, Record<string, string>>> = {
   channel: { shopee: 'Tarik Shopee', line: 'CS AI' },
   marketplace: { shopee: 'riwayat order marketplace', tokopedia: 'riwayat order marketplace', 'tiktok shop': 'riwayat order marketplace', lazada: 'riwayat order marketplace' },
-  platform: { iopenmall: 'biaya iOPEN dan cetak resi', '7-eleven': 'ongkos kirim dan cetak resi', familymart: 'ongkos kirim dan cetak resi', 'post office': 'ongkos kirim dan cetak resi', shopee: 'cetak resi', famistore: 'cetak resi' },
+  platform: { iopenmall: 'biaya iOPEN dan cetak resi', '7-eleven': 'cetak resi', familymart: 'cetak resi', 'post office': 'cetak resi', shopee: 'cetak resi', famistore: 'cetak resi' },
   logistik: { '7-eleven': 'Auto Order iOPEN dan cek resi', familymart: 'cek resi', 'post office': 'rekening dan cek resi', 'shopee xpress': 'cek resi', 'hi-life': 'cek resi' },
 };
 export const knownBy = (list: ListId, name: string): string | null => KNOWN[list]?.[key(name)] || null;
@@ -137,7 +136,7 @@ export const itemFields = (list: ListId, x: ListItem): Record<string, unknown> =
   name: x.name.trim(),
   color: x.color || COLORS[0][1],
   ...(list === 'channel' ? { orderCategory: channelKind(x) } : {}),
-  ...(list === 'platform' ? { isCod: x.isCod !== false, isTransfer: x.isTransfer !== false, ongkosKirim: !!x.ongkosKirim, adminFee: x.adminFee || 0 } : {}),
+  ...(list === 'platform' ? { isCod: x.isCod !== false, isTransfer: x.isTransfer !== false, adminFee: x.adminFee || 0 } : {}),
   ...(list === 'logistik' ? { platforms: x.platforms || [] } : {}),
   ...(list === 'belanja' ? { currency: x.currency || 'IDR' } : {}),
 });

@@ -130,6 +130,8 @@ export interface SalesOrder {
   dibayar?: boolean;
   batchId?: string;
   paidKomisi?: number;
+  /** Perlengkapan yang sudah dipotong dari stok waktu order ini dikirim */
+  suppliesUsed?: { at: any; journalId: string; lines: { itemId: string; name: string; qty: number; cents: number; account: string }[] } | null;
   addressPhotoUrl?: string;
   isDraft?: boolean;
   shipment?: {
@@ -300,6 +302,8 @@ export interface CoProducedBook {
   bookName: string;                       // snapshot nama buku
   sharePercent: number;                   // % bagi hasil untuk partner, mis. 50
   agreedPriceHistory: AgreedPriceEntry[]; // riwayat harga kesepakatan (tidak pernah dihapus)
+  /** Dasar persennya. Kosong + ada riwayat harga = cara lama (harga sepakat dikurangi modal). */
+  basis?: 'jual' | 'laba' | 'harga';
 }
 
 export interface BusinessPartner {
@@ -311,7 +315,12 @@ export interface BusinessPartner {
 
   // Skenario B: Reseller biasa — komisi per SO (sudah ada)
   komisiMode?: 'persen' | 'nominal';
+  /** Persen, atau sen NT$ kalau nominal */
   komisiValue?: number;
+  /** Nominal dihitung per order (bawaan) atau per buku */
+  komisiPer?: 'order' | 'buku';
+  /** Aturannya pernah disimpan, walau komisinya 0 */
+  komisiSet?: boolean;
 
   // Skenario A: Ko-Produksi — buku yang dikerjakan bareng
   coProducedBooks?: CoProducedBook[];
@@ -453,6 +462,8 @@ export interface PaymentBatch {
   tanggal: string; // YYYY-MM-DD
   soIds: string[];
   totalKomisi: number;
+  /** Komisi per order, sen. Pembayaran lama tidak punya (lihat SalesOrder.paidKomisi). */
+  amounts?: Record<string, number>;
   akun: string;
   createdAt?: any;
 }
@@ -555,4 +566,4 @@ export interface UserActivityLog {
 
 /** STATUS = SO pindah tahap (dikemas, dikirim, batal, return, dikembalikan); COMPLETE = SO selesai */
 export type ActivityAction = 'CREATE' | 'UPDATE' | 'DELETE' | 'STATUS' | 'COMPLETE';
-export type ActivityEntity = 'SALES_ORDER' | 'PURCHASE_ORDER' | 'CATALOG' | 'STOK' | 'PIUTANG' | 'BANK_KAS' | 'JURNAL';
+export type ActivityEntity = 'SALES_ORDER' | 'PURCHASE_ORDER' | 'CATALOG' | 'STOK' | 'PIUTANG' | 'BANK_KAS' | 'JURNAL' | 'BIAYA' | 'PARTNER';

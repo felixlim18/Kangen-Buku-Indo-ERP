@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { sidePanel } from '../../lib/side-panel';
 import { GripVertical } from 'lucide-react';
 import { channelKind, COLORS, isNameLocked, itemProblem, knownBy, LISTS, normalizePlatform, type Currency, type ListId, type ListItem, type Lists, type OrderKind } from '../../lib/settings-lists';
-import { addItem, isOngkirOn, patchItem, removeItem, reorderItems, saveItem, type OngkirConfig } from '../../lib/settings-store';
+import { addItem, patchItem, removeItem, reorderItems, saveItem } from '../../lib/settings-store';
 import type { Ask } from '../sales/desktop/parts';
 import { Segments, Switch, type Run } from './parts';
 
@@ -11,22 +11,20 @@ import { Segments, Switch, type Run } from './parts';
 export type Usage = Record<string, number | null | undefined>;
 
 const isIopen = (name: string) => normalizePlatform(name) === 'IopenMall';
-const PLATFORM_SWITCHES = [['isCod', 'COD'], ['isTransfer', 'Transfer'], ['ongkosKirim', 'Ongkir']] as const;
+const PLATFORM_SWITCHES = [['isCod', 'COD'], ['isTransfer', 'Transfer']] as const;
 
 export const ListPage: React.FC<{
   list: ListId;
   lists: Lists;
-  ongkir: OngkirConfig;
   ready: boolean;
   usage: Usage;
   /** Item yang panelnya langsung dibuka (dari hasil pencarian) */
   openId?: string;
   run: Run;
   ask: (a: Ask) => void;
-}> = ({ list, lists, ongkir, ready, usage, openId, run, ask }) => {
+}> = ({ list, lists, ready, usage, openId, run, ask }) => {
   const def = LISTS[list], items = lists[list];
-  /** Saklar ongkir yang berlaku ada di settings, bukan di item-nya */
-  const full = (x: ListItem): ListItem => (list === 'platform' ? { ...x, ongkosKirim: isOngkirOn(ongkir, x.name), isCod: x.isCod !== false, isTransfer: x.isTransfer !== false } : x);
+  const full = (x: ListItem): ListItem => (list === 'platform' ? { ...x, isCod: x.isCod !== false, isTransfer: x.isTransfer !== false } : x);
   const found = openId ? items.find((x) => x.id === openId) : undefined;
   const [draft, setDraft] = useState<ListItem | null>(found ? full(found) : null);
   const [busy, setBusy] = useState(false);
@@ -41,7 +39,7 @@ export const ListPage: React.FC<{
   };
   const patch = (x: ListItem, next: Partial<ListItem>, done: string) => {
     if (draft?.id === x.id) setDraft({ ...draft, ...next });
-    return run(done, () => patchItem(list, x, next, ongkir), (undo) => undo);
+    return run(done, () => patchItem(list, x, next), (undo) => undo);
   };
   const move = async (from: number, to: number) => {
     if (from === to || to < 0 || to >= items.length) return;
@@ -66,23 +64,23 @@ export const ListPage: React.FC<{
     const x = { ...draft!, name: draft!.name.trim() };
     setBusy(true);
     const ok = old
-      ? await run((r) => (r.moved ? `${x.name} disimpan, ${r.moved} catatan lama ikut berganti nama` : `Perubahan ${x.name} disimpan`), () => saveItem(list, old, x, lists, ongkir), (r) => r.undo)
-      : await run(`${x.name} ditambahkan`, () => addItem(list, x, lists, ongkir), (undo) => undo);
+      ? await run((r) => (r.moved ? `${x.name} disimpan, ${r.moved} catatan lama ikut berganti nama` : `Perubahan ${x.name} disimpan`), () => saveItem(list, old, x, lists), (r) => r.undo)
+      : await run(`${x.name} ditambahkan`, () => addItem(list, x, lists), (undo) => undo);
     setBusy(false);
     if (ok) setDraft(null);
   };
   const drop = async () => {
     if (!old) return;
-    if (old.hidden) { if (await run(`${old.name} tampil lagi di form`, () => patchItem(list, old, { hidden: false }, ongkir), (u) => u)) setDraft(null); return; }
+    if (old.hidden) { if (await run(`${old.name} tampil lagi di form`, () => patchItem(list, old, { hidden: false }), (u) => u)) setDraft(null); return; }
     if (used === 0) { if (await run(`${old.name} dihapus`, () => removeItem(list, old), (u) => u)) setDraft(null); return; }
     ask({
       title: `Sembunyikan ${old.name}?`,
       body: `Tidak bisa dipilih lagi di form baru. ${used ? `${used.toLocaleString('en-US')} ${def.unit}` : 'Data'} lama dan laporannya tetap memakai nama ini.`,
       yes: 'Sembunyikan',
-      run: async () => { if (await run(`${old.name} disembunyikan`, () => patchItem(list, old, { hidden: true }, ongkir), (u) => u)) setDraft(null); },
+      run: async () => { if (await run(`${old.name} disembunyikan`, () => patchItem(list, old, { hidden: true }), (u) => u)) setDraft(null); },
     });
   };
-  const add = () => setDraft({ id: '', name: '', color: COLORS[0][1], ...(list === 'channel' ? { orderCategory: 'Direct Order' } : list === 'belanja' ? { currency: 'IDR' } : list === 'platform' ? { isCod: true, isTransfer: true, ongkosKirim: false } : {}) });
+  const add = () => setDraft({ id: '', name: '', color: COLORS[0][1], ...(list === 'channel' ? { orderCategory: 'Direct Order' } : list === 'belanja' ? { currency: 'IDR' } : list === 'platform' ? { isCod: true, isTransfer: true } : {}) });
   const currencyLocked = !!old && used !== 0;
   const only = draft?.platforms || [];
 
@@ -158,10 +156,9 @@ export const ListPage: React.FC<{
             {list === 'platform' && (
               <div>
                 <span className="kbi-set-lab">Yang berlaku di platform ini</span>
-                {([['isCod', 'COD'], ['isTransfer', 'Transfer'], ['ongkosKirim', 'Catat ongkos kirim']] as const).map(([k, t]) => (
+                {([['isCod', 'COD'], ['isTransfer', 'Transfer']] as const).map(([k, t]) => (
                   <div key={k} className="kbi-set-opt"><span>{t}</span><Switch on={!!draft[k]} label={t} onChange={() => set({ [k]: !draft[k] })} /></div>
                 ))}
-                <p className="kbi-set-hint">Ongkos kirim hanya dicatat untuk order baru setelah dinyalakan.</p>
               </div>
             )}
             {list === 'platform' && (isIopen(draft.name) || (!!old && isIopen(old.name))) && (

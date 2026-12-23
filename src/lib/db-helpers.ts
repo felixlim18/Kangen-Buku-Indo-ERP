@@ -22,6 +22,7 @@ import {
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './firebase';
 import { logSo } from './so-activity';
+import { suppliesReverted, suppliesShipped } from './supplies-posting';
 import { 
   Book, 
   Category, 
@@ -569,6 +570,7 @@ export async function confirmSalesOrderTransaction(orderId: string, currentUserI
         createdAt: Timestamp.now()
       } as JournalEntry);
     });
+    void suppliesShipped(orderId);
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
     throw error;
@@ -1053,6 +1055,8 @@ export async function reverseSalesOrderTransaction(
         }
       }
     });
+    // Batal dan return: bahannya sudah terpakai. Kembali ke Dikemas/Pending: dikemas ulang nanti, jadi stoknya kembali.
+    if (targetStatus === 'packed' || targetStatus === 'draft') void suppliesReverted(orderId);
     logSo(orderId, 'STATUS', REVERSE_TEXT[targetStatus], { sensitive: targetStatus === 'cancelled' || targetStatus === 'returned' });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
