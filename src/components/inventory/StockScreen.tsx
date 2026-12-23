@@ -1,5 +1,6 @@
 // Tab Stok: buku yang perlu dibeli di atas, dan rincian satu buku di samping (halaman penuh di HP).
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { sidePanel } from '../../lib/side-panel';
 import { createPortal } from 'react-dom';
 import { ChevronLeft, X } from 'lucide-react';
 import { getActiveModalCount } from '../../lib/modal-stack';
@@ -195,7 +196,7 @@ const Detail: React.FC<{ r: StockRow; p: StockScreenProps }> = ({ r, p }) => {
     document.body
   );
   return (
-    <aside className="kbi-sd-panel kbi-st-panel" aria-label={`Rincian stok ${r.title}`}>
+    <aside ref={sidePanel} className="kbi-sd-panel kbi-st-panel" aria-label={`Rincian stok ${r.title}`}>
       <div className="kbi-st-panel__top">
         <Cover src={r.cover} />
         <div><h2>{r.title}</h2>{price && <p className="kbi-sd-num">{price}</p>}</div>

@@ -1,6 +1,7 @@
 // Daftar Purchase Orders untuk desktop dan HP: perjalanan buku (Dipesan -> Menuju ekspedisi -> Di ekspedisi) dan rinciannya.
 // PurchasesTab memegang data, simpan stok dan jurnal, serta jendelanya; komponen ini memegang tampilan dan tanda kirim.
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { sidePanel } from '../../lib/side-panel';
 import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight, Copy, Loader2, MoreHorizontal, Plus, ScanLine, Search, SlidersHorizontal, X } from 'lucide-react';
 import { Timestamp } from 'firebase/firestore';
@@ -245,7 +246,7 @@ const Panel: React.FC<{
     document.body
   );
   return (
-    <aside className="kbi-sd-panel" aria-label={`Rincian ${poCode(po)}`}>
+    <aside ref={sidePanel} className="kbi-sd-panel" aria-label={`Rincian ${poCode(po)}`}>
       <div>
         <div className="kbi-sd-panel__top">
           <span className="kbi-sd-num">{poCode(po)}</span>

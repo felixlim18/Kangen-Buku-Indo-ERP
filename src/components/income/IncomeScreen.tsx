@@ -1,6 +1,7 @@
 // Layar Penerimaan Transfer: Perlu diterima, Sudah diterima (belum selesai), dan Riwayat uang masuk (khusus owner).
 // Di HP rinciannya satu halaman penuh. Data dan jendelanya dipegang IncomeTab.
 import React, { useMemo, useState } from 'react';
+import { sidePanel } from '../../lib/side-panel';
 import { createPortal } from 'react-dom';
 import { ChevronLeft, ListPlus, Search, X } from 'lucide-react';
 import { useModalEsc } from '../../lib/use-modal-esc';
@@ -91,7 +92,7 @@ const Detail: React.FC<{ t: TransferOrder; pays: Payment[]; p: IncomeScreenProps
     document.body
   );
   return (
-    <aside className="kbi-sd-panel" aria-label={`Rincian ${t.name}`}>
+    <aside ref={sidePanel} className="kbi-sd-panel" aria-label={`Rincian ${t.name}`}>
       <div>
         <div className="kbi-sd-panel__top"><span className="kbi-sd-num">{head}</span><button type="button" className="kbi-sd-ghost kbi-sd-panel__close" aria-label="Tutup rincian" onClick={close}><X size={18} /></button></div>
         <h2>{t.name}</h2>

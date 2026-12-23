@@ -1,5 +1,6 @@
 // Pengaturan > satu daftar pilihan: tabel dengan jumlah pemakaian, dan panel untuk menambah atau mengubah.
 import React, { useEffect, useRef, useState } from 'react';
+import { sidePanel } from '../../lib/side-panel';
 import { GripVertical } from 'lucide-react';
 import { channelKind, COLORS, isNameLocked, itemProblem, knownBy, LISTS, normalizePlatform, type Currency, type ListId, type ListItem, type Lists, type OrderKind } from '../../lib/settings-lists';
 import { addItem, isOngkirOn, patchItem, removeItem, reorderItems, saveItem, type OngkirConfig } from '../../lib/settings-store';
@@ -32,7 +33,7 @@ export const ListPage: React.FC<{
   const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);
   const box = useRef<HTMLDivElement>(null), panel = useRef<HTMLElement>(null);
   const draftId = draft?.id;
-  useEffect(() => { if (draftId !== undefined) panel.current?.scrollIntoView({ block: 'nearest' }); }, [draftId]);
+  useEffect(() => { if (draftId === undefined) return undefined; panel.current?.scrollIntoView({ block: 'nearest' }); return sidePanel(panel.current); }, [draftId]);
 
   const countText = (x: ListItem) => {
     const n = usage[x.id];
@@ -129,7 +130,7 @@ export const ListPage: React.FC<{
       </section>
 
       {draft && (
-        <section ref={panel} className="kbi-set-card kbi-set-panel" aria-label={old ? `Ubah ${old.name}` : `Tambah ${def.one}`}>
+        <section ref={panel} className="kbi-set-card kbi-set-panel kbi-set-side" aria-label={old ? `Ubah ${old.name}` : `Tambah ${def.one}`}>
           <div className="kbi-set-head"><h3>{old ? `Ubah ${old.name}` : `Tambah ${def.one}`}</h3><button type="button" className="kbi-set-link" onClick={() => setDraft(null)}>Tutup</button></div>
           <form key={draft.id} className="kbi-set-pan" onSubmit={(e) => { e.preventDefault(); if (!problem && !busy) save(); }}>
             <div>

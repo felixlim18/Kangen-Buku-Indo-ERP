@@ -1,5 +1,6 @@
 // Pengaturan > Notifikasi LINE (khusus owner): kejadian mana dikabarkan ke siapa, dan sambungannya.
 import React, { useEffect, useState } from 'react';
+import { sidePanel } from '../../lib/side-panel';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { apiFetch } from '../../lib/api-fetch';
 import { db } from '../../lib/firebase';
@@ -90,7 +91,7 @@ export const LinePage: React.FC<{ settings: LineSettings; save: (changes: Partia
             );
           })}
         </section>
-        <section className="kbi-set-card kbi-set-chat">
+        <section ref={sidePanel} className="kbi-set-card kbi-set-chat kbi-set-side">
           <div className="kbi-set-head"><div><h3>Contoh pesan</h3><p className="kbi-set-soft">{sample.title}</p></div></div>
           <div className="kbi-set-chat__bg"><p>{sample.sample}</p></div>
         </section>

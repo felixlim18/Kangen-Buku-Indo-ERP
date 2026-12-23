@@ -1,6 +1,7 @@
 // Halaman Bank & Kas: baris "perlu dibereskan", kartu saldo per kas, kalender kas, dan transaksi hari terpilih.
 // Hanya menampilkan; data dan pencatatannya di BankKasTab.
 import React, { useState } from 'react';
+import { sidePanel } from '../../lib/side-panel';
 import { ArrowLeftRight, ChevronLeft, ChevronRight, MoreHorizontal, Search } from 'lucide-react';
 import { calendarCells, moneyText, monthName, ntdText, shortText, tinyText, type CashLine, type Day, type Kas } from '../../lib/bank-kas';
 import { Menu } from '../sales/desktop/parts';
@@ -193,7 +194,7 @@ export const BankKasScreen: React.FC<Props> = (p) => {
           </div>
         </section>
 
-        <section className="kbi-bk-daylist" aria-label={p.day ? 'Transaksi hari terpilih' : 'Semua mutasi bulan ini'}>
+        <section ref={sidePanel} className="kbi-bk-daylist" aria-label={p.day ? 'Transaksi hari terpilih' : 'Semua mutasi bulan ini'}>
           <div className="kbi-bk-daylist__head">
             {p.day ? (
               <>
