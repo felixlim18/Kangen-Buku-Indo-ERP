@@ -6,6 +6,8 @@ import { motion, AnimatePresence } from 'motion/react';
 import type { AccountingTab as AccountingSub } from '../lib/accounting';
 import { useDueSalary } from '../lib/use-due-salary';
 import { useLowSupplies } from '../lib/use-low-supplies';
+import { useNotes } from '../lib/use-notes';
+import { NoteBadge } from './notes/NoteBadge';
 
 const LAPORAN_IDS = ['daily-report', 'report-sales-detail', 'report-user-activity'];
 const EXPENSE_IDS = ['iklan', 'ongkir', 'beban-lainnya'];
@@ -115,6 +117,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const inExpenses = EXPENSE_IDS.includes(currentTab);
   const lowSupplies = useLowSupplies(hasPerm('perlengkapan')).length;
+  const { left: notesLeft, canOpen: canOpenNotes } = useNotes();
 
   const menuItems = [
     { id: 'dashboard', label: 'Dashboard', icon: Grid },
@@ -242,6 +245,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               )}
               <Icon className={`h-4.5 w-4.5 transition duration-150 ${isActive ? 'text-blue-500 dark:text-blue-400' : 'text-neutral-400 group-hover:text-neutral-900 dark:group-hover:text-white'}`} />
               {!sidebarHidden && <span>{item.label}</span>}
+              {item.id === 'dashboard' && canOpenNotes && <NoteBadge n={notesLeft} className={sidebarHidden ? 'absolute top-0.5 right-0.5' : 'ml-auto'} />}
               {item.id === 'perlengkapan' && lowSupplies > 0 && (
                 <span className={`${sidebarHidden ? 'absolute top-0.5 right-0.5 min-w-4 h-4 text-[10px]' : 'ml-auto min-w-5 h-5 text-[11px]'} px-1 rounded-full bg-amber-100 dark:bg-amber-950 text-amber-900 dark:text-amber-200 font-semibold font-numeric inline-flex items-center justify-center`} aria-label={`${lowSupplies} barang hampir habis`}>{lowSupplies}</span>
               )}
