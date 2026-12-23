@@ -2,6 +2,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { BookOpen, X } from 'lucide-react';
+import { menuGoesUp } from '../../../lib/side-panel';
 import { useModalEsc } from '../../../lib/use-modal-esc';
 
 /** Cover buku; `titles` lebih dari satu digambar sebagai tumpukan. */
@@ -24,7 +25,7 @@ export interface MenuItem {
 export const Menu: React.FC<{ items: MenuItem[] }> = ({ items }) => {
   const box = useRef<HTMLDivElement>(null);
   const [up, setUp] = useState(false);
-  useLayoutEffect(() => setUp(box.current!.getBoundingClientRect().bottom > window.innerHeight), []);
+  useLayoutEffect(() => setUp(menuGoesUp(box.current!)), []);
   return (
     <div ref={box} className="kbi-sd-menu" data-up={up || undefined} role="menu">
       {items.map((m) => (

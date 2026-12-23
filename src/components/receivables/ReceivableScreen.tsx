@@ -1,5 +1,6 @@
 // Layar Piutang Usaha: ringkasan, daftar per kelompok, dan rincian satu piutang. Di HP rinciannya satu halaman penuh.
 import React, { useMemo, useState } from 'react';
+import { sidePanel } from '../../lib/side-panel';
 import { createPortal } from 'react-dom';
 import { ChevronLeft, ListPlus, Loader2, Pencil, Plus, RefreshCw, Search, X } from 'lucide-react';
 import { shortDate } from '../../lib/order-dates';
@@ -110,7 +111,7 @@ const Detail: React.FC<{ r: Receivable; p: ScreenProps }> = ({ r, p }) => {
     document.body
   );
   return (
-    <aside className="kbi-sd-panel" aria-label={`Rincian ${r.name}`}>
+    <aside ref={sidePanel} className="kbi-sd-panel" aria-label={`Rincian ${r.name}`}>
       <div>
         <div className="kbi-sd-panel__top"><span className="kbi-sd-num">{codes(r)}</span><button type="button" className="kbi-sd-ghost kbi-sd-panel__close" aria-label="Tutup rincian" onClick={close}><X size={18} /></button></div>
         <h2>{r.name}</h2>

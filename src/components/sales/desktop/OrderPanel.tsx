@@ -1,5 +1,6 @@
 // Panel rincian order di samping daftar kerja. Rincian lengkap (jendela lama) tetap satu klik dari sini.
 import React, { useEffect, useState } from 'react';
+import { sidePanel } from '../../../lib/side-panel';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '../../../lib/firebase';
 import { canRefund, dayText, fromJournal, fromSalesOrder, leftOf, ntd, paymentLine, type Payment } from '../../../lib/transfer-income';
@@ -44,7 +45,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({ row, view, coverOfBook, 
   const tr = transfer ? fromSalesOrder(order) : null;
 
   return (
-    <aside className="kbi-sd-panel" aria-label="Rincian order">
+    <aside ref={sidePanel} className="kbi-sd-panel" aria-label="Rincian order">
       <div>
         <div className="kbi-sd-panel__top">
           <span className="kbi-sd-num">{displayCode(order)}</span>

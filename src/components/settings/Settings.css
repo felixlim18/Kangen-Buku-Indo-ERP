@@ -10,6 +10,9 @@
 .kbi-set-find { flex: 1 1 260px; max-width: 460px; height: 44px; padding: 0 14px; border: 1px solid var(--sd-edge); border-radius: 10px; background: var(--sd-card); color: var(--sd-ink); }
 .kbi-set-find::placeholder, .kbi-set-in::placeholder { color: var(--sd-soft); opacity: 1; }
 
+/* Kolom samping bergulir sendiri: lib/side-panel.ts */
+.kbi-set-side { position: sticky; top: 16px; max-height: var(--side-h, none); overflow-y: auto; overscroll-behavior: contain; }
+
 /* ===== Menu ===== */
 .kbi-set-grid { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 28px; align-items: start; }
 .kbi-set-main { min-width: 0; }
@@ -171,12 +174,14 @@ textarea.kbi-set-in { height: auto; padding-block: 10px; line-height: 20px; resi
 @container (max-width: 1000px) {
   .kbi-set-split[data-open], .kbi-set-two { grid-template-columns: minmax(0, 1fr); }
   .kbi-set-split[data-open] > .kbi-set-panel { order: -1; }
+  .kbi-set-split > .kbi-set-side { position: static; }
 }
 
 @container (max-width: 720px) {
   .kbi-set-grid { grid-template-columns: minmax(0, 1fr); }
   .kbi-set-top h1 { width: auto; }
   .kbi-set-grid[data-view='menu'] > .kbi-set-main, .kbi-set-grid[data-view='isi'] > .kbi-set-nav { display: none; }
+  .kbi-set-side { position: static; }
   .kbi-set-back { display: inline-flex; align-items: center; gap: 6px; height: 44px; margin-bottom: 6px; color: var(--sd-brand); font-weight: 600; }
   .kbi-set-nav { padding: 8px; border: 1px solid var(--sd-edge); border-radius: 14px; background: var(--sd-card); }
   .kbi-set-nav h3:first-child { margin-top: 8px; }
@@ -210,3 +215,5 @@ textarea.kbi-set-in { height: auto; padding-block: 10px; line-height: 20px; resi
   .kbi-set-card[data-dirty] { margin-bottom: 120px; }
   .kbi-sd-toast { bottom: 92px; width: calc(100vw - 32px); max-width: none; } .kbi-sd-toast__text { flex: 1; }
 }
+/* Garis fokus menu jangan terpotong tepi kolom yang bergulir */
+.kbi-set-nav button:focus-visible { outline-offset: -2px; }

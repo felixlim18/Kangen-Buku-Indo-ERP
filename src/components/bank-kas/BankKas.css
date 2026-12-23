@@ -97,12 +97,12 @@
 .kbi-bk-legend i[data-heat='in2'] { background: var(--bk-in2); }
 .kbi-bk-legend i[data-heat='out2'] { background: var(--bk-out2); }
 
-.kbi-bk-daylist { display: flex; flex-direction: column; max-height: 640px; position: sticky; top: 16px; }
+.kbi-bk-daylist { display: flex; flex-direction: column; max-height: min(640px, var(--side-h, 640px)); position: sticky; top: 16px; }
 .kbi-bk-daylist__head { display: flex; flex-direction: column; gap: 6px; padding: 16px 18px 10px; border-bottom: 1px solid var(--sd-rule); }
 .kbi-bk-daylist__head p { color: var(--sd-soft); font-size: 13px; }
 .kbi-bk-search { flex: none; height: 40px; }
 .kbi-bk-search input { height: 36px; }
-.kbi-bk-rows { flex: 1; min-height: 120px; overflow-y: auto; padding: 4px 8px; }
+.kbi-bk-rows { flex: 1; min-height: 120px; overflow-y: auto; overscroll-behavior: contain; padding: 4px 8px; }
 .kbi-bk-rows__date { padding: 12px 10px 4px; color: var(--sd-soft); font-size: 12px; font-weight: 600; }
 .kbi-bk-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 9px 10px; border-radius: 10px; text-align: left; }
 .kbi-bk-row:hover { background: var(--sd-hover); }

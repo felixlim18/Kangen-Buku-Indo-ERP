@@ -6,6 +6,7 @@ import { Loader2, MoreHorizontal, Plus, ScanLine, Search, X } from 'lucide-react
 import { FREIGHT_LABEL, FREIGHT_STAGES, matchesFreight, rp, type FreightStage, type FreightView } from '../../lib/freight-list';
 import { getActiveModalCount } from '../../lib/modal-stack';
 import { ntd } from '../../lib/purchase-list';
+import { menuGoesUp, sidePanel } from '../../lib/side-panel';
 import '../sales/desktop/SalesDesktop.css';
 import '../sales/desktop/OrderWindows.css';
 import './Freight.css';
@@ -51,7 +52,7 @@ const mainAction = (v: FreightView): { key: FreightAction; label: string } | nul
 const More: React.FC<{ v: FreightView; onAct: (key: FreightAction) => void }> = ({ v, onAct }) => {
   const box = useRef<HTMLDivElement>(null);
   const [up, setUp] = useState(false);
-  React.useLayoutEffect(() => setUp(box.current!.getBoundingClientRect().bottom > window.innerHeight), []);
+  React.useLayoutEffect(() => setUp(menuGoesUp(box.current!)), []);
   return (
     <div ref={box} className="kbi-sd-menu" data-up={up || undefined} role="menu">
       {moreActions(v).map((m) => (
@@ -65,13 +66,18 @@ const More: React.FC<{ v: FreightView; onAct: (key: FreightAction) => void }> = 
 
 type Tab = 'buku' | 'po' | 'riwayat';
 
-const Drawer: React.FC<{
-  v: FreightView; busy: boolean; onClose: () => void;
+// Desktop: kartu di sebelah daftar, sama seperti rincian Sales Orders. HP: satu layar penuh.
+const Detail: React.FC<{
+  v: FreightView; mobile: boolean; busy: boolean; menuOpen: boolean; onMenu: (open: boolean) => void; onClose: () => void;
   onAct: (key: FreightAction) => void; onUnlink: (poId: string) => void; onJournal?: (id: string) => void;
-}> = ({ v, busy, onClose, onAct, onUnlink, onJournal }) => {
+}> = ({ v, mobile, busy, menuOpen, onMenu, onClose, onAct, onUnlink, onJournal }) => {
   const [picked, setPicked] = useState<Tab>('buku');
   const box = useRef<HTMLElement>(null);
-  useEffect(() => { box.current?.focus(); }, [v.code]);
+  useEffect(() => {
+    box.current?.querySelector('.kbi-fi-detail__body')?.scrollTo(0, 0);
+    if (mobile) { box.current?.focus(); return undefined; }
+    return sidePanel(box.current);
+  }, [v.code, mobile]);
   const tabs: [Tab, string, number | null][] = [...(v.books.length ? [['buku', 'Judul', v.books.length] as [Tab, string, number]] : []), ['po', 'PO', v.pos.length], ['riwayat', 'Riwayat', null]];
   const tab = tabs.some(([k]) => k === picked) ? picked : tabs[0][0];
   const main = mainAction(v);
@@ -80,8 +86,18 @@ const Drawer: React.FC<{
     { label: 'Barang datang', date: v.arrived, ju: '' },
     { label: 'Dijurnal', date: v.stage === 'done' ? v.capDate || 'Sudah' : 'Belum', ju: v.capId },
   ];
-  return createPortal(
-    <aside ref={box} tabIndex={-1} className="kbi-sd-theme kbi-fi-drawer" aria-label={`Rincian Freight In ${v.code}`}>
+  const acts = (
+    <div className="kbi-fi-detail__acts">
+      <button type="button" className="kbi-sd-btn" disabled={busy} onClick={() => onAct('edit')}>Ubah</button>
+      {main && <button type="button" className="kbi-sd-btn kbi-sd-btn--solid" disabled={busy} onClick={() => onAct(main.key)}>{main.label}</button>}
+      <span data-kbi-sd-menu className="kbi-fi-more">
+        <button type="button" className="kbi-sd-btn kbi-sd-btn--icon" aria-label={`Tindakan lain di rincian ${v.code}`} aria-expanded={menuOpen} disabled={busy} onClick={() => onMenu(!menuOpen)}><MoreHorizontal size={17} /></button>
+        {menuOpen && <More v={v} onAct={onAct} />}
+      </span>
+    </div>
+  );
+  const card = (
+    <aside ref={box} tabIndex={-1} className={`kbi-fi-detail ${mobile ? 'kbi-sd-theme kbi-fi-detail--full' : 'kbi-sd-panel'}`} aria-label={`Rincian Freight In ${v.code}`}>
       <header>
         <div>
           <h2 className="kbi-sd-num">{v.code}</h2>
@@ -89,7 +105,7 @@ const Drawer: React.FC<{
         </div>
         <button type="button" className="kbi-sd-ghost" aria-label="Tutup rincian" onClick={onClose}><X size={22} /></button>
       </header>
-      <div className="kbi-fi-drawer__body">
+      <div className="kbi-fi-detail__body">
         {v.warn && <p className="kbi-fi-warn">{v.warn}</p>}
         <div className="kbi-fi-total">
           <span>Total biaya</span>
@@ -104,6 +120,7 @@ const Drawer: React.FC<{
           </div>
           <div><dt>Berat</dt><dd className="kbi-sd-num">{kgText(v)}</dd><dd className="kbi-sd-num">{rateText(v)} per kg</dd></div>
         </dl>
+        {!mobile && acts}
         <div>
           <div className="kbi-fi-tabs" role="group" aria-label="Isi rincian">
             {tabs.map(([k, label, n]) => <button key={k} type="button" aria-pressed={tab === k} onClick={() => setPicked(k)}>{label}{n !== null && <span className="kbi-sd-num"> {n}</span>}</button>)}
@@ -136,13 +153,10 @@ const Drawer: React.FC<{
           )}
         </div>
       </div>
-      <footer>
-        <button type="button" className="kbi-sd-btn" disabled={busy} onClick={() => onAct('edit')}>Ubah</button>
-        {main && <button type="button" className="kbi-sd-btn kbi-sd-btn--solid" disabled={busy} onClick={() => onAct(main.key)}>{main.label}</button>}
-      </footer>
-    </aside>,
-    document.body
+      {mobile && acts}
+    </aside>
   );
+  return mobile ? createPortal(card, document.body) : card;
 };
 
 export const FreightScreen: React.FC<FreightScreenProps> = (props) => {
@@ -241,6 +255,7 @@ export const FreightScreen: React.FC<FreightScreenProps> = (props) => {
         </div>
       )}
 
+      <div className="kbi-sd-body" data-open={(openView && !mobile) || undefined}>
       <div className="kbi-sd-list">
         {loading ? <section className="kbi-sd-card kbi-sd-wait" role="status">Memuat Freight In…</section>
           : find && !groups.length ? <section className="kbi-sd-card kbi-sd-wait">Tidak ada yang cocok. Coba nomor PO, No. Doc, atau judul buku.</section>
@@ -289,10 +304,10 @@ export const FreightScreen: React.FC<FreightScreenProps> = (props) => {
               );
             })}
       </div>
-
       {openView && (
-        <Drawer v={openView} busy={busy.has(openView.rec.id)} onClose={close} onAct={(key) => act(key, openView)} onUnlink={(poId) => props.onUnlink(openView, poId)} onJournal={props.onJournal} />
+        <Detail v={openView} mobile={mobile} busy={busy.has(openView.rec.id)} menuOpen={menu === 'panel'} onMenu={(open) => setMenu(open ? 'panel' : '')} onClose={close} onAct={(key) => act(key, openView)} onUnlink={(poId) => props.onUnlink(openView, poId)} onJournal={props.onJournal} />
       )}
+      </div>
     </div>
   );
 };

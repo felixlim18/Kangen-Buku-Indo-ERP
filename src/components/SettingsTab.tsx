@@ -1,6 +1,7 @@
 // Halaman Pengaturan: satu menu dengan pencarian, dan satu bagian terbuka di kanannya.
 // Owner melihat semuanya; staff hanya daftar pilihan dan akunnya sendiri (dijaga juga oleh firestore.rules).
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { sidePanel } from '../lib/side-panel';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { ChevronLeft } from 'lucide-react';
 import { useAuth } from '../lib/auth-context';
@@ -132,7 +133,7 @@ export const SettingsTab: React.FC<{ setTab: (tab: string) => void; theme: Theme
         <input className="kbi-set-find" type="search" aria-label="Cari pengaturan" placeholder="Cari pengaturan, misalnya 7-Eleven" value={search} onChange={(e) => { setSearch(e.target.value); setView('menu'); }} />
       </div>
       <div className="kbi-set-grid" data-view={view}>
-        <nav className="kbi-set-nav" aria-label="Bagian pengaturan">
+        <nav ref={sidePanel} className="kbi-set-nav kbi-set-side" aria-label="Bagian pengaturan">
           {nav.map((g) => (
             <React.Fragment key={g.title}>
               <h3>{g.title}</h3>
