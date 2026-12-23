@@ -2,6 +2,7 @@
 //   firebase emulators:exec --only firestore --project demo-kbi-test --config <config dengan port 8188> \
 //     "FIRESTORE_TEST_PORT=8188 npx tsx --import ./scripts/emulator/stub/register.mjs scripts/emulator/test-wrong-ship.ts"
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import { collection, doc, getDoc, getDocs, query, setDoc, Timestamp, updateDoc, where } from 'firebase/firestore';
 import { db } from '../../src/lib/firebase';
 import { completeSalesOrderTransaction, packSalesOrderTransaction, reverseSalesOrderTransaction } from '../../src/lib/db-helpers';
@@ -15,6 +16,15 @@ import type { WrongShipInput } from '../../src/lib/wrong-ship';
 import type { SalesOrder } from '../../src/types';
 
 if (!(db as any)._settings?.host?.startsWith('127.0.0.1:') || (db as any)._settings.host.endsWith(':8080')) throw new Error('Bukan emulator uji');
+// Firestore asli tidak menjamin urutan kolom di dalam map: pembacaan di transaksi (BatchGet) bisa berbeda urutan dari getDoc.
+// Emulator selalu sama, jadi di sini urutannya dibalik. getDoc dan getDocs lewat Listen, tidak ikut dibalik.
+const flip = (v: any): any => Array.isArray(v) ? v.map(flip) : v && typeof v === 'object' && !Buffer.isBuffer(v)
+  ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'fields' && x ? Object.fromEntries(Object.entries(flip(x)).reverse()) : flip(x)])) : v;
+let flipped = 0;
+const { ClientReadableStreamImpl } = createRequire(import.meta.url)('@grpc/grpc-js/build/src/call.js');
+const push = ClientReadableStreamImpl.prototype.push;
+ClientReadableStreamImpl.prototype.push = function (m: any, ...rest: any[]) { if (m?.found) { flipped++; m = flip(m); } return push.call(this, m, ...rest); };
+
 const uid = 'uji', day = toLocalDateStr(), month = day.slice(0, 7), lastMonth = toLocalDateStr(new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1)).slice(0, 7);
 let failed = 0, passed = 0, n = 0;
 const only = process.env.ONLY;
@@ -286,5 +296,6 @@ await test('nominal diubah dari Piutang sesudahnya: Batalkan mempertahankan nomi
   const p = await order(x.id);
   assert.deepEqual([p.subtotal, p.discount, p.totalPrice], [30000, 1000, 29000]);
 });
+assert.ok(flipped > 50, "pembalikan urutan tidak berjalan");
 console.log(`\n${passed} lulus, ${failed} gagal`);
 process.exit(failed ? 1 : 0);
