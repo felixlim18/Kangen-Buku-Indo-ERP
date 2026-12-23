@@ -53,7 +53,7 @@ const MODULES = [
   },
   { key: 'fixed-assets', label: 'Aset Tetap', sub: [] },
   { key: 'financial', label: 'Accounting Suite', sub: [
-      { key: 'financial.payroll', label: 'Gaji & Payroll', sensitive: true }
+      { key: 'financial.payroll', label: 'Gaji', sensitive: true }
     ]
   },
   { key: 'perlengkapan', label: 'Perlengkapan', sub: [] },

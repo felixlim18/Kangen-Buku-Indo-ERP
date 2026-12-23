@@ -9,6 +9,7 @@ import { IopenAutoOrderWatcher } from './components/IopenAutoOrderWatcher';
 import { LabelBooksResponder } from './components/LabelBooksResponder';
 import { useMediaQuery } from './lib/use-media-query';
 import type { ThemePref } from './components/SettingsTab';
+import type { AccountingTab as AccountingSub } from './lib/accounting';
 
 // Setiap tab dimuat on-demand. Tanpa ini seluruh modul (termasuk library berat
 // seperti xlsx/exceljs/jspdf/recharts yang cuma dipakai beberapa tab) ikut masuk
@@ -24,7 +25,7 @@ const CatalogTab = lazyNamed(() => import('./components/CatalogTab'), 'CatalogTa
 const SalesTab = lazyNamed(() => import('./components/SalesTab'), 'SalesTab');
 const PurchasesTab = lazyNamed(() => import('./components/PurchasesTab'), 'PurchasesTab');
 const InventoryTab = lazyNamed(() => import('./components/InventoryTab'), 'InventoryTab');
-const FinancialTab = lazyNamed(() => import('./components/FinancialTab'), 'FinancialTab');
+const AccountingTab = lazyNamed(() => import('./components/accounting/AccountingTab'), 'AccountingTab');
 const CoaTab = lazyNamed(() => import('./components/CoaTab'), 'CoaTab');
 const JournalTab = lazyNamed(() => import('./components/JournalTab'), 'JournalTab');
 const FreightInTab = lazy(() => import('./components/FreightInTab'));
@@ -57,7 +58,7 @@ const MainAppContent: React.FC = () => {
   const { user, profile, loading, signInWithGoogle, loginWithEmailPassword, authError } = useAuth();
   const { sidebarHidden, setSidebarHidden } = useSidebar();
   const [activeTab, setActiveTab ] = useState('dashboard');
-  const [activeSubTab, setActiveSubTab] = useState<'cashflow' | 'profit-loss' | 'payroll' | 'partners' | 'prive' | 'neraca' | 'equity-change' | 'utang'>('cashflow');
+  const [activeSubTab, setActiveSubTab] = useState<AccountingSub>('laporan');
 
   const [showEmailForm, setShowEmailForm] = useState(false);
   const [email, setEmail] = useState('');
@@ -68,6 +69,8 @@ const MainAppContent: React.FC = () => {
     if (profile?.role === 'owner') return true;
     if (key === 'user-management' || key === 'cs-ai') return false;
     if (key === 'financial') return !!profile?.permissions?.['financial'];
+    if (key === 'laporan' || key === 'modal' || key === 'utang') return !!profile?.permissions?.['financial'];
+    if (key === 'gaji') return !!profile?.permissions?.['financial'] && !!profile?.permissions?.['financial.payroll'];
     if (key === 'partners') return !!profile?.permissions?.['financial.partners'];
     if (key === 'expenses') return ['iklan', 'ongkir', 'beban-lainnya'].some((id) => !!profile?.permissions?.[id]);
     if (key === 'double-entry') return !!profile?.permissions?.['double-entry'];
@@ -77,6 +80,11 @@ const MainAppContent: React.FC = () => {
       return profile?.permissions?.[key] !== false;
     }
     return !!profile?.permissions?.[key];
+  };
+
+  /** Laporan Keuangan, Modal, Utang, dan Gaji adalah isi Accounting Suite, bukan tab sendiri */
+  const openTab = (tab: string) => {
+    if (tab === 'laporan' || tab === 'modal' || tab === 'utang' || tab === 'gaji') { setActiveSubTab(tab); setActiveTab('financial'); } else setActiveTab(tab);
   };
 
   useEffect(() => {  
@@ -300,10 +308,7 @@ const MainAppContent: React.FC = () => {
             {activeTab === 'inventory' && <InventoryTab setTab={setActiveTab} />}
             {activeTab === 'bank-kas' && <BankKasTab setTab={setActiveTab} />}
             {activeTab === 'financial' && (
-              <FinancialTab 
-                activeSubTab={activeSubTab} 
-                setActiveSubTab={setActiveSubTab} 
-              />
+              <AccountingTab tab={activeSubTab} setTab={openTab} can={hasPerm} />
             )}
             {activeTab === 'coa' && <CoaTab />}
             {activeTab === 'journal' && <JournalTab setTab={setActiveTab} />}
@@ -320,7 +325,7 @@ const MainAppContent: React.FC = () => {
             {activeTab === 'ongkir' && <OngkosKirimTab setTab={setActiveTab} can={hasPerm} />}
             {activeTab === 'partners' && <BusinessPartnerTab />}
             {(activeTab === 'daily-report' || activeTab === 'report-sales-detail' || activeTab === 'report-user-activity') && (
-              <LaporanTab tab={activeTab} setTab={setActiveTab} hasPerm={hasPerm} />
+              <LaporanTab tab={activeTab} setTab={openTab} hasPerm={hasPerm} />
             )}
             {activeTab === 'user-management' && <UserManagementTab />}
             {activeTab === 'cs-ai' && <CsAiTab />}

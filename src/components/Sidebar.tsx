@@ -3,6 +3,8 @@ import { useAuth } from '../lib/auth-context';
 import { useSettings } from '../lib/use-settings';
 import { motion, AnimatePresence } from 'motion/react';
 
+import type { AccountingTab as AccountingSub } from '../lib/accounting';
+import { useDueSalary } from '../lib/use-due-salary';
 import { useLowSupplies } from '../lib/use-low-supplies';
 
 const LAPORAN_IDS = ['daily-report', 'report-sales-detail', 'report-user-activity'];
@@ -39,8 +41,8 @@ import {
 interface SidebarProps {
   currentTab: string;
   setTab: (tab: string) => void;
-  activeSubTab: 'cashflow' | 'profit-loss' | 'payroll' | 'partners' | 'prive' | 'neraca' | 'equity-change' | 'utang';
-  setActiveSubTab: (subTab: 'cashflow' | 'profit-loss' | 'payroll' | 'partners' | 'prive' | 'neraca' | 'equity-change' | 'utang') => void;
+  activeSubTab: AccountingSub;
+  setActiveSubTab: (subTab: AccountingSub) => void;
   theme: 'light' | 'dark';
   toggleTheme: () => void;
   sidebarHidden?: boolean;
@@ -128,15 +130,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'bank-kas', label: 'Bank & Kas', icon: Building }
   ].filter(m => hasPerm(m.id));
 
-  const subItems = [
-    { id: 'cashflow', label: 'Arus Kas Laporan', emoji: '📂' },
-    { id: 'profit-loss', label: 'Laba Rugi', emoji: '📊' },
-    { id: 'prive', label: 'Modal & Prive', emoji: '💸' },
-    { id: 'neraca', label: 'Neraca (Balance Sheet)', emoji: '🏛️' },
-    { id: 'equity-change', label: 'Perubahan Modal', emoji: '📈' },
-    { id: 'utang', label: 'Utang Usaha', emoji: '💳' },
-    { id: 'payroll', label: 'Gaji & Payroll', emoji: '💵', permKey: 'financial.payroll' }
-  ].filter(s => s.permKey ? hasPerm(s.permKey) : true) as any[];
+  const dueSalary = useDueSalary(hasPerm('financial') && hasPerm('financial.payroll'));
+  const subItems: { id: AccountingSub; label: string; emoji: string; permKey?: string }[] = [
+    { id: 'laporan' as const, label: 'Laporan Keuangan', emoji: '📊' },
+    { id: 'modal' as const, label: 'Modal', emoji: '💸' },
+    { id: 'utang' as const, label: 'Utang', emoji: '💳' },
+    { id: 'gaji' as const, label: 'Gaji', emoji: '💵', permKey: 'financial.payroll' }
+  ].filter(s => s.permKey ? hasPerm(s.permKey) : true);
 
   const getRoleBadge = (role: string) => {
     switch (role) {
@@ -461,6 +461,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       )}
                       <span className="text-sm shrink-0" style={{ fontSize: '13px' }}>{sub.emoji}</span>
                       {!sidebarHidden && <span className="truncate">{sub.label}</span>}
+                      {sub.id === 'gaji' && dueSalary > 0 && (
+                        <span className={`${sidebarHidden ? 'absolute top-0 right-0 min-w-4 h-4 text-[10px]' : 'ml-auto min-w-5 h-5 text-[11px]'} px-1 rounded-full bg-amber-100 dark:bg-amber-950 text-amber-900 dark:text-amber-200 font-semibold font-numeric inline-flex items-center justify-center`} aria-label={`${dueSalary} bulan belum dibayar`}>{dueSalary}</span>
+                      )}
                     </button>
                   );
                 })}
