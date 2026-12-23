@@ -1328,7 +1328,7 @@ export const CatalogTab: React.FC = () => {
         return;
       }
 
-      if (!window.confirm("Apakah anda yakin ingin menghapus buku ini?") && !isOwner) return;
+      if (!window.confirm("Apakah anda yakin ingin menghapus buku ini?")) return;
 
       await deleteDoc(doc(db, 'catalog', bookId));
       await deleteDoc(doc(db, 'inventory', bookId));
@@ -3226,7 +3226,7 @@ service firebase.storage {
                     </button>
                     <button
                       disabled={importing || !unrecognizedCategories.every(c => c.status !== 'pending')}
-                      onClick={() => executeDirectImport(pendingImportRows, colIndicesState, unrecognizedCategories)}
+                      onClick={() => executeDirectImport(pendingImportRows, colIndicesState, unrecognizedCategories, allowNewBooks)}
                       className="flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:bg-neutral-300 dark:disabled:bg-neutral-800 disabled:cursor-not-allowed text-white text-sm font-semibold rounded-lg shadow-sm transition cursor-pointer"
                     >
                       {importing ? 'Mengimpor...' : 'Selesaikan Impor'}
