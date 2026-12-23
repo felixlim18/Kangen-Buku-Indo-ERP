@@ -4,6 +4,7 @@ import { sidePanel } from '../../../lib/side-panel';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '../../../lib/firebase';
 import { canRefund, dayText, fromJournal, fromSalesOrder, leftOf, ntd, paymentLine, type Payment } from '../../../lib/transfer-income';
+import type { SalesOrder } from '../../../types';
 import { Copy, Loader2, MoreHorizontal, X } from 'lucide-react';
 import { formatDiscount, formatNTD, formatNTDShort } from '../../../lib/decimal-utils';
 import { nominalNote } from '../../../lib/receivables';
@@ -12,13 +13,15 @@ import { isUnpaidTransferOrder } from '../../../lib/db-helpers';
 import type { RowView } from './OrderRow';
 import { Cover, Menu } from './parts';
 import { canReceiveHere } from './OrderRow';
+import { isUnbilled, itemNote } from '../../../lib/wrong-ship';
+import { WrongShipPart, WrongTag, type WrongShipPartProps } from '../wrong-ship/WrongShipPart';
 
 /** Uang masuk dan keluar order transfer ini, langsung dari jurnalnya */
 const usePayments = (id: string, on: boolean) => {
   const [list, setList] = useState<Payment[] | null>(null);
   useEffect(() => {
     if (!on) return;
-    return onSnapshot(query(collection(db, 'journalEntries'), where('refId', '==', id)), (s) => setList(s.docs.map((d) => fromJournal(d.id, d.data())).filter((p): p is Payment => !!p).sort((a, b) => b.date.localeCompare(a.date))), () => setList([]));
+    return onSnapshot(query(collection(db, 'journalEntries'), where('refId', '==', id)), (s) => setList(s.docs.map((d) => fromJournal(d.id, d.data())).filter((p): p is Payment => !!p && !p.extra).sort((a, b) => b.date.localeCompare(a.date))), () => setList([]));
   }, [id, on]);
   return list;
 };
@@ -29,18 +32,22 @@ interface OrderPanelProps {
   coverOfBook: (bookId: string) => string;
   busy: boolean | string;
   menuOpen: boolean;
+  orders: SalesOrder[];
+  onWrong: WrongShipPartProps['onAct'];
+  onOpenOrder: WrongShipPartProps['onOpenOrder'];
   onCopy: (text: string, label: string) => void;
   onDetail: () => void;
   onClose: () => void;
 }
 
-export const OrderPanel: React.FC<OrderPanelProps> = ({ row, view, coverOfBook, busy, menuOpen, onCopy, onDetail, onClose }) => {
+export const OrderPanel: React.FC<OrderPanelProps> = ({ row, view, coverOfBook, busy, menuOpen, orders, onWrong, onOpenOrder, onCopy, onDetail, onClose }) => {
   const { order, entry } = row;
   const courier = view.courierOf(order);
   const t = rowText(row, { courier, unpaidTransfer: isUnpaidTransferOrder(order), canViewAmount: view.canViewAmount });
   const main = mainAction(row, { canEdit: view.canEdit, canIncome: view.canIncome });
-  const actions = menuActions(row, view);
-  const transfer = order.paymentMethod === 'Transfer';
+  // Ganti pilihan dan Batalkan salah kirim punya tempat sendiri di bagian Salah Kirim
+  const actions = menuActions(row, view).filter((a) => a.key !== 'wrongChange' && a.key !== 'wrongCancel');
+  const transfer = order.paymentMethod === 'Transfer' && !isUnbilled(order);
   const pays = usePayments(order.id, transfer && view.canViewAmount && (order.amountPaid || 0) > 0);
   const tr = transfer ? fromSalesOrder(order) : null;
 
@@ -50,6 +57,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({ row, view, coverOfBook, 
         <div className="kbi-sd-panel__top">
           <span className="kbi-sd-num">{displayCode(order)}</span>
           <button type="button" className="kbi-sd-ghost" aria-label="Salin kode order" onClick={() => onCopy(displayCode(order), 'Kode order')}><Copy size={15} /></button>
+          <WrongTag order={order} />
           <button type="button" className="kbi-sd-ghost kbi-sd-panel__close" aria-label="Tutup rincian" onClick={onClose}><X size={18} /></button>
         </div>
         <h2>{displayName(order)}</h2>
@@ -77,15 +85,16 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({ row, view, coverOfBook, 
 
       <ul className="kbi-sd-books">
         {(order.items || []).map((it, i) => {
-          const out = it.markedRefund ? 'Di-refund' : it.markedTertinggal ? 'Tidak ikut dikirim' : '';
-          const short = out ? undefined : entry?.missing.find((m) => m.bookId === it.bookId);
+          const note = itemNote(it, order);
+          const out = note ? '' : it.markedRefund ? 'Di-refund' : it.markedTertinggal ? 'Tidak ikut dikirim' : '';
+          const short = out || note ? undefined : entry?.missing.find((m) => m.bookId === it.bookId);
           const price = view.canViewAmount ? `${it.qty} × ${formatNTDShort(it.unitPrice || 0)}` : `${it.qty} buku`;
           return (
             <li key={`${it.bookId}-${i}`} className={out ? 'is-out' : ''}>
               <Cover src={it.bookCover || coverOfBook(it.bookId)} small />
               <span>
                 <b>{it.bookName}</b>
-                <span className="kbi-sd-sub" data-tone={short ? 'red' : undefined}>{out || (short ? missingText(short) : price)}</span>
+                <span className="kbi-sd-sub" data-tone={short ? 'red' : it.isFree && note ? 'green' : undefined} data-link={!!it.sentVia || undefined}>{note || out || (short ? missingText(short) : price)}</span>
               </span>
               {view.canViewAmount && <span className="kbi-sd-num">{formatNTDShort(it.lineTotal || 0).replace('NT$ ', '')}</span>}
             </li>
@@ -95,7 +104,9 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({ row, view, coverOfBook, 
 
       {view.canViewAmount && (
         <div className="kbi-sd-totals kbi-sd-num">
+          {!!order.separateCents && <div><span>Dibayar terpisah</span><span>−{formatNTD(order.separateCents)}</span></div>}
           {!!order.discount && <div><span>Diskon</span><span>{formatDiscount(order.discount)}</span></div>}
+          {!!order.discountNote && <p className="kbi-sd-sub">{order.discountNote}</p>}
           {!!order.platformFee && (
             <>
               <div><span>Dibayar pembeli</span><span>{formatNTD((order.totalPrice || 0) + order.platformFee)}</span></div>
@@ -121,6 +132,8 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({ row, view, coverOfBook, 
           )}
         </section>
       )}
+
+      <WrongShipPart order={order} orders={orders} canEdit={view.canEdit} canIncome={view.canIncome} canViewAmount={view.canViewAmount} onAct={onWrong} onOpenOrder={onOpenOrder} />
 
       <div className="kbi-sd-panel__acts">
         {main && (

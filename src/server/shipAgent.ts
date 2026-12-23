@@ -16,6 +16,7 @@ import { Decimal } from 'decimal.js';
 import { getDb, getNextJournalId, Timestamp } from './firestore-admin';
 import { getPhysicalOnHandStockForBook } from '../lib/inventory-utils';
 import { getMovingAverageLandedCost } from '../lib/landed-cost';
+import { isSk, isUnbilled } from '../lib/wrong-ship';
 import { sanitizeResiNumber, detectLogisticsFromResi } from '../lib/sales-logistics-utils';
 
 type LineMessage = { type: string; [key: string]: any };
@@ -122,7 +123,7 @@ const titleOf = (o: any) => isMarketplace(o)
   ? (o.platformChannel || o.platformOrder || 'Marketplace')
   : (o.customerName || o.customerPlatformName || 'Pembeli');
 const buyerOf = (o: any) => o.customerPlatformName || o.customerName || '';
-const payOf = (o: any) => `${o.paymentMethod || '-'} · ${fmtNTD(o.totalPrice || 0)}`;
+const payOf = (o: any) => isUnbilled(o) ? 'Tidak ditagih, kirim ulang' : `${o.paymentMethod || '-'} · ${fmtNTD(o.totalPrice || 0)}`;
 
 // LINE hanya bisa menampilkan gambar https (JPEG/PNG). Cover base64 lama & gambar default Unsplash dilewati.
 const coverUrl = (u: any) => (typeof u === 'string' && /^https:\/\//.test(u) && !u.includes('images.unsplash.com') ? u : '');
@@ -518,7 +519,7 @@ export async function countOrdersByChannel(date: string) {
   const counts = new Map<string, number>();
   sos.forEach((d) => {
     const o = d.data();
-    if (o.status === 'cancelled' || o.isDraft) return;
+    if (o.status === 'cancelled' || o.isDraft || isUnbilled(o as any)) return;
     const ms = tsMs(o.orderDate) ?? tsMs(o.createdAt);
     if (!ms || taipeiDateOf(ms) !== date) return;
     const ch = String(o.platformChannel || '').trim() || 'Lainnya';
@@ -650,7 +651,8 @@ export async function notifyReturn(orderId: string): Promise<boolean> {
   const token = process.env.LINE_CHANNEL_ACCESS_TOKEN || s.channelAccessToken;
   if (!s.enabled || s.notifyReturn === false || !s.ownerUserId || !token) return false;
   const o = await loadOrder(orderId);
-  if (!o || o.status !== 'returned') return false;
+  // Buku salah kirim yang kembali bukan paket yang tidak diambil
+  if (!o || o.status !== 'returned' || isSk(o)) return false;
   const ref = db().doc(`lineReturnNotices/${orderId}`);
   try {
     await ref.create({ orderId, orderCode: o.orderCode || '', notifiedAt: Timestamp.now() });
@@ -674,7 +676,7 @@ export async function sendDailyReturnReminder(): Promise<{ count: number } | nul
   const token = process.env.LINE_CHANNEL_ACCESS_TOKEN || s.channelAccessToken;
   if (!s.enabled || s.notifyReturn === false || !s.ownerUserId || !token) return null;
   const snap = await db().collection('salesOrders').where('status', '==', 'returned').get();
-  const orders = snap.docs.map((d) => ({ id: d.id, ...d.data() } as any))
+  const orders = snap.docs.map((d) => ({ id: d.id, ...d.data() } as any)).filter((o) => !isSk(o))
     .sort((a, b) => (tsMs(a.returnedAt) || 0) - (tsMs(b.returnedAt) || 0));
   if (!orders.length) return { count: 0 };
   const withCover = await withCovers(orders.slice(0, 60));

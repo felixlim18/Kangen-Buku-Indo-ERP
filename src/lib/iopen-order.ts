@@ -2,6 +2,8 @@
 // di toko iOPEN Mall sendiri (mall.iopenmall.tw/050497) lewat extension KBI, lalu 訂單編號 diisi ke SO.
 // Modul ini murni (tanpa Firebase) supaya aturan data bisa diuji: scripts/test-iopen-order.ts.
 
+import { isUnbilled } from './wrong-ship';
+
 export interface IopenOrderStore {
   /** 6 digit 門市店號, kalau ada di Kode Toko / Alamat */
   id?: string;
@@ -48,6 +50,7 @@ const logisticsKey = (v: unknown) => {
  */
 export const isIopenOrderCandidate = (o: any): boolean =>
   !!o &&
+  !isUnbilled(o) &&
   o.buyerType === 'langsung' &&
   logisticsKey(o.pickupLogistics) === '7eleven' &&
   o.paymentMethod === 'COD' &&
@@ -60,6 +63,7 @@ export const isIopenManualCandidate = (o: any): boolean => !!o && isIopenOrderCa
 
 /** Alasan SO Direct Order tidak bisa dibuatkan order iOPEN lewat tombol (null = bisa). Untuk keterangan tombol di kartu SO. */
 export const iopenOrderBlockReason = (o: any): string | null => {
+  if (isUnbilled(o)) return 'Kirim ulang tidak ditagih';
   if (!o || o.buyerType !== 'langsung') return 'Bukan Direct Order';
   if (logisticsKey(o.pickupLogistics) !== '7eleven') return 'Pengiriman bukan 7-Eleven';
   if (o.paymentMethod !== 'COD') return 'Pembayaran bukan COD';

@@ -14,11 +14,14 @@ import {
   MoreHorizontal,
   ChevronRight,
   X,
-  AlertCircle
+  AlertCircle,
+  ArrowLeftRight
 } from 'lucide-react';
 import { SalesOrder, Book } from '../../types';
 import { formatDiscount, formatNTD } from '../../lib/decimal-utils';
 import { getEffectiveOrderLogistics } from '../../lib/sales-logistics-utils';
+import { isSk, isUnbilled, isWaitingReturn, startBlock } from '../../lib/wrong-ship';
+import { WrongTag } from './wrong-ship/WrongShipPart';
 
 interface SalesOrderMobileCardProps {
   order: SalesOrder;
@@ -46,6 +49,8 @@ interface SalesOrderMobileCardProps {
   onSelesaiClick?: (order: SalesOrder) => void;
   onReturnClick?: (orderId: string) => void;
   onDiambilClick?: (order: SalesOrder) => void;
+  /** Salah kirim, atau Isi resi return untuk SO yang bukunya harus kembali */
+  onWrong?: (kind: 'start' | 'resi', order: SalesOrder) => void;
 }
 
 export const SalesOrderMobileCard: React.FC<SalesOrderMobileCardProps> = React.memo(({
@@ -73,6 +78,7 @@ export const SalesOrderMobileCard: React.FC<SalesOrderMobileCardProps> = React.m
   onSelesaiClick,
   onReturnClick,
   onDiambilClick,
+  onWrong,
 }) => {
   const [isActionsOpen, setIsActionsOpen] = useState(false);
   const [copiedKey, setCopiedKey] = useState<'order-code' | 'order-number' | null>(null);
@@ -100,6 +106,11 @@ export const SalesOrderMobileCard: React.FC<SalesOrderMobileCardProps> = React.m
     pillBg = '#eef2ff';
     pillBorder = '#c7d2fe';
     pillLabel = 'Dikemas';
+  } else if (isWaitingReturn(order)) {
+    pillColor = '#a8323b';
+    pillBg = '#fbecec';
+    pillBorder = '#fecdd3';
+    pillLabel = 'Menunggu resi';
   } else if (order.status === 'shipped' || order.status === 'confirmed') {
     pillColor = '#1d6fa5';
     pillBg = '#e8f2f9';
@@ -194,7 +205,7 @@ export const SalesOrderMobileCard: React.FC<SalesOrderMobileCardProps> = React.m
           {/* Top Row: Order Code + Channel + Status Pill */}
           <div className="flex items-center justify-between gap-2 mb-2">
             <div className="flex items-center gap-1.5 flex-1 min-w-0">
-              <span className="font-mono text-xs font-bold text-neutral-900 dark:text-white tracking-tight">
+              <span className="font-mono text-xs font-bold text-neutral-900 dark:text-white tracking-tight whitespace-nowrap">
                 {order.orderCode}
               </span>
               <button
@@ -261,6 +272,7 @@ export const SalesOrderMobileCard: React.FC<SalesOrderMobileCardProps> = React.m
           {/* Metadata Badges Strip */}
           <div className="flex flex-wrap items-center gap-1.5 mb-3 text-[11px] text-neutral-500 dark:text-neutral-400">
             <span className="font-medium">{formattedDate}</span>
+            <span className="kbi-sd-theme"><WrongTag order={order} /></span>
 
             {showReadyStockHighlight && (
               <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md font-bold text-[10px] bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
@@ -290,7 +302,7 @@ export const SalesOrderMobileCard: React.FC<SalesOrderMobileCardProps> = React.m
 
             <span className="text-neutral-300 dark:text-neutral-700">•</span>
             <span className="font-semibold text-neutral-700 dark:text-neutral-300">
-              {order.paymentMethod || 'COD'}
+              {isUnbilled(order) ? 'Tidak ditagih' : order.paymentMethod || 'COD'}
             </span>
 
             {effectiveLogistics && (
@@ -353,7 +365,11 @@ export const SalesOrderMobileCard: React.FC<SalesOrderMobileCardProps> = React.m
               >
                 <span>Kirim Pesanan</span>
               </button>
-            ) : (order.status === 'shipped' || order.status === 'confirmed') && isStaffValue && onSelesaiClick && onReturnClick ? (
+            ) : isWaitingReturn(order) && isStaffValue && onWrong ? (
+              <button type="button" onClick={() => onWrong('resi', order)} className="flex-1 h-10 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-xs active:scale-[0.98] transition cursor-pointer">
+                <span>Isi resi return</span>
+              </button>
+            ) : (order.status === 'shipped' || order.status === 'confirmed') && !isSk(order) && isStaffValue && onSelesaiClick && onReturnClick ? (
               <div className="flex-1 flex gap-1.5">
                 <button
                   type="button"
@@ -453,6 +469,22 @@ export const SalesOrderMobileCard: React.FC<SalesOrderMobileCardProps> = React.m
                     <div className="text-[11px] text-neutral-400 font-normal">
                       Download / cetak tanda bukti pesanan
                     </div>
+                  </div>
+                </button>
+              )}
+
+              {isStaffValue && onWrong && !startBlock(order) && (
+                <button
+                  type="button"
+                  onClick={() => { setIsActionsOpen(false); onWrong('start', order); }}
+                  className="w-full min-h-[48px] px-4 rounded-xl bg-neutral-50 dark:bg-neutral-800/60 hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-800 dark:text-neutral-200 text-xs flex items-center gap-3 active:scale-[0.99] transition cursor-pointer"
+                >
+                  <div className="w-8 h-8 rounded-lg bg-white dark:bg-neutral-700 flex items-center justify-center text-amber-700 dark:text-amber-300 shadow-2xs">
+                    <ArrowLeftRight className="w-4 h-4" />
+                  </div>
+                  <div className="text-left flex-1">
+                    <div className="font-bold">Salah kirim</div>
+                    <div className="text-[11px] text-neutral-400 font-normal">Buku yang terkirim bukan yang dipesan</div>
                   </div>
                 </button>
               )}

@@ -15,6 +15,7 @@
 // "identik dengan hari ini", bukan "benar".
 
 import { FALLBACK_NTD_PER_IDR } from './exchangeRateConstants';
+import { soldItems, WRONG_SHIP_REF } from './wrong-ship';
 
 /** Semua koleksi yang dibutuhkan mesin ini, dalam bentuk polos (tanpa tipe SDK). */
 export interface PerpetualData {
@@ -579,9 +580,18 @@ export function buildPerpetualIndex(data: PerpetualData, nowMs: number = Date.no
   }
 
   const stokKeluarByBookMonth = new Map<string, number>();
+  // Salah kirim yang dikoreksi sesudah Selesai: buku keluar-masuk 1201 menurut jurnal koreksinya
+  const movesBySo = new Map<string, any[]>();
+  for (const j of journals) if (j.refType === WRONG_SHIP_REF && Array.isArray(j.stockMoves)) push(movesBySo, j.refId, j);
 
-  for (const so of salesOrders) {
-    if (so.status !== 'completed' || !Array.isArray(so.items)) continue;
+  for (const raw of salesOrders) {
+    if (raw.status !== 'completed' || !Array.isArray(raw.items)) continue;
+    const so = { ...raw, items: soldItems(raw) };
+    for (const j of movesBySo.get(so.id) || []) for (const m of j.stockMoves) {
+      const month = monthKeyOf(j.date);
+      if (month) bump(stokKeluarByBookMonth, `${m.bookId}|${month}`, -m.qty);
+      push(eventsByBook, m.bookId, { type: 'outflow', timeMs: parseEventDate(j.date).getTime(), qtyDelta: -m.qty, costCents: -m.cents });
+    }
     const completedJournal = completedCogsJournalBySo.get(so.id);
 
     // HPP yang benar-benar dikreditkan ke 1202 oleh jurnal order ini. Laporan

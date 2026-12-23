@@ -1,6 +1,7 @@
 // Aturan daftar Stok & Value: kelompok buku, saran beli, pembeli yang menunggu, gerak gudang, dan isi stock opname.
 // Angka stoknya sendiri tetap dari getAllBooksStockData (inventory-utils.ts).
 // Modul ini murni (tanpa Firebase dan React): scripts/test-stock-list.ts.
+import { isSk } from './wrong-ship';
 import type { SalesOrder } from '../types';
 import { getOrderDateMs, getTimestampMs, shortDate } from './order-dates';
 import { isOpenPo, poCode } from './purchase-list';
@@ -42,7 +43,7 @@ const pendingItems = (o: SalesOrder) => (o.status === 'draft' || !o.status) && A
 export const soldCounts = (orders: SalesOrder[], now: number = Date.now()): Map<string, number> => {
   const from = now - SOLD_DAYS * DAY, out = new Map<string, number>();
   for (const o of orders) {
-    if (o.isDraft || o.status === 'cancelled' || o.status === 'returned' || !Array.isArray(o.items)) continue;
+    if (o.isDraft || isSk(o) || o.status === 'cancelled' || o.status === 'returned' || !Array.isArray(o.items)) continue;
     if (getOrderDateMs(o) < from) continue;
     for (const it of o.items) if (it.bookId && !it.markedTertinggal && !it.markedRefund) out.set(it.bookId, (out.get(it.bookId) || 0) + (it.qty || 0));
   }

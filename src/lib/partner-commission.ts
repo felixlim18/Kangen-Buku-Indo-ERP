@@ -2,7 +2,8 @@
 // Dipakai halaman Partner dan perkiraan komisi di form Sales Orders.
 import type { BusinessPartner, CoProducedBook, PaymentBatch, SalesOrder, SalesOrderItem } from '../types';
 import { getCompletedDateMs, getOrderDateMs, getTimestampMs } from './order-dates';
-import { dayKey, sentItems } from './report';
+import { dayKey } from './report';
+import { commissionRows, isUnbilled } from './wrong-ship';
 import { nt } from './expense-list';
 
 export type Rule = Pick<BusinessPartner, 'komisiMode' | 'komisiValue' | 'komisiPer' | 'komisiSet' | 'coProducedBooks' | 'profitSharePercent'>;
@@ -61,12 +62,12 @@ export interface PartnerView {
 }
 
 const dayOfOrder = (o: SalesOrder) => dayKey(getOrderDateMs(o) || Date.now());
-export const orderCommission = (p: Rule, o: SalesOrder): number => commission(p, sentItems(o), dayOfOrder(o));
 /** Order milik partner: yang dijual lewat dia, atau yang berisi buku bagi hasilnya */
-const ownedItems = (p: BusinessPartner, o: SalesOrder): SalesOrderItem[] | null => {
-  if (o.partnerId === p.id) return sentItems(o);
-  const ids = new Set((p.coProducedBooks || []).map((b) => b.bookId)), items = sentItems(o).filter((it) => ids.has(it.bookId));
-  return items.length ? items : null;
+const ownedItems = (p: BusinessPartner, o: SalesOrder, find: (id: string) => SalesOrder | undefined): { items: SalesOrderItem[]; waiting: boolean } | null => {
+  const rows = commissionRows(o, find);
+  if (o.partnerId === p.id) return rows;
+  const ids = new Set((p.coProducedBooks || []).map((b) => b.bookId)), items = rows.items.filter((it) => ids.has(it.bookId));
+  return items.length ? { ...rows, items } : null;
 };
 
 export const partnerViews = (partners: BusinessPartner[], orders: SalesOrder[], batches: (PaymentBatch & { docId?: string })[]): PartnerView[] => {
@@ -76,9 +77,10 @@ export const partnerViews = (partners: BusinessPartner[], orders: SalesOrder[], 
     const due: PartnerOrder[] = [], running: PartnerOrder[] = [];
     let books = 0, sales = 0, count = 0;
     for (const o of orders) {
-      if (o.isDraft || o.status === 'cancelled' || o.status === 'returned') continue;
-      const items = ownedItems(p, o);
-      if (!items) continue;
+      if (o.isDraft || isUnbilled(o) || o.status === 'cancelled' || o.status === 'returned') continue;
+      const own = ownedItems(p, o, (id) => byId.get(id));
+      if (!own) continue;
+      const { items } = own, waiting = own.waiting && items.some((it) => it.sentVia && (p.coProducedBooks || []).some((b) => b.bookId === it.bookId && shareBasis(b) !== 'jual'));
       const row: PartnerOrder = {
         id: o.id, code: `#${String(o.orderCode || '').replace(/^#+/, '')}`, ms: o.status === 'completed' ? getCompletedDateMs(o) : getOrderDateMs(o), status: o.status,
         books: items.reduce((n, it) => n + (it.isFree ? 0 : it.qty || 0), 0), sales: o.partnerId === p.id ? o.totalPrice || 0 : items.reduce((n, it) => n + (it.lineTotal || 0), 0),
@@ -88,7 +90,7 @@ export const partnerViews = (partners: BusinessPartner[], orders: SalesOrder[], 
       if (paid.has(o.id)) continue;
       // Bagi hasil buku saja: order tanpa komisi tidak perlu ditagih. Order lewat partner tetap tampil supaya terlihat kalau hasilnya nol.
       if (!row.cents && o.partnerId !== p.id) continue;
-      (o.status === 'completed' ? due : running).push(row);
+      (o.status === 'completed' && !waiting ? due : running).push(row);
     }
     const newest = (a: PartnerOrder, b: PartnerOrder) => b.ms - a.ms || b.code.localeCompare(a.code);
     const pays = mine.map((b): PartnerPay => ({

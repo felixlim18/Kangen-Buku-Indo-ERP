@@ -30,6 +30,8 @@ import { OrderPanel } from './OrderPanel';
 import { OrderRow, type RowView } from './OrderRow';
 import { AskDialog, Menu, Toast, type Ask, type ToastState } from './parts';
 import { SalesMoney, type SalesMoneyKind } from '../../income/SalesMoney';
+import { removeBlock, returnBlock, revertBlock, tagCode } from '../../../lib/wrong-ship';
+import { WrongShipHost, type WrongOpen } from '../wrong-ship/WrongShipSmall';
 
 /** Tindakan yang membuka jendela lama di SalesTab. `ship` = order yang harus dicek dulu sebelum dikirim. */
 export type OrderWindow =
@@ -88,6 +90,7 @@ const GROUPS: Record<GroupKey, { title: string; hint: string; empty?: string }> 
   draft: { title: 'Draft', hint: 'Konfirmasi dulu supaya masuk antrian.' },
   ready: { title: 'Siap dikemas', hint: 'Stok ada di gudang. Yang paling lama di atas.', empty: 'Semua yang siap sudah dikemas.' },
   transfer: { title: 'Menunggu transfer', hint: 'Belum dibayar. Begitu diterima, pindah sendiri ke tempatnya.' },
+  retur: { title: 'Menunggu resi return', hint: 'Buku sudah di luar. Isi nomor order dan resi, lalu pindah sendiri ke Return.' },
   hold: { title: 'Tertahan', hint: 'Ada yang perlu kamu bereskan dulu.' },
   wait: { title: 'Menunggu stok', hint: 'Pindah sendiri ke Siap dikemas begitu bukunya datang.' },
   resi: { title: 'Siap dikirim', hint: 'Resi sudah ada. Urut per kurir.', empty: 'Belum ada order yang siap dikirim.' },
@@ -126,6 +129,8 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
     const g = placeAfterPayment(o, orders, { stockOf, isUnpaidTransfer: isUnpaidTransferOrder });
     return `Order lunas, pindah ke ${GROUPS[g].title}.`;
   };
+  // Jendela Salah Kirim (salah kirim, ganti, batalkan, resi return, uang selisih)
+  const [wrong, setWrong] = useState<WrongOpen | null>(null);
   const [job, setJob] = useState(''); // kemajuan pekerjaan massal: "Mengemas 3/12"
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
 
@@ -337,7 +342,17 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
         yes: 'Buang dan edit', no: 'Kembali', danger: true, run: () => openOld('edit'),
       });
     }
+    const no = key === 'revert' ? revertBlock(o) : key === 'return' ? returnBlock(o) : key === 'remove' ? removeBlock(o) : '';
+    if (no) return setWrong({ kind: 'block', id: o.id, block: { title: key === 'revert' ? 'Belum bisa dikembalikan' : key === 'return' ? 'Tidak bisa ditandai Return' : 'Belum bisa dihapus', text: no, ...(o.wrongShipOf ? { openId: o.wrongShipOf.id, openCode: tagCode(o.wrongShipOf.code) } : {}) } });
     switch (key) {
+      case 'wrong':
+      case 'wrongChange':
+      case 'wrongCancel':
+      case 'returnResi':
+      case 'buyAgain':
+        if (!canEdit || !quiet()) return;
+        setToast(null);
+        return setWrong({ kind: ({ wrong: 'start', wrongChange: 'change', wrongCancel: 'cancel', returnResi: 'resi', buyAgain: 'again' } as const)[key], id: o.id });
       case 'transfer': if (!canIncome) return; setToast(null); return setMoney({ kind: 'terima', id: o.id });
       case 'cancelPaid':
       case 'refundPaid': if (!canIncome || !quiet()) return; setToast(null); return setMoney({ kind: 'batal', id: o.id });
@@ -388,6 +403,13 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
     open: (id) => { setMenu(''); setOpenId((prev) => (prev === id ? '' : id)); },
     menu: setMenu,
   }), [courierOf, channelColor, canEdit, canIncome, canViewAmount, covers]);
+
+  const openWrong = (next: WrongOpen) => { if (quiet()) { setToast(null); setWrong(next); } };
+  /** Buka order lain dari SO terkait: di panel, atau di rincian lengkap kalau itu yang sedang terbuka atau ordernya tersaring Filter */
+  const openOther = (o: SalesOrder) => {
+    if (detailId || !visible.some((x) => x.id === o.id)) return props.onWindow('detail', o);
+    setMenu(''); setOpenId(o.id);
+  };
 
   // ===== Efek =====
   useEffect(() => {
@@ -624,7 +646,7 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
         {openRow && (
           <OrderPanel
             key={openRow.order.id} row={openRow} view={view} coverOfBook={(id) => covers.get(id) || ''} busy={busyOf(openRow.order.id)}
-            menuOpen={menu === 'panel'} onCopy={copy} onDetail={() => { setMenu(''); props.onWindow('detail', openRow.order); }} onClose={() => setOpenId('')}
+            menuOpen={menu === 'panel'} orders={orders} onWrong={openWrong} onOpenOrder={openOther} onCopy={copy} onDetail={() => { setMenu(''); props.onWindow('detail', openRow.order); }} onClose={() => setOpenId('')}
           />
         )}
       </div>
@@ -642,7 +664,7 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
           key={`rincian-${detailRow.order.id}`} row={detailRow} view={view} orders={orders} purchaseOrders={props.purchaseOrders}
           stockReady={stock === 'ready'} canShip={stock === 'ready' && canShipNow(detailRow.order, stockOf)} isOwner={props.isOwner} author={props.authorOf(detailRow.order)}
           bankAccount={props.bankAccount} coverOfBook={(id) => covers.get(id) || ''} busy={busyOf(detailRow.order.id)} menuOpen={menu === 'detail'} covered={props.windowOpen}
-          onCopy={copy} onPreview={props.onPreview} onClose={() => { setMenu(''); props.onCloseDetail(); }}
+          onWrong={openWrong} onOpenOrder={openOther} onCopy={copy} onPreview={props.onPreview} onClose={() => { setMenu(''); props.onCloseDetail(); }}
           onOpenCode={(code) => {
             const other = orders.find((o) => displayCode(o) === `#${code.replace(/^#+/, '')}`);
             if (other) props.onWindow('detail', other); else setToast({ text: `Order ${code} tidak ditemukan`, error: true });
@@ -663,6 +685,10 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
           onDone={(text) => { setMoney(null); setToast({ text }); }} onClose={() => setMoney(null)}
         />
       )}
+      <WrongShipHost
+        open={wrong} setOpen={setWrong} onDone={(text) => setToast({ text })} onOpenOrder={openOther}
+        env={{ orders, books, stockOf: stock === 'ready' ? stockNow : null, uid, canViewAmount, canIncome }}
+      />
       {ask && <AskDialog key={ask.title} ask={ask} onClose={() => setAsk(null)} />}
       {toast && <Toast toast={toast} above={!!detailRow || props.windowOpen} onClose={() => setToast(null)} />}
     </div>

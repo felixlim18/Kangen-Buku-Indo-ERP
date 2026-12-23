@@ -11,6 +11,7 @@ import {
 import {
   getKemasItems, getOrderResi, getResiSource, hasUnmatchedBook, isLateShipped, shippedAge, type GroupKey, type MissingBook, type QueueEntry,
 } from './sales-queue';
+import { isKu, isSk, isUnbilled, isWaitingReturn, startBlock, wrongShipTag, type TagTone } from './wrong-ship';
 
 export type Tone = 'ink' | 'soft' | 'amber' | 'red' | 'green';
 
@@ -20,6 +21,8 @@ export type ActionKey =
   | 'revert' | 'split' | 'invoice' | 'reco' | 'iopen' | 'remove'
   // Order transfer yang sudah dibayar: batal lewat jendela Kembalikan uang (Penerimaan Transfer)
   | 'cancelPaid' | 'refundPaid'
+  // Salah kirim (lib/wrong-ship.ts)
+  | 'wrong' | 'wrongChange' | 'wrongCancel' | 'returnResi' | 'buyAgain'
   // Hanya di rincian lengkap (order-detail.ts)
   | 'iopenTry' | 'refund' | 'dropLeft';
 
@@ -45,6 +48,8 @@ export interface Row {
 export interface RowText {
   title: string;
   more: string;
+  /** Salah kirim: Kirim ulang, Beli lagi, Ada gift, dan seterusnya */
+  tag: { text: string; tone: TagTone } | null;
   /** Jumlah judul berbeda, untuk bayangan tumpukan buku */
   titles: number;
   qty: string;
@@ -72,6 +77,7 @@ export const GROUP_STATUS: Record<GroupKey, { label: string; tone: string }> = {
   draft: { label: 'Draft', tone: 'pending' },
   ready: { label: 'Pending', tone: 'pending' },
   transfer: { label: 'Pending', tone: 'pending' },
+  retur: { label: 'Menunggu resi return', tone: 'return' },
   hold: { label: 'Pending', tone: 'pending' },
   wait: { label: 'Pending', tone: 'pending' },
   resi: { label: 'Dikemas', tone: 'dikemas' },
@@ -151,7 +157,7 @@ const iopenText = (o: SalesOrder): string => {
   return state === 'running' ? 'iOPEN diproses' : state === 'unknown' ? 'iOPEN perlu dicek' : 'iOPEN gagal';
 };
 
-const payment = (o: SalesOrder, unpaid: boolean): string =>
+const payment = (o: SalesOrder, unpaid: boolean): string => isUnbilled(o) ? 'Tidak ditagih' :
   o.paymentMethod === 'Transfer' ? (unpaid ? 'Belum lunas' : 'Transfer lunas') : o.paymentMethod || '';
 
 /** Sisa tagihan Transfer, dalam sen */
@@ -228,8 +234,11 @@ export const rowText = ({ order: o, group, entry }: Row, { courier, unpaidTransf
     case 'done':
       info = resi; infoIsResi = true; sub = `selesai ${shortDate(getCompletedDateMs(o), now)}`;
       break;
+    case 'retur':
+      info = 'Resi belum diisi'; sub = days >= 5 ? `Sudah ${days} hari` : days ? `Sejak ${ordered}` : 'Sejak hari ini'; subTone = days >= 5 ? 'red' : 'amber';
+      break;
     case 'back':
-      info = 'Tidak diambil'; infoTone = 'red'; sub = `kembali ${shortDate(getReturnedDateMs(o), now)}`;
+      info = isSk(o) ? 'Menunggu buku kembali' : 'Tidak diambil'; infoTone = isSk(o) ? 'amber' : 'red'; sub = `kembali ${shortDate(getReturnedDateMs(o), now)}`;
       break;
     case 'cancel':
       info = 'Dibatalkan'; sub = shortDate(getCancelledDateMs(o), now);
@@ -244,6 +253,7 @@ export const rowText = ({ order: o, group, entry }: Row, { courier, unpaidTransf
   const detail = info && !infoIsResi ? info.charAt(0).toLowerCase() + info.slice(1) : info || sub;
   return {
     title: items[0]?.bookName || 'Belum ada buku',
+    tag: wrongShipTag(o),
     more: titles > 1 ? ` +${titles - 1} judul` : '',
     titles,
     qty: [`${pcs} buku`, waiting || kept].filter(Boolean).join(', '),
@@ -268,6 +278,11 @@ export interface Step {
 /** Perjalanan order di panel rincian. Tanggal yang tidak tercatat dibiarkan kosong. */
 export const orderSteps = (o: SalesOrder, now?: number): Step[] => {
   const date = (...values: any[]) => shortDate(values.map(getTimestampMs).find(Boolean), now);
+  if (isSk(o)) {
+    const gone = o.status === 'cancelled' && o.precedingStatus !== 'returned', at = gone || o.status === 'returned' ? 1 : o.status === 'cancelled' ? 2 : 0;
+    const steps: [string, string][] = [['Salah kirim', date(o.createdAt)], gone ? ['Cancel', date(o.cancelledAt)] : ['Return', date(o.returnedAt)], ...(gone ? [] : [['Buku kembali', date(o.diambilAt)] as [string, string]])];
+    return steps.map(([label, d], i) => ({ label, date: i <= at ? d : '', state: i < at ? 'done' : i === at ? 'now' : 'next' }));
+  }
   const ordered: [string, string] = ['Pending', shortDate(getOrderDateMs(o), now)];
   const all: [string, string][] = o.status === 'cancelled'
     ? [ordered, ['Cancel', date(o.cancelledAt)]]
@@ -337,6 +352,7 @@ export const mainAction = ({ order: o, group, entry }: Row, { canEdit, canIncome
       }
     case 'resi': return { key: 'ship', label: 'Kirim', main: true };
     case 'noresi': return getResiSource(o) ? { key: 'getResi', label: 'Ambil resi' } : { key: 'fillResi', label: 'Isi resi' };
+    case 'retur': return { key: 'returnResi', label: 'Isi resi return', main: true };
     case 'shipped': return { key: 'complete', label: 'Selesai' };
     case 'back': return { key: 'pickedUp', label: 'Sudah diambil' };
     default: return null;
@@ -345,6 +361,8 @@ export const mainAction = ({ order: o, group, entry }: Row, { canEdit, canIncome
 
 /** Status yang dituju "Kembalikan ke …", atau '' kalau order masih di langkah pertama. */
 export const revertTarget = (o: SalesOrder): string => {
+  // -SK mundurnya ke Menunggu resi return, dan dari situ hanya lewat SO induknya
+  if (isSk(o)) return isWaitingReturn(o) ? '' : o.status === 'returned' ? 'Menunggu resi return' : o.precedingStatus === 'returned' ? 'Return' : '';
   switch (o.status) {
     case 'packed': return 'Pending';
     case 'shipped': return 'Dikemas';
@@ -391,21 +409,26 @@ export const menuActions = ({ order: o, group, entry }: Row, { canEdit, canIncom
   const print: RowAction = { key: 'print', label: 'Cetak resi' };
   const revert = revertTarget(o);
   if (!canEdit) return [invoice, reco];
+  // Buku yang harus kembali: tidak dikemas, tidak dicetak, tidak ditagih
+  if (isSk(o)) return revert ? [{ key: 'revert', label: `Kembalikan ke ${revert}` }] : [];
+  const wrong: RowAction[] = o.wrongShip && (o.status === 'shipped' || o.status === 'completed')
+    ? [{ key: 'wrongChange', label: 'Ganti pilihan' }, { key: 'wrongCancel', label: 'Batalkan salah kirim', danger: true }] : [];
   if (group === 'draft' || group === 'ready' || group === 'transfer' || group === 'hold' || group === 'wait') {
     // Stok bukunya ada, hanya sudah dijatah untuk order yang lebih lama: boleh didahulukan lewat jendela Kemas
     const canJumpQueue = group === 'wait' && !!entry?.missing.length && entry.missing.every((m) => m.physical >= m.need);
     list.push(
       canJumpQueue && { key: 'packNow', label: 'Kemas sekarang' },
       { key: 'edit', label: 'Edit order' },
-      (o.items || []).length > 1 && { key: 'split', label: 'Kirim sebagian' },
+      (o.items || []).length > 1 && !isKu(o) && { key: 'split', label: 'Kirim sebagian' },
       invoice,
       isIopenManualCandidate(o) && { key: 'iopen', label: 'Buat order iOPEN' },
       entry?.hold !== 'pin' && (o.isPinned ? { key: 'unpin', label: 'Lepas pin' } : { key: 'pin', label: 'Pin order' }),
       reco,
-      hasTransferMoney(o) ? canIncome && { key: 'cancelPaid', label: 'Batalkan order', danger: true } : { key: 'remove', label: 'Hapus order', danger: true },
+      hasTransferMoney(o) ? canIncome && { key: 'cancelPaid', label: 'Batalkan order', danger: true } : !isKu(o) && { key: 'remove', label: 'Hapus order', danger: true },
     );
   } else {
     list.push(
+      !startBlock(o) && { key: 'wrong', label: 'Salah kirim' },
       (o.status === 'shipped' || o.status === 'confirmed') && { key: 'return', label: 'Tandai return' },
       (group === 'resi' || group === 'shipped') && !!getOrderResi(o) && print,
       group === 'resi' && { key: 'fillResi', label: 'Ubah resi' },
@@ -413,6 +436,7 @@ export const menuActions = ({ order: o, group, entry }: Row, { canEdit, canIncom
       invoice,
       !!revert && { key: 'revert', label: `Kembalikan ke ${revert}` },
       (group === 'done' || group === 'back' || group === 'cancel') && reco,
+      ...wrong,
       canIncome && hasTransferMoney(o) && o.status === 'packed' && { key: 'cancelPaid', label: 'Batalkan order', danger: true },
       canIncome && hasTransferMoney(o) && o.status === 'returned' && { key: 'refundPaid', label: 'Kembalikan uang', danger: true },
     );

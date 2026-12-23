@@ -1,5 +1,6 @@
 // Pembeli lama dari order yang sudah ada: untuk mengisi form Orderan Baru dan riwayat pembeli di rincian order.
 // Modul ini murni (tanpa Firebase dan React): scripts/test-order-form.ts.
+import { isSk, isUnbilled } from './wrong-ship';
 import type { SalesOrder } from '../types';
 import { getOrderDateMs, shortDate } from './order-dates';
 import { isPendingOrder } from './sales-queue';
@@ -29,7 +30,7 @@ const norm = (v?: string) => String(v || '').trim().toLowerCase().replace(/\s+/g
 
 /** Paket kembali: masih Return, atau sudah diambil lagi dari toko (statusnya jadi Cancel). */
 export const isMissedParcel = (o: SalesOrder): boolean =>
-  o.status === 'returned' || (o.status === 'cancelled' && o.precedingStatus === 'returned');
+  !isSk(o) && (o.status === 'returned' || (o.status === 'cancelled' && o.precedingStatus === 'returned'));
 
 const isMarketplace = (o: SalesOrder) => o.buyerType === 'marketplace';
 
@@ -60,7 +61,7 @@ export const pastBuyers = (orders: SalesOrder[]): Buyer[] => {
       name: displayName(last),
       account: (last.customerPlatformName || '').trim(),
       phone: last.phoneNumber || '',
-      orders: list.filter((o) => !o.isDraft && !o.parentOrderId && (o.status !== 'cancelled' || missed.includes(o))),
+      orders: list.filter((o) => !o.isDraft && !o.parentOrderId && !isUnbilled(o) && (o.status !== 'cancelled' || missed.includes(o))),
       pending: list.filter(isPendingOrder),
     };
   }).sort((a, b) => getOrderDateMs(b.last) - getOrderDateMs(a.last));

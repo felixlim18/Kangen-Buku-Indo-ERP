@@ -7,6 +7,7 @@ import { isUnpaidTransferOrder } from '../../../lib/db-helpers';
 export const canReceiveHere = (o: Row['order']) => isUnpaidTransferOrder(o) && ['draft', 'confirmed', 'packed', 'shipped'].includes(o.status || 'draft');
 import { formatNTDShort } from '../../../lib/decimal-utils';
 import { GROUP_STATUS, mainAction, menuActions, rowText, type ActionKey, type Row } from '../../../lib/sales-row-view';
+import { WrongTag } from '../wrong-ship/WrongShipPart';
 import { Cover, Menu } from './parts';
 
 /** Yang sama untuk semua baris. Harus stabil (useMemo) supaya baris tidak digambar ulang percuma. */
@@ -51,7 +52,7 @@ export const OrderRow: React.FC<OrderRowProps> = React.memo(({ row, view, search
             <button type="button" className="kbi-sd-title kbi-sd-cut" onClick={stop(() => view.open(order.id))} aria-expanded={selected}>
               {t.title}<span>{t.more}</span>
             </button>
-            <span className="kbi-sd-sub kbi-sd-cut" data-tone={t.qtyTone} title={t.qty}>{t.qty}</span>
+            <span className="kbi-sd-sub kbi-sd-cut" data-tone={t.qtyTone} title={t.qty}>{t.tag && <><WrongTag order={order} />{' '}</>}{t.qty}</span>
             <span className="kbi-sd-who kbi-sd-cut">{t.who}</span>
           </div>
         </div>
@@ -62,7 +63,8 @@ export const OrderRow: React.FC<OrderRowProps> = React.memo(({ row, view, search
         </span>
         <span className="kbi-sd-sub kbi-sd-from">
           <i style={{ background: view.channelColor(t.channel) }} aria-hidden="true" />
-          <span className="kbi-sd-cut"><span className="kanal">{t.channel} </span><span className="kbi-sd-num">{t.code}</span></span>
+          {/* SO turunan salah kirim: akhirannya (-SK, -KU, -BL) harus terbaca, jadi nama salurannya cukup lewat warna */}
+          <span className="kbi-sd-cut" title={`${t.channel} ${t.code}`}>{!order.wrongShipOf && <span className="kanal">{t.channel} </span>}<span className="kbi-sd-num">{t.code}</span></span>
         </span>
       </td>
       <td className="c-kirim">

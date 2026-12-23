@@ -2,7 +2,8 @@
 // Uang dalam sen NT$ kecuali disebut Rupiah.
 import type { SalesOrder } from '../types';
 import type { Kas } from './bank-kas';
-import { getOrderDateMs, getShippedDateMs, getTimestampMs } from './order-dates';
+import { getOrderDateMs, getReturnedDateMs, getShippedDateMs, getTimestampMs } from './order-dates';
+import { isKu, isSk, isUnbilled, isWaitingReturn } from './wrong-ship';
 import { dayKey, dayText, hppOf, isBatal, monthName, nominalOf, shiftMonth } from './report';
 import { getOrderResi } from './sales-queue';
 import { displayCode, displayName } from './sales-row-view';
@@ -80,8 +81,10 @@ export const adMonths = (ads: any[], orders: SalesOrder[], sources: string[], no
     const name = !o.isDraft && !isBatal(o) && o.orderType ? nameOf(o.orderType) : undefined, ms = getOrderDateMs(o);
     if (!name || !ms) continue;
     const m = at(dayKey(ms).slice(0, 7)), s = source(m, name);
-    m.orders++; s.orders++; m.omset += nominalOf(o);
-    if (SENT.includes(o.status)) { const laba = nominalOf(o) - hppOf(o); m.laba += laba; s.laba += laba; } else m.waiting++;
+    if (isSk(o)) continue;
+    if (!isUnbilled(o)) { m.orders++; s.orders++; }
+    m.omset += nominalOf(o);
+    if (SENT.includes(o.status)) { const laba = nominalOf(o) - hppOf(o); m.laba += laba; s.laba += laba; } else if (!isUnbilled(o)) m.waiting++;
   }
   const first = buys.reduce((a, b) => (b.date < a ? b.date : a), '9999').slice(0, 7);
   for (const m of map.values()) {
@@ -103,6 +106,8 @@ export interface OngkirRow {
   docNo: string;
   soId: string;
   code: string; who: string; kurir: string; resi: string;
+  /** Ongkir karena salah kirim */
+  tag?: string;
   ms: number;
   /** Nominal yang sudah pernah diisi, sen */
   cents: number;
@@ -124,6 +129,12 @@ export const ongkirSince = (config: Record<string, { enabledAt?: string }> | und
   return all.length ? Math.min(...all) : now - 30 * DAY;
 };
 
+/** Ongkir yang ditanggung toko: order Transfer, kirim ulang, dan buku salah kirim yang ongkir returnnya dicatat (sesudah resinya diisi) */
+const hasOngkir = (o: SalesOrder): boolean => {
+  if (isSk(o)) return !!o.returnShipping && !isWaitingReturn(o) && (o.status === 'returned' || (o.status === 'cancelled' && o.precedingStatus === 'returned'));
+  return (o.paymentMethod === 'Transfer' || isKu(o)) && ['shipped', 'completed', 'returned'].includes(o.status);
+};
+
 /** Order Transfer yang sudah dikirim dan ongkirnya belum dibayar, ditambah catatan manual yang belum dibayar. Yang terbaru di atas. */
 export const ongkirOpen = (orders: SalesOrder[], entries: any[], since: number): OngkirRow[] => {
   const bySo = new Map<string, any>(), byCode = new Map<string, any>();
@@ -134,13 +145,14 @@ export const ongkirOpen = (orders: SalesOrder[], entries: any[], since: number):
   }
   const rows: OngkirRow[] = [], used = new Set<string>();
   for (const o of orders) {
-    if (o.paymentMethod !== 'Transfer' || o.isDraft || !['shipped', 'completed', 'returned'].includes(o.status)) continue;
-    const e = bySo.get(o.id) || byCode.get(clean(o.orderCode)), ms = getShippedDateMs(o);
+    if (o.isDraft || !hasOngkir(o)) continue;
+    const e = bySo.get(o.id) || byCode.get(clean(o.orderCode)), ms = isSk(o) ? getReturnedDateMs(o) : getShippedDateMs(o);
     if (e ? isPaidOngkir(e) : ms < since) continue;
     if (e) used.add(e.id);
     rows.push({
       id: e?.id || `ok_auto_${o.id}`, saved: !!e, docNo: e?.docNo || '', soId: o.id, code: displayCode(o), who: displayName(o),
       kurir: o.pickupLogistics || o.platformOrder || '', resi: getOrderResi(o), ms, cents: e ? ongkirCents(e) : 0,
+      ...(isUnbilled(o) ? { tag: isSk(o) ? 'Ongkir return' : 'Kirim ulang' } : {}),
     });
   }
   for (const e of entries) {

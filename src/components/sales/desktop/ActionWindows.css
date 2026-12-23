@@ -74,7 +74,7 @@
 .kbi-sd-act__list li::before { content: ''; position: absolute; left: 3px; top: .6em; width: 5px; height: 5px; border-radius: 50%; background: var(--sd-pile); }
 .kbi-sd-act__books { display: flex; flex-direction: column; gap: 8px; }
 .kbi-sd-act__books li { display: flex; align-items: center; gap: 10px; }
-.kbi-sd-act__books li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.kbi-sd-act__books li > span:not(.kbi-sd-cover) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .kbi-sd-act__books li > b { flex: none; font-variant-numeric: tabular-nums; }
 .kbi-sd-act__choices { display: flex; flex-direction: column; gap: 8px; }
 
