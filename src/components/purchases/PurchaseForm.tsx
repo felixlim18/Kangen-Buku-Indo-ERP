@@ -76,6 +76,8 @@ export const PurchaseForm: React.FC<PurchaseFormProps> = (props) => {
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [q, setQ] = useState('');
+  /** Total dibayar selama sedang diketik; null = tampilkan nilai yang berlaku */
+  const [paidText, setPaidText] = useState<string | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
   const search = useRef<HTMLInputElement>(null);
   const set = (x: Partial<PoDraft>) => setD((p) => ({ ...p, ...x }));
@@ -262,7 +264,14 @@ export const PurchaseForm: React.FC<PurchaseFormProps> = (props) => {
             <div><span className="kbi-sd-soft">Harga {sums.pcs} buku</span><span className="kbi-sd-num">{money(sums.gross, currency)}</span></div>
             <div>
               <label htmlFor={`${id}-paid`}><b>Total dibayar</b><small>{SYMBOL[currency]}, sesuai struk</small></label>
-              <input id={`${id}-paid`} className="kbi-sd-in kbi-sd-num kbi-sd-total" inputMode="decimal" disabled={busy} placeholder={fmtNum(sums.gross)} value={d.paid} aria-invalid={sums.over || undefined} onFocus={(e) => e.target.select()} onChange={(e) => set({ paid: formatInputWithCommas(e.target.value.replace(/-/g, '')) })} />
+              <input id={`${id}-paid`} className="kbi-sd-in kbi-sd-num kbi-sd-total" inputMode="decimal" disabled={busy} placeholder={fmtNum(sums.gross)} value={paidText ?? (d.paid || (sums.gross ? fmtNum(sums.gross) : ''))} aria-invalid={sums.over || undefined}
+                onFocus={(e) => e.target.select()} onBlur={() => setPaidText(null)}
+                onChange={(e) => {
+                  const text = formatInputWithCommas(e.target.value.replace(/-/g, ''));
+                  setPaidText(text);
+                  // Sama dengan harga buku = tanpa diskon, jadi tetap mengikuti kalau harga bukunya diubah
+                  set({ paid: toNum(text) === sums.gross ? '' : text });
+                }} />
             </div>
             {sums.over && <p className="kbi-sd-err">Lebih besar dari harga buku. Naikkan harga bukunya.</p>}
             <div><span className="kbi-sd-soft">Diskon, dihitung otomatis</span><span className="kbi-sd-num" data-tone={sums.discount ? 'green' : undefined}>{money(sums.discount, currency)}</span></div>
