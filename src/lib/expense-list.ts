@@ -46,13 +46,15 @@ export interface AdMonth {
   /** Laba kotor order yang sudah dikirim; modal bukunya baru tercatat waktu dikirim */
   laba: number;
   waiting: number;
-  sources: { name: string; spend: number; orders: number; laba: number }[];
+  sources: { name: string; spend: number; orders: number; omset: number; laba: number }[];
   /** Ada order iklan, belanjanya belum dicatat */
   missing: boolean;
   /** Ditandai memang tidak beriklan bulan ini */
   none: boolean;
 }
 const SENT = ['confirmed', 'shipped', 'completed'];
+/** ROAS: hasil dibagi belanja iklan, "1.65x". Tanpa belanja tidak bisa dihitung. */
+export const roasText = (hasil: number, spend: number): string => (spend > 0 ? `${hasil < 0 ? MIN : ''}${Math.abs(hasil / spend).toFixed(2)}x` : '–');
 
 /** Bulan terbaru di atas. Bulan berjalan selalu ada. Peringatan hanya sejak belanja pertama yang pernah dicatat. */
 export const adMonths = (ads: any[], orders: SalesOrder[], sources: string[], noAds: string[], today: string): AdMonth[] => {
@@ -69,7 +71,7 @@ export const adMonths = (ads: any[], orders: SalesOrder[], sources: string[], no
   const nameOf = (raw: string) => names.find((n) => same(n, raw));
   const source = (m: AdMonth, name: string) => {
     let s = m.sources.find((x) => x.name === name);
-    if (!s) m.sources.push((s = { name, spend: 0, orders: 0, laba: 0 }));
+    if (!s) m.sources.push((s = { name, spend: 0, orders: 0, omset: 0, laba: 0 }));
     return s;
   };
   for (const b of buys) {
@@ -83,7 +85,7 @@ export const adMonths = (ads: any[], orders: SalesOrder[], sources: string[], no
     const m = at(dayKey(ms).slice(0, 7)), s = source(m, name);
     if (isSk(o)) continue;
     if (!isUnbilled(o)) { m.orders++; s.orders++; }
-    m.omset += nominalOf(o);
+    m.omset += nominalOf(o); s.omset += nominalOf(o);
     if (SENT.includes(o.status)) { const laba = nominalOf(o) - hppOf(o); m.laba += laba; s.laba += laba; } else if (!isUnbilled(o)) m.waiting++;
   }
   const first = buys.reduce((a, b) => (b.date < a ? b.date : a), '9999').slice(0, 7);

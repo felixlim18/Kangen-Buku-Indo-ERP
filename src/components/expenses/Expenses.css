@@ -163,3 +163,13 @@
   .kbi-ex .kbi-sd-card__head > b { margin-left: auto; }
 }
 @container kbi-sd-list (max-width: 460px) { .kbi-ex .kbi-ex-t .r:has(+ .x3:last-child) { padding-right: 16px; } }
+
+/* ===== Iklan: ROAS selalu tampil, juga di HP ===== */
+.kbi-ex .kbi-ex-ads .roas { width: 96px; }
+.kbi-ex .kbi-ex-ads .sisa { width: 170px; }
+.kbi-ex-rows .kbi-ex-roas { flex: none; text-align: right; }
+.kbi-ex-rows .kbi-ex-roas > * { display: block; font-variant-numeric: tabular-nums; }
+.kbi-ex-rows .kbi-ex-roas > b { font-weight: 600; }
+@container kbi-sd-list (max-width: 660px) { .kbi-ex .kbi-ex-ads .x2 { display: none; } }
+@container kbi-sd-list (max-width: 540px) { .kbi-ex .kbi-ex-ads .x3 { display: none; } }
+@container kbi-sd-list (max-width: 460px) { .kbi-ex .kbi-ex-ads .roas { width: 86px; padding-left: 0; white-space: nowrap; } .kbi-ex .kbi-ex-ads .sisa { width: 100px; padding-left: 0; } }
