@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { useAuth } from '../lib/auth-context';
 import { useSettings } from '../lib/use-settings';
 import { useLowSupplies } from '../lib/use-low-supplies';
+import { useNotes } from '../lib/use-notes';
+import { NoteBadge } from './notes/NoteBadge';
 import {
   LayoutDashboard,
   ShoppingCart,
@@ -206,6 +208,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
   ].filter((m) => hasPerm(m.id)).filter((m) => matches(m.label));
 
   const lowSupplies = useLowSupplies(hasPerm('perlengkapan')).length;
+  const { left: notesLeft, canOpen: canOpenNotes } = useNotes();
   const biaya = [
     { id: 'perlengkapan', label: 'Perlengkapan', emoji: '🧹', permKey: 'perlengkapan' },
     { id: 'iklan', label: 'Iklan', emoji: '📢', permKey: 'iklan' },
@@ -386,6 +389,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
               )}
               <span className="kbi-mdock__icon">
                 <Icon className="w-[19px] h-[19px]" />
+                {item.id === 'dashboard' && canOpenNotes && <NoteBadge n={notesLeft} className="absolute -top-0.5 -right-0.5" />}
               </span>
               <span className="kbi-mdock__label">{item.label}</span>
             </button>

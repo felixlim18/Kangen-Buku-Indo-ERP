@@ -26,14 +26,12 @@ import {
   Clock, 
   DollarSign, 
   Truck, 
-  Pin, 
   Check, 
   Trash2, 
   ChevronDown, 
   ChevronRight, 
   Plus, 
   ArrowRight, 
-  User, 
   Box, 
   Calendar, 
   ListChecks, 
@@ -58,10 +56,16 @@ import {
 } from '../lib/decimal-utils';
 import { getAllBooksStockData } from '../lib/inventory-utils';
 import { byShort, bySold, soldCounts, stockRows } from '../lib/stock-list';
-import { DashboardNote, DashboardTask, PricingTier, CoaAccount } from '../types';
+import { NoteBadge } from './notes/NoteBadge';
+import { NotesPanel } from './notes/NotesPanel';
+import { useNotes } from '../lib/use-notes';
+import { DashboardTask, PricingTier, CoaAccount } from '../types';
 
 interface DashboardTabProps {
   setTab?: (tab: string) => void;
+  /** Dari tombol "Buka Catatan" di pop up: langsung ke panel Catatan */
+  askNotes?: boolean;
+  onNotesShown?: () => void;
 }
 
 const DEFAULT_PRICING_TIERS: PricingTier[] = [
@@ -94,8 +98,6 @@ const DEFAULT_PRICING_TIERS: PricingTier[] = [
   { from: 510000, to: 529999, mkt: 1659, umum: 1630 }
 ];
 
-const DEFAULT_NOTES: DashboardNote[] = [];
-
 const DEFAULT_TASKS: DashboardTask[] = [];
 
 const formatToLocalYYYYMMDD = (d: Date): string => {
@@ -124,8 +126,9 @@ const getOrderISODate = (order: any): string => {
   return '';
 };
 
-export const DashboardTab: React.FC<DashboardTabProps> = ({ setTab }) => {
-  const { user, profile } = useAuth();
+export const DashboardTab: React.FC<DashboardTabProps> = ({ setTab, askNotes, onNotesShown }) => {
+  const { profile } = useAuth();
+  const { left: notesLeft } = useNotes();
 
   // Permission checks for 4 sub-tabs
   const isOwner = profile?.role === 'owner';
@@ -155,6 +158,12 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({ setTab }) => {
     }
   }, [allowedPanels, activePanel]);
 
+  useEffect(() => {
+    if (!askNotes) return;
+    setActivePanel('catatan');
+    onNotesShown?.();
+  }, [askNotes]);
+
   // Selected period
   const [selectedMonth, setSelectedMonth] = useState<string>(() => {
     const now = new Date();
@@ -175,19 +184,16 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({ setTab }) => {
   const [damagedRecords, setDamagedRecords] = useState<any[]>([]);
   const [coaAccounts, setCoaAccounts] = useState<CoaAccount[]>([]);
 
-  // Notes & Tasks & Tiers state
-  const [notes, setNotes] = useState<DashboardNote[]>([]);
+  // Tasks & Tiers state
   const [tasks, setTasks] = useState<DashboardTask[]>([]);
   const [tiers, setTiers] = useState<PricingTier[]>([]);
 
   // Toggles for collapsible sections
-  const [notesCompletedOpen, setNotesCompletedOpen] = useState(false);
   const [tasksCompletedOpen, setTasksCompletedOpen] = useState(false);
   const [addTierFormOpen, setAddTierFormOpen] = useState(false);
   const [addTaskRowOpen, setAddTaskRowOpen] = useState(false);
 
   // Form states
-  const [noteInput, setNoteInput] = useState('');
   const [taskInput, setTaskInput] = useState('');
   const [taskDueInput, setTaskDueInput] = useState<'today' | 'week' | 'later'>('today');
 
@@ -201,22 +207,6 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({ setTab }) => {
 
   // Severity filter for Alerts Tab
   const [sevFilter, setSevFilter] = useState<'semua' | 'kritis' | 'perhatian' | 'info'>('semua');
-
-  // Author identity detection
-  const currentAuthorName = useMemo(() => {
-    if (profile?.displayName) return profile.displayName;
-    if (user?.displayName) return user.displayName;
-    if (user?.email) {
-      const prefix = user.email.split('@')[0];
-      return prefix.charAt(0).toUpperCase() + prefix.slice(1);
-    }
-    return 'Felix';
-  }, [profile, user]);
-
-  const currentAuthorKey = useMemo(() => {
-    const role = profile?.role || 'owner';
-    return role === 'owner' ? 'felix' : 'admin';
-  }, [profile]);
 
   // Subscriptions
   useEffect(() => {
@@ -311,18 +301,6 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({ setTab }) => {
       }
     });
 
-    // Notes
-    const unsubNotes = onSnapshot(collection(db, 'dashboardNotes'), (snap) => {
-      const list: DashboardNote[] = snap.docs.map(d => ({ id: d.id, ...d.data() } as DashboardNote));
-      setNotes(list);
-    }, err => {
-      if (String(err).includes("Quota") || String(err).includes("quota")) {
-        console.warn("Firebase quota exceeded (snapshot)");
-      } else {
-        console.error("Snapshot error:", err);
-      }
-    });
-
     // Tasks
     const unsubTasks = onSnapshot(collection(db, 'dashboardTasks'), (snap) => {
       const list: DashboardTask[] = snap.docs.map(d => ({ id: d.id, ...d.data() } as DashboardTask));
@@ -371,7 +349,6 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({ setTab }) => {
       unsubLedger();
       unsubDamaged();
       unsubCoA();
-      unsubNotes();
       unsubTasks();
       unsubTiers();
     };
@@ -855,84 +832,8 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({ setTab }) => {
   }, [alertsList, sevFilter]);
 
   // ═══════════════════════════════════════════
-  // HANDLERS FOR NOTES & TASKS & TIERS
+  // HANDLERS FOR TASKS & TIERS
   // ═══════════════════════════════════════════
-
-  // Notes
-  const handleAddNote = async () => {
-    if (!noteInput.trim()) return;
-    try {
-      const d = new Date();
-      const months = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
-      const formattedDate = `${d.getDate()} ${months[d.getMonth()]}, ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-
-      const newNote = {
-        txt: noteInput.trim(),
-        who: currentAuthorKey,
-        authorName: currentAuthorName,
-        when: formattedDate,
-        pin: false,
-        read: false,
-        createdAt: Timestamp.now()
-      };
-
-      await addDoc(collection(db, 'dashboardNotes'), newNote);
-      setNoteInput('');
-    } catch (err) {
-      console.error('Failed to add note:', err);
-    }
-  };
-
-  const handleToggleReadNote = async (note: DashboardNote) => {
-    try {
-      if (note.id) {
-        await setDoc(doc(db, 'dashboardNotes', note.id), { ...note, read: !note.read }, { merge: true });
-      } else {
-        setNotes(prev => prev.map(n => n === note ? { ...n, read: !n.read } : n));
-      }
-    } catch (err) {
-      console.error('Failed to update note:', err);
-    }
-  };
-
-  const handleTogglePinNote = async (note: DashboardNote) => {
-    try {
-      if (note.id) {
-        await setDoc(doc(db, 'dashboardNotes', note.id), { ...note, pin: !note.pin }, { merge: true });
-      } else {
-        setNotes(prev => prev.map(n => n === note ? { ...n, pin: !n.pin } : n));
-      }
-    } catch (err) {
-      console.error('Failed to pin note:', err);
-    }
-  };
-
-  const handleDeleteNote = async (note: DashboardNote) => {
-    try {
-      if (note.id) {
-        await deleteDoc(doc(db, 'dashboardNotes', note.id));
-      } else {
-        setNotes(prev => prev.filter(n => n !== note));
-      }
-    } catch (err) {
-      console.error('Failed to delete note:', err);
-    }
-  };
-
-  const handleClearAllNotes = async () => {
-    if (!window.confirm('Hapus semua catatan tim?')) return;
-    try {
-      const snap = await getDocs(collection(db, 'dashboardNotes'));
-      if (!snap.empty) {
-        const batch = writeBatch(db);
-        snap.docs.forEach(d => batch.delete(d.ref));
-        await batch.commit();
-      }
-      setNotes([]);
-    } catch (err) {
-      console.error('Failed to clear all notes:', err);
-    }
-  };
 
   // Tasks
   const handleSaveTask = async () => {
@@ -1088,15 +989,6 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({ setTab }) => {
 
   const circleCircumference = 2 * Math.PI * 18;
   const strokeDashoffset = circleCircumference * (1 - taskPct / 100);
-
-  // Active notes split
-  const activeNotes = useMemo(() => {
-    return notes.filter(n => !n.read).sort((a, b) => (b.pin ? 1 : 0) - (a.pin ? 1 : 0));
-  }, [notes]);
-
-  const completedNotes = useMemo(() => {
-    return notes.filter(n => n.read);
-  }, [notes]);
 
   return (
     <div className="w-full max-w-[1360px] mx-auto pb-20 select-text font-['Lexend'] text-[#0d1117] antialiased">
@@ -1289,6 +1181,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({ setTab }) => {
               >
                 <FileText className="w-3.5 h-3.5 shrink-0" />
                 <span>Catatan</span>
+                <NoteBadge n={notesLeft} />
               </button>
             )}
 
@@ -1383,11 +1276,12 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({ setTab }) => {
             <button
               type="button"
               onClick={() => setActivePanel('catatan')}
-              className="flex flex-col items-center justify-center p-2.5 rounded-xl bg-white dark:bg-neutral-800 border border-[#EAE7E1] dark:border-neutral-700 shadow-xs hover:border-[#14654A] dark:hover:border-emerald-500 transition cursor-pointer text-center group active:scale-95"
+              className="flex flex-col items-center justify-center p-2.5 rounded-xl bg-white dark:bg-neutral-800 border border-[#EAE7E1] dark:border-neutral-700 shadow-xs hover:border-[#14654A] dark:hover:border-emerald-500 transition cursor-pointer text-center group active:scale-95 relative"
             >
               <div className="w-8 h-8 rounded-lg bg-[#F8F0DF] text-[#A67A22] dark:bg-amber-950/60 dark:text-amber-400 flex items-center justify-center mb-1 group-hover:scale-105 transition-transform">
                 <FileText className="w-4 h-4" />
               </div>
+              <NoteBadge n={notesLeft} className="absolute top-1.5 right-1.5" />
               <span className="text-[11px] font-bold text-[#16181B] dark:text-white font-['Lexend'] truncate w-full">Catatan</span>
             </button>
           </div>
@@ -1889,175 +1783,10 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({ setTab }) => {
             <span className="flex-1 h-px bg-neutral-200"></span>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {/* Card 1: Catatan Tim */}
-            <div className="bg-white dark:bg-[#161b22] border border-neutral-200 dark:border-neutral-800 rounded-2xl shadow-xs overflow-hidden flex flex-col">
-              <div className="p-4 border-b border-neutral-200 dark:border-neutral-800 flex items-center gap-2.5">
-                <span className="w-6.5 h-6.5 rounded-lg flex items-center justify-center bg-[#fef3e2] text-[#b45309] dark:text-amber-500">
-                  <FileText className="w-3.5 h-3.5" />
-                </span>
-                <h3 className="text-13px font-bold text-neutral-900 dark:text-white flex-1 m-0">Catatan Tim</h3>
-                <span className="font-numeric text-xs font-semibold bg-neutral-100 border border-neutral-200 dark:border-neutral-800 text-neutral-600 px-2 py-0.5 rounded-full">
-                  {notes.length}
-                </span>
-                {notes.length > 0 && (
-                  <button
-                    onClick={handleClearAllNotes}
-                    title="Hapus Semua Catatan"
-                    className="p-1 text-neutral-400 hover:text-rose-600 transition-colors ml-1 cursor-pointer bg-transparent border-none"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
+          <NotesPanel />
 
-              {/* Baris Tambah Catatan (NO DROPDOWN - AUTHOR IS AUTOMATIC FROM LOGGED IN SESSION) */}
-              <div className="flex gap-2 p-3.5 border-b border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-900/50">
-                <input 
-                  type="text" 
-                  value={noteInput}
-                  onChange={(e) => setNoteInput(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && handleAddNote()}
-                  placeholder="Tulis catatan baru…" 
-                  className="flex-1 border border-neutral-200 dark:border-neutral-800 rounded-lg px-3 py-2 text-xs outline-none bg-white focus:border-[#2b5a9e]"
-                />
-                
-                <span className="inline-flex items-center gap-1.5 bg-neutral-100 border border-neutral-200 dark:border-neutral-800 rounded-lg px-3 py-2 text-xs font-semibold text-neutral-700 shrink-0 whitespace-nowrap" title="Otomatis terdeteksi dari akun yang login">
-                  <User className="w-3.5 h-3.5 text-neutral-400 shrink-0" />
-                  <span>{currentAuthorName}</span>
-                </span>
-
-                <button 
-                  onClick={handleAddNote}
-                  className="bg-[#0d1117] hover:bg-black text-white border-none rounded-lg px-3.5 py-2 text-xs font-semibold cursor-pointer transition-colors shrink-0"
-                >
-                  Tambah
-                </button>
-              </div>
-
-              {/* Notes List View */}
-              <div className="max-h-[560px] overflow-y-auto lbody">
-                {activeNotes.length === 0 ? (
-                  <div className="p-6 text-center text-xs text-neutral-400">
-                    Belum ada catatan aktif.
-                  </div>
-                ) : (
-                  activeNotes.map((n, idx) => {
-                  const isFelix = n.who === 'felix';
-                  const barColor = isFelix ? '#5b3fa8' : '#1d6fa5';
-                  const bgTag = isFelix ? '#f0ecfa' : '#e8f2f9';
-
-                  return (
-                    <div 
-                      key={n.id || idx} 
-                      className={`flex gap-3 p-3.5 border-b border-neutral-100 dark:border-neutral-800/60 relative transition-colors ${
-                        n.pin ? 'bg-[#fef3e2]' : 'hover:bg-neutral-50 dark:hover:bg-neutral-800/50 dark:bg-neutral-900'
-                      }`}
-                      style={{ borderLeft: `3px solid ${barColor}` }}
-                    >
-                      <div className="flex-1 min-w-0">
-                        <div className="text-xs text-neutral-900 dark:text-white leading-relaxed">{n.txt}</div>
-                        <div className="flex items-center gap-2 mt-1.5 flex-wrap">
-                          <span className="text-[9.5px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full" style={{ backgroundColor: bgTag, color: barColor }}>
-                            {n.authorName || (isFelix ? 'Felix' : 'Admin')}
-                          </span>
-                          <span className="font-numeric text-[10.5px] text-neutral-400">{n.when}</span>
-                        </div>
-                      </div>
-
-                      <div className="flex gap-0.5 shrink-0">
-                        <button 
-                          onClick={() => handleToggleReadNote(n)} 
-                          title="Tandai sudah dibaca"
-                          className="w-6.5 h-6.5 rounded-md border-none bg-transparent hover:bg-neutral-200/60 text-neutral-400 hover:text-neutral-700 flex items-center justify-center cursor-pointer transition-colors"
-                        >
-                          <Check className="w-3.5 h-3.5" />
-                        </button>
-                        <button 
-                          onClick={() => handleTogglePinNote(n)} 
-                          title="Sematkan / Pin"
-                          className={`w-6.5 h-6.5 rounded-md border-none bg-transparent flex items-center justify-center cursor-pointer transition-colors ${
-                            n.pin ? 'text-[#b45309] dark:text-amber-500' : 'text-neutral-400 hover:text-neutral-700 hover:bg-neutral-200/60'
-                          }`}
-                        >
-                          <Pin className="w-3.5 h-3.5" />
-                        </button>
-                        <button 
-                          onClick={() => handleDeleteNote(n)} 
-                          title="Hapus"
-                          className="w-6.5 h-6.5 rounded-md border-none bg-transparent text-neutral-400 hover:text-[#a8323b] dark:text-red-400 hover:bg-[#fbecec] flex items-center justify-center cursor-pointer transition-colors"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-
-                {/* Collapsible Section: Selesai Dibaca */}
-                <div className="border-t border-neutral-200 dark:border-neutral-800">
-                  <div 
-                    onClick={() => setNotesCompletedOpen(!notesCompletedOpen)}
-                    className="flex items-center gap-2 p-3 px-4 cursor-pointer text-neutral-500 dark:text-neutral-400 hover:bg-neutral-50 dark:hover:bg-neutral-800/50 dark:bg-neutral-900 hover:text-neutral-800 text-xs font-medium transition-colors"
-                  >
-                    <ChevronRight className={`w-3 h-3 transition-transform duration-200 ${notesCompletedOpen ? 'rotate-90' : ''}`} />
-                    <span>Selesai Dibaca <b className="font-numeric">({completedNotes.length})</b></span>
-                  </div>
-
-                  {notesCompletedOpen && (
-                    <div className="opacity-70 bg-neutral-50 dark:bg-neutral-900/50">
-                      {completedNotes.length === 0 ? (
-                        <div className="p-3 px-4 text-xs text-neutral-400">Belum ada catatan yang ditandai selesai.</div>
-                      ) : (
-                        completedNotes.map((n, idx) => {
-                          const isFelix = n.who === 'felix';
-                          const barColor = isFelix ? '#5b3fa8' : '#1d6fa5';
-                          const bgTag = isFelix ? '#f0ecfa' : '#e8f2f9';
-
-                          return (
-                            <div 
-                              key={n.id || idx} 
-                              className="flex gap-3 p-3.5 border-b border-neutral-100 dark:border-neutral-800/60 relative hover:bg-neutral-100/50 transition-colors"
-                              style={{ borderLeft: `3px solid ${barColor}` }}
-                            >
-                              <div className="flex-1 min-w-0">
-                                <div className="text-xs text-neutral-700 leading-relaxed">{n.txt}</div>
-                                <div className="flex items-center gap-2 mt-1.5 flex-wrap">
-                                  <span className="text-[9.5px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full" style={{ backgroundColor: bgTag, color: barColor }}>
-                                    {n.authorName || (isFelix ? 'Felix' : 'Admin')}
-                                  </span>
-                                  <span className="font-numeric text-[10.5px] text-neutral-400">{n.when}</span>
-                                </div>
-                              </div>
-
-                              <div className="flex gap-0.5 shrink-0">
-                                <button 
-                                  onClick={() => handleToggleReadNote(n)} 
-                                  title="Tandai belum dibaca"
-                                  className="w-6.5 h-6.5 rounded-md border-none bg-transparent text-[#0f7a52] dark:text-emerald-400 flex items-center justify-center cursor-pointer transition-colors"
-                                >
-                                  <Check className="w-3.5 h-3.5" />
-                                </button>
-                                <button 
-                                  onClick={() => handleDeleteNote(n)} 
-                                  title="Hapus"
-                                  className="w-6.5 h-6.5 rounded-md border-none bg-transparent text-neutral-400 hover:text-[#a8323b] dark:text-red-400 hover:bg-[#fbecec] flex items-center justify-center cursor-pointer transition-colors"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            </div>
-                          );
-                        })
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Card 2: Task Admin */}
+          <div>
+            {/* Perlu Perbaikan */}
             <div className="bg-white dark:bg-[#161b22] border border-neutral-200 dark:border-neutral-800 rounded-2xl shadow-xs overflow-hidden flex flex-col">
               <div className="p-4 border-b border-neutral-200 dark:border-neutral-800 flex items-center gap-3">
                 {/* Ring Progress Percentage */}

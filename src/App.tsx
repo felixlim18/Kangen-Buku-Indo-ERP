@@ -7,6 +7,7 @@ import { initMobilePresentation } from './lib/mobile-presentation';
 import { Lock, Sparkles, BookOpen } from 'lucide-react';
 import { IopenAutoOrderWatcher } from './components/IopenAutoOrderWatcher';
 import { LabelBooksResponder } from './components/LabelBooksResponder';
+import { NotesPopup } from './components/notes/NotesPopup';
 import { useMediaQuery } from './lib/use-media-query';
 import type { ThemePref } from './components/SettingsTab';
 
@@ -57,6 +58,7 @@ const MainAppContent: React.FC = () => {
   const { user, profile, loading, signInWithGoogle, loginWithEmailPassword, authError } = useAuth();
   const { sidebarHidden, setSidebarHidden } = useSidebar();
   const [activeTab, setActiveTab ] = useState('dashboard');
+  const [askNotes, setAskNotes] = useState(false);
   const [activeSubTab, setActiveSubTab] = useState<'cashflow' | 'profit-loss' | 'payroll' | 'partners' | 'prive' | 'neraca' | 'equity-change' | 'utang'>('cashflow');
 
   const [showEmailForm, setShowEmailForm] = useState(false);
@@ -285,6 +287,7 @@ const MainAppContent: React.FC = () => {
       {/* Auto Order iOPEN untuk SO 7-Eleven COD (butuh extension KBI di Chrome ini) */}
       {profile?.role === 'owner' && <IopenAutoOrderWatcher />}
       <LabelBooksResponder />
+      <NotesPopup onOpenNotes={() => { setActiveTab('dashboard'); setAskNotes(true); }} />
       
       {/* Main panel viewport content wrapper */}
       <main className={`kbi-main ${activeTab === 'purchases' ? 'kbi-main--po ' : ''}flex-1 p-3 sm:p-6 md:p-8 lg:p-10 max-w-full px-4 sm:px-6 md:px-8 space-y-6 overflow-y-auto h-[calc(100vh-57px)] md:h-screen relative z-10 bg-[#FAF8F3] dark:bg-[#0c0a12] pb-28 md:pb-10`}>
@@ -292,7 +295,7 @@ const MainAppContent: React.FC = () => {
         {/* Tab switcher renderer */}
         {hasPerm(activeTab) ? (
           <Suspense fallback={<TabLoader />}>
-            {activeTab === 'dashboard' && <DashboardTab setTab={setActiveTab} />}
+            {activeTab === 'dashboard' && <DashboardTab setTab={setActiveTab} askNotes={askNotes} onNotesShown={() => setAskNotes(false)} />}
             {activeTab === 'catalog' && <CatalogTab />}
             {activeTab === 'sales' && <SalesTab setTab={setActiveTab} />}
             {activeTab === 'purchases' && <PurchasesTab setTab={setActiveTab} />}

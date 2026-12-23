@@ -540,11 +540,15 @@ export interface DashboardNote {
   id: string;
   txt: string;
   who: 'felix' | 'admin' | string;
+  /** Penerima. Kosong di catatan lama, lihat noteTo di lib/notes.ts */
+  to?: 'felix' | 'admin';
   authorName: string;
   when: string;
   pin: boolean;
   read: boolean;
   createdAt?: any;
+  doneAt?: any;
+  doneBy?: string;
 }
 
 export interface DashboardTask {
