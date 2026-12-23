@@ -104,6 +104,8 @@ for (const done of [false, true]) {
         if (choice !== 'return') { assert.equal(at(x.b).runningValueCents, 40000); assert.equal(at(x.b).runningStock, 4); }
       } else assert.equal(g['1202'], 10000);
       assert.deepEqual(r.created.map((o) => o.orderCode.slice(-3)), choice === 'gift' ? ['-KU'] : choice === 'return' ? ['-SK', '-KU'] : ['-BL']);
+      // -SK dan -KU tidak boleh dikirim ke Meta sebagai pembelian; -BL penjualan sungguhan
+      for (const c of r.created) assert.equal(!!(await order(c.id) as any).sudahDikirimKeMeta, c.wrongShipOf!.role !== 'bl');
       await cancelWrongShip(p, uid);
       assert.deepEqual(await snap(x), before);
       const c = await order(x.id);

@@ -72,6 +72,8 @@ const newOrder = (from: SalesOrder, role: 'sk' | 'ku' | 'bl', code: string, p: P
     items: p.items, subtotal: p.subtotal, discount: p.discount, discountNote: p.discountNote || undefined, platformFee: p.fee, totalPrice: p.total,
     paymentMethod: free ? 'Transfer' : o.pay || 'COD', paymentStatus: free ? 'paid' : 'unpaid', amountPaid: 0,
     wrongShipOf: { id: from.id, code: from.orderCode, role },
+    // -SK dan -KU bukan pembelian: jangan sampai Cloud Function sendMetaPurchaseEvent mengirimnya ke Meta
+    ...(free ? { sudahDikirimKeMeta: true } : {}),
     ...(role === 'sk' ? { status: 'shipped', shippedAt: from.shippedAt || now, returnShipping: !!o.returnShipping } : { status: 'draft' }),
   }) as SalesOrder;
 };
