@@ -13,6 +13,7 @@ import { getNextJournalId } from '../lib/journalUtils';
 import { shortDate } from '../lib/order-dates';
 import { buildPerpetualIndex, buildReportRows, type PerpetualData } from '../lib/perpetual-inventory';
 import { purchaseNav, type BuyLine } from '../lib/purchase-nav';
+import { stockNav } from '../lib/stock-nav';
 import { deleteStockAdjustment, postStockAdjustment, updateAdjustmentNotes, updateStockAdjustment, type AdjustmentValues } from '../lib/stock-adjustment';
 import { printSheet, saveExcel, type Sheet } from '../lib/stock-export';
 import { byShort, soldCounts, stockRows, type CountRow, type StockRow } from '../lib/stock-list';
@@ -79,7 +80,8 @@ export const InventoryTab: React.FC<{ setTab?: (tab: string) => void }> = ({ set
   // Nilai bulanan dihitung saat dibuka; dengan transition, tombol bagiannya tetap bisa diklik.
   const [waiting, startTransition] = useTransition();
   const [q, setQ] = useState('');
-  const [openId, setOpenId] = useState('');
+  const [openId, setOpenId] = useState(stockNav.bookId || '');
+  useEffect(() => { delete stockNav.bookId; }, []);
   const [month, setMonth] = useState(thisMonth);
   const [win, setWin] = useState<{ record: DamagedStock | null; book?: string } | null>(null);
   const [menu, setMenu] = useState(false);

@@ -293,7 +293,7 @@ const MainAppContent: React.FC = () => {
         {hasPerm(activeTab) ? (
           <Suspense fallback={<TabLoader />}>
             {activeTab === 'dashboard' && <DashboardTab setTab={setActiveTab} />}
-            {activeTab === 'catalog' && <CatalogTab />}
+            {activeTab === 'catalog' && <CatalogTab setTab={setActiveTab} />}
             {activeTab === 'sales' && <SalesTab setTab={setActiveTab} />}
             {activeTab === 'purchases' && <PurchasesTab setTab={setActiveTab} />}
             {activeTab === 'freight-in' && <FreightInTab setTab={setActiveTab} />}

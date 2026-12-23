@@ -46,7 +46,7 @@ const cleanId = (v: unknown) => {
 };
 
 // Semua ID Shopee milik buku: kolom Shopee ID (diisi manual) + ID yang dipelajari dari draft.
-const bookShopeeIds = (b: Book) => [b.shopeeId, ...(b.shopeeIds || [])].map(cleanId).filter(Boolean);
+export const bookShopeeIds = (b: Book) => [b.shopeeId, ...(b.shopeeIds || [])].map(cleanId).filter(Boolean);
 
 /**
  * Cocokkan lewat kolom Shopee ID di katalog (atau ID yang sudah dipelajari). Nilainya boleh item_id,
