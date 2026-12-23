@@ -34,7 +34,7 @@ export const fromLog = (id: string, d: any): Act => ({
   id,
   // Baru saja ditulis: serverTimestamp belum kembali dari server
   ms: ms(d.timestamp) || Date.now(),
-  email: String(d.userEmail || ''),
+  email: String(d.userEmail || '').toLowerCase(),
   name: String(d.userDisplayName || d.userEmail || 'Tanpa nama'),
   role: String(d.userRole || ''),
   action: (d.action || 'UPDATE') as ActivityAction,
@@ -58,6 +58,23 @@ export const passes = (a: Act, f: ActFilter): boolean => {
   if (f.check && !needsCheck(a)) return false;
   const q = f.text.trim().toLowerCase();
   return !q || [a.name, a.email, a.code, a.details, a.before, a.after, ENTITY[a.entity]].some((v) => v.toLowerCase().includes(q));
+};
+
+export interface Account { email: string; name: string }
+/** Akun dari Manajemen User yang masih boleh masuk. Status kosong = aktif, sama dengan aturan login. */
+export const accountsOf = (docs: { id: string; data: any }[]): Account[] => docs
+  .filter(({ data }) => data?.status !== 'nonaktif')
+  .map(({ id, data }) => ({ email: id.toLowerCase(), name: String(data?.displayName || id) }))
+  .sort((a, b) => a.name.localeCompare(b.name));
+/** Pilihan "Siapa": yang punya kegiatan dulu, lalu akun lain dengan 0 kegiatan */
+export const whoOf = (people: Account[], accounts: Account[]): Account[] => [
+  ...people.map(({ email, name }) => ({ email, name })),
+  ...accounts.filter((a) => !people.some((p) => p.email === a.email)),
+];
+/** Catatan lama hanya menyimpan email; ganti dengan nama akunnya */
+export const withNames = (acts: Act[], accounts: Account[]): Act[] => {
+  const names = new Map(accounts.map((a) => [a.email, a.name]));
+  return acts.map((a) => (a.name.toLowerCase() === a.email && names.has(a.email) ? { ...a, name: names.get(a.email)! } : a));
 };
 
 /** Jumlah kegiatan per jam 0–23 */

@@ -2,10 +2,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { collection, onSnapshot, query, Timestamp, where } from 'firebase/firestore';
 import { ShieldAlert, Search } from 'lucide-react';
+import { useAuth } from '../../lib/auth-context';
 import { db } from '../../lib/firebase';
 import { addDays, dayEnd, dayStart, dayText, spanText } from '../../lib/report';
 import {
-  ACTION, byDay, clock, ENTITIES, ENTITY, ENTITY_TAB, fromLog, hoursOf, needsCheck, NO_ACT_FILTER, passes, peopleOf, type Act, type ActFilter,
+  accountsOf, ACTION, byDay, clock, ENTITIES, ENTITY, ENTITY_TAB, fromLog, hoursOf, needsCheck, NO_ACT_FILTER, passes, peopleOf, whoOf, withNames, type Account, type Act, type ActFilter,
 } from '../../lib/activity-view';
 import type { Sheet } from '../../lib/stock-export';
 import { todayKey } from './PeriodBar';
@@ -22,7 +23,8 @@ const actionTone = (a: Act) => (a.action === 'DELETE' ? 'del' : a.action === 'CO
 export const ActivityReport: React.FC<Props> = ({ setTab, exportRef }) => {
   const today = todayKey();
   const [span, setSpan] = useState({ from: today, to: today });
-  const [acts, setActs] = useState<Act[]>([]);
+  const [logs, setLogs] = useState<Act[]>([]);
+  const [accounts, setAccounts] = useState<Account[]>([]);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [f, setF] = useState<ActFilter>(NO_ACT_FILTER);
 
@@ -30,13 +32,23 @@ export const ActivityReport: React.FC<Props> = ({ setTab, exportRef }) => {
     setState('loading');
     const q = query(collection(db, 'userActivities'),
       where('timestamp', '>=', Timestamp.fromMillis(dayStart(span.from))), where('timestamp', '<=', Timestamp.fromMillis(dayEnd(span.to))));
-    return onSnapshot(q, (snap) => { setActs(snap.docs.map((d) => fromLog(d.id, d.data()))); setState('ready'); },
+    return onSnapshot(q, (snap) => { setLogs(snap.docs.map((d) => fromLog(d.id, d.data()))); setState('ready'); },
       (e) => { console.error('Kegiatan user gagal dimuat', e); setState('error'); });
   }, [span.from, span.to]);
 
+  // Semua akun ikut tampil di "Siapa" walau belum ada kegiatan. Hanya owner yang boleh membaca daftar akun; yang lain cukup melihat yang punya kegiatan.
+  const isOwner = useAuth().profile?.role === 'owner';
+  useEffect(() => {
+    if (!isOwner) return;
+    return onSnapshot(collection(db, 'authorizedUsers'), (snap) => setAccounts(accountsOf(snap.docs.map((d) => ({ id: d.id, data: d.data() })))),
+      (e) => console.error('Daftar akun gagal dimuat', e));
+  }, [isOwner]);
+
+  const acts = useMemo(() => withNames(logs, accounts), [logs, accounts]);
   const shown = useMemo(() => acts.filter((a) => passes(a, f)), [acts, f]);
   const people = useMemo(() => peopleOf(acts.filter((a) => passes(a, { ...f, who: '' }))), [acts, f]);
-  const everyone = useMemo(() => peopleOf(acts), [acts]);
+  const everyone = useMemo(() => whoOf(peopleOf(acts), accounts), [acts, accounts]);
+  const idle = f.who && !acts.some((a) => a.email === f.who) ? everyone.find((p) => p.email === f.who) : undefined;
   const hours = useMemo(() => hoursOf(shown), [shown]);
   const days = useMemo(() => byDay(shown), [shown]);
   const countBy = (x: Partial<ActFilter>) => acts.filter((a) => passes(a, { ...f, ...x })).length;
@@ -165,7 +177,7 @@ export const ActivityReport: React.FC<Props> = ({ setTab, exportRef }) => {
                   </div>
                 ))}
               </div>
-            )) : <div className="kbi-lp-card__empty">{acts.length ? 'Tidak ada yang cocok dengan saringan.' : 'Belum ada kegiatan di tanggal ini.'}</div>}
+            )) : <div className="kbi-lp-card__empty">{idle ? `${idle.name} belum ada kegiatan di tanggal ini.` : acts.length ? 'Tidak ada yang cocok dengan saringan.' : 'Belum ada kegiatan di tanggal ini.'}</div>}
           </section>
         </>
       )}
