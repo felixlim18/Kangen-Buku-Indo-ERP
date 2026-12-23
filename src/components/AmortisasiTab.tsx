@@ -1075,6 +1075,10 @@ export const AmortisasiTab: React.FC = () => {
               <div className="bg-neutral-50 dark:bg-neutral-800/40 p-3.5 rounded-xl border border-neutral-200/60 dark:border-neutral-800 space-y-2">
                 <div className="text-[10px] font-bold uppercase tracking-wider text-neutral-400">Tren Nilai Buku</div>
                 <div className="flex justify-center">{renderSparkline(selectedItem)}</div>
+                <div className="flex justify-between w-[260px] max-w-full mx-auto text-[11px] text-neutral-500 dark:text-neutral-400">
+                  <span>Awal <b className="font-mono text-neutral-800 dark:text-neutral-200">{formatNTD(selectedItem.nilaiPerolehanNTD)}</b></span>
+                  <span>Bulan ke-{selectedItem.usefulLifeMonths} <b className="font-mono text-neutral-800 dark:text-neutral-200">{formatNTD(0)}</b></span>
+                </div>
               </div>
 
               {/* Monthly Schedule Cards */}

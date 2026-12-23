@@ -40,11 +40,13 @@ export const spanText = (s: Span): string => {
 };
 
 export interface Span { from: string; to: string }
-export type Mode = 'bulan' | 'rentang' | 'tahun';
+export type Mode = 'hari' | 'bulan' | 'rentang' | 'tahun';
 export interface PeriodPick { mode: Mode; month: string; from: string; to: string; year: number }
 export interface Period {
   cur: Span;
   prev: Span;
+  /** Rentang grafik; sama dengan cur, kecuali "Hari ini" yang menampilkan 7 hari terakhir */
+  chart: Span;
   /** Judul periode, mis. "Desember 2026" */
   title: string;
   /** Mis. "dibanding 1–21 Nov 2026" */
@@ -60,10 +62,14 @@ export const inSpan = (ms: number, s: Span): boolean => ms >= dayStart(s.from) &
 
 /**
  * Periode dan pembandingnya.
- * Per bulan: bulan berjalan dibanding tanggal yang sama bulan lalu (1–21 Des vs 1–21 Nov); bulan yang sudah lewat dibanding bulan lalu penuh.
+ * Hari ini: dibanding kemarin (sehari penuh). Per bulan: bulan berjalan dibanding tanggal yang sama bulan lalu (1–21 Des vs 1–21 Nov); bulan yang sudah lewat dibanding bulan lalu penuh.
  * Rentang: dibanding jumlah hari yang sama tepat sebelumnya. 12 bulan: dibanding rentang yang sama tahun lalu.
  */
 export const periodOf = (p: PeriodPick, today: string): Period => {
+  if (p.mode === 'hari') {
+    const cur = { from: today, to: today }, y = addDays(today, -1);
+    return { cur, prev: { from: y, to: y }, chart: { from: addDays(today, -6), to: today }, title: `Hari ini, ${dayText(today)}`, running: false, byMonth: false, days: 1, prevText: `dibanding kemarin sehari penuh (${dayText(y)})` };
+  }
   if (p.mode === 'bulan') {
     const month = p.month, first = `${month}-01`, last = `${month}-${pad(lastDayOf(month))}`;
     const running = today.slice(0, 7) === month;
@@ -72,7 +78,7 @@ export const periodOf = (p: PeriodPick, today: string): Period => {
     const prevTo = running ? `${pm}-${pad(Math.min(upTo, lastDayOf(pm)))}` : `${pm}-${pad(lastDayOf(pm))}`;
     const prev = { from: `${pm}-01`, to: prevTo };
     return {
-      cur: { from: first, to }, prev, title: monthName(month), running, byMonth: false, days: daysIn(first, to),
+      cur: { from: first, to }, prev, chart: { from: first, to }, title: monthName(month), running, byMonth: false, days: daysIn(first, to),
       prevText: running ? `dibanding ${spanText(prev)}` : `dibanding ${monthName(pm)}`,
     };
   }
@@ -80,7 +86,7 @@ export const periodOf = (p: PeriodPick, today: string): Period => {
     const from = `${p.year}-01-01`, end = `${p.year}-12-31`, to = today < end ? (today < from ? from : today) : end;
     const prev = { from: `${p.year - 1}-01-01`, to: `${p.year - 1}${to.slice(4)}`.replace(/-02-29$/, '-02-28') };
     return {
-      cur: { from, to }, prev, title: to === end ? `Januari – Desember ${p.year}` : `1 Jan – ${dayText(to)}`, running: false, byMonth: true, days: daysIn(from, to),
+      cur: { from, to }, prev, chart: { from, to }, title: to === end ? `Januari – Desember ${p.year}` : `1 Jan – ${dayText(to)}`, running: false, byMonth: true, days: daysIn(from, to),
       prevText: `dibanding ${to === end ? `tahun ${p.year - 1}` : spanText(prev)}`,
     };
   }
@@ -89,7 +95,7 @@ export const periodOf = (p: PeriodPick, today: string): Period => {
   if (!to) to = from;
   if (from > to) [from, to] = [to, from];
   const n = daysIn(from, to), prev = { from: addDays(from, -n), to: addDays(from, -1) };
-  return { cur: { from, to }, prev, title: spanText({ from, to }), running: false, byMonth: n > 62, days: n, prevText: `dibanding ${n} hari sebelumnya (${spanText(prev)})` };
+  return { cur: { from, to }, prev, chart: { from, to }, title: spanText({ from, to }), running: false, byMonth: n > 62, days: n, prevText: `dibanding ${n} hari sebelumnya (${spanText(prev)})` };
 };
 
 /** Kotak grafik: per hari, atau per bulan kalau periodenya panjang */

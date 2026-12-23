@@ -1,4 +1,4 @@
-// Pilihan periode bersama untuk Penjualan dan Ringkasan usaha: per bulan, rentang tanggal, atau 12 bulan.
+// Pilihan periode bersama untuk Penjualan dan Ringkasan usaha: hari ini, per bulan, rentang tanggal, atau 12 bulan.
 import React from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { addDays, dayKey, monthName, shiftMonth, type Basis, type Mode, type PeriodPick, type Scope } from '../../lib/report';
@@ -42,7 +42,7 @@ export const PeriodBar: React.FC<Props> = ({ pick, setPick, basis, setBasis, sco
   return (
     <section className="kbi-lp-period" aria-label="Periode">
       <Seg<Mode> label="Cara memilih periode" value={pick.mode} onChange={(mode) => set({ mode })}
-        options={[['bulan', 'Per bulan'], ['rentang', 'Rentang tanggal'], ['tahun', '12 bulan']]} />
+        options={[['hari', 'Hari ini'], ['bulan', 'Per bulan'], ['rentang', 'Rentang tanggal'], ['tahun', '12 bulan']]} />
 
       {pick.mode === 'bulan' && (
         <div className="kbi-lp-period__pick">
