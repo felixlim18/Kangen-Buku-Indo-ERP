@@ -3542,7 +3542,6 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
     if (activeFilterTab === 'Semua' || activeFilterTab === 'Pending') {
       const pinnedItems: SalesOrder[] = [];
       const readyStockItems: SalesOrder[] = [];
-      const overdueItems: SalesOrder[] = [];
       const normalItems: SalesOrder[] = [];
 
       searchedOrders.forEach((order) => {
@@ -3550,8 +3549,6 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
           pinnedItems.push(order);
         } else if (checkIsReadyStock(order)) {
           readyStockItems.push(order);
-        } else if (getOverdueDays(order) >= 15) {
-          overdueItems.push(order);
         } else {
           normalItems.push(order);
         }
@@ -3562,16 +3559,14 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
         if (pinDiff !== 0) return pinDiff;
         return sortByCodeDesc(a, b);
       });
-      // Highlight hijau (ready stock) diurutkan dari tanggal terlama ke tanggal terbaru (Oldest -> Newest / Ascending)
-      readyStockItems.sort((a, b) => {
-        const dateDiff = getOrderDateMs(a) - getOrderDateMs(b);
-        if (dateDiff !== 0) return dateDiff;
-        return (a.orderCode || '').localeCompare(b.orderCode || '');
-      });
-      overdueItems.sort(sortByCodeDesc);
-      normalItems.sort(sortByCodeDesc);
+      // Order terbaru di atas, sama dengan desktop (sales-queue.ts)
+      const newestOrder = (a: SalesOrder, b: SalesOrder) => getOrderDateMs(b) - getOrderDateMs(a) || sortByCodeDesc(a, b);
+      readyStockItems.sort(newestOrder);
+      normalItems.sort(newestOrder);
 
-      return [...pinnedItems, ...readyStockItems, ...overdueItems, ...normalItems];
+      return [...pinnedItems, ...readyStockItems, ...normalItems];
+    } else if (activeFilterTab === 'Dikemas') {
+      return [...searchedOrders].sort((a, b) => getPackedDateMs(b) - getPackedDateMs(a) || sortByCodeDesc(a, b));
     } else if (activeFilterTab === 'Dikirim') {
       return [...searchedOrders].sort((a, b) => {
         const tsA = a.shippedAt || a.shipment?.arrangedAt || a.shipment?.shippingDate;

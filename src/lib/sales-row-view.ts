@@ -46,6 +46,15 @@ export interface Row {
   late?: boolean;
 }
 
+/** Tanggal yang menentukan urutan baris, dan umurnya */
+export interface RowDate {
+  /** Kejadiannya, untuk pembaca layar dan tooltip: "Dipesan" */
+  what: string;
+  date: string;
+  age: string;
+  tone: Tone;
+}
+
 export interface RowText {
   title: string;
   more: string;
@@ -61,6 +70,8 @@ export interface RowText {
   courier: string;
   pay: string;
   payTone: Tone;
+  /** null di hasil pencarian dan di kelompok yang tidak diurutkan orang dari tanggalnya: tanggalnya ada di `sub` */
+  when: RowDate | null;
   info: string;
   infoTone: Tone;
   /** info berisi nomor resi: pakai huruf angka */
@@ -192,13 +203,22 @@ export const rowText = ({ order: o, group, entry }: Row, { courier, unpaidTransf
   let info = '', sub = '', subMore = '';
   let infoTone: Tone = 'ink', subTone: Tone = 'soft';
   let infoIsResi = false;
+  let when: RowDate | null = null;
+  const dated = (what: string, ms: number, tone: Tone = 'soft'): RowDate | null =>
+    (searching ? null : { what, date: shortDate(ms, now), age: ageText(ageDays(ms, now)), tone });
   switch (group) {
     case 'ready':
-    case 'wait':
-      info = ageText(days); infoTone = ageTone(days); sub = `dipesan ${ordered}`;
+    case 'wait': {
+      const tone = ageTone(days);
+      when = dated('Dipesan', getOrderDateMs(o), tone === 'ink' ? 'soft' : tone);
+      if (when) break;
+      info = ageText(days); infoTone = tone; sub = `dipesan ${ordered}`;
       break;
+    }
     case 'hold':
-      info = holdText(o, entry, now); infoTone = 'amber'; sub = ageText(days); subMore = `, dipesan ${ordered}`;
+      info = holdText(o, entry, now); infoTone = 'amber';
+      when = dated('Dipesan', getOrderDateMs(o));
+      if (!when) { sub = ageText(days); subMore = `, dipesan ${ordered}`; }
       break;
     case 'lengkapi': {
       const empty = missingData(o);
@@ -211,9 +231,12 @@ export const rowText = ({ order: o, group, entry }: Row, { courier, unpaidTransf
     case 'transfer': {
       const paid = o.amountPaid || 0;
       info = paid <= 0 ? 'Belum dibayar' : canViewAmount ? `Dibayar ${formatNTDShort(paid)}, sisa ${formatNTDShort(leftToPay(o))}` : 'Dibayar sebagian';
-      infoTone = 'amber'; sub = ageText(days); subMore = `, dipesan ${ordered}`;
+      infoTone = 'amber';
       // Alasan yang menunggu sesudah lunas, supaya tidak kaget saat order pindah ke Tertahan
       const also = entry?.hold && entry.hold !== 'transfer' ? holdText(o, entry, now) : '';
+      when = dated('Dipesan', getOrderDateMs(o));
+      if (when) { sub = also; break; }
+      sub = ageText(days); subMore = `, dipesan ${ordered}`;
       if (also) subMore += `, ${also.charAt(0).toLowerCase()}${also.slice(1)}`;
       break;
     }
@@ -228,16 +251,20 @@ export const rowText = ({ order: o, group, entry }: Row, { courier, unpaidTransf
       const source = getResiSource(o);
       info = searching ? 'Belum ada resi' : source ? `Dari ${AUTO_SHIP_LABELS[source].site.replace(' Mall', '')}` : 'Isi manual';
       infoTone = searching || !source ? 'amber' : 'ink';
-      sub = `dikemas ${shortDate(getPackedDateMs(o), now)}`;
+      when = dated('Dikemas', getPackedDateMs(o));
+      if (!when) sub = `dikemas ${shortDate(getPackedDateMs(o), now)}`;
       break;
     }
     case 'resi':
       info = resi; infoIsResi = true;
-      sub = `dikemas ${shortDate(getPackedDateMs(o), now)}`;
+      when = dated('Dikemas', getPackedDateMs(o));
+      if (!when) sub = `dikemas ${shortDate(getPackedDateMs(o), now)}`;
       if (isShippingDateFuture(o.estimatedShippingDate)) { sub = `minta dikirim ${askedDate(o, now)}`; subTone = 'amber'; }
       break;
     case 'shipped':
       info = resi; infoIsResi = true;
+      when = dated('Dikirim', getShippedDateMs(o), isLateShipped(o, now) ? 'red' : 'soft');
+      if (when) break;
       sub = `dikirim ${shortDate(getShippedDateMs(o), now)} · ${shippedAge(o, now)} hari`;
       if (isLateShipped(o, now)) subTone = 'red';
       break;
@@ -260,7 +287,8 @@ export const rowText = ({ order: o, group, entry }: Row, { courier, unpaidTransf
   if (searching && (group === 'shipped' || group === 'done' || group === 'cancel')) info = '';
 
   const buyer = displayName(o);
-  const detail = info && !infoIsResi ? info.charAt(0).toLowerCase() + info.slice(1) : info || sub;
+  const dateText = when ? `${when.what.toLowerCase()} ${when.date}` : '';
+  const detail = info && !infoIsResi ? info.charAt(0).toLowerCase() + info.slice(1) : info || sub || dateText;
   return {
     title: items[0]?.bookName || 'Belum ada buku',
     tag: wrongShipTag(o),
@@ -274,7 +302,7 @@ export const rowText = ({ order: o, group, entry }: Row, { courier, unpaidTransf
     courier: courier || (group === 'lengkapi' ? 'Belum diisi' : channel ? `Lewat ${channel}` : 'Belum diisi'),
     pay: [pay, iopen].filter(Boolean).join(', '),
     payTone: iopen && iopen !== 'iOPEN diproses' ? 'red' : 'soft',
-    info, infoTone, infoIsResi, sub, subTone, subMore,
+    when, info, infoTone, infoIsResi, sub, subTone, subMore,
     who: `${buyer}, ${detail}`,
   };
 };

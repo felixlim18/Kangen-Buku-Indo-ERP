@@ -89,13 +89,13 @@ const PAGE = 50;
 
 const GROUPS: Record<GroupKey, { title: string; hint: string; empty?: string }> = {
   draft: { title: 'Draft', hint: 'Konfirmasi dulu supaya masuk antrian.' },
-  ready: { title: 'Siap dikemas', hint: 'Stok ada di gudang. Yang paling lama di atas.', empty: 'Semua yang siap sudah dikemas.' },
+  ready: { title: 'Siap dikemas', hint: 'Stok ada di gudang. Order terbaru di atas.', empty: 'Semua yang siap sudah dikemas.' },
   lengkapi: { title: 'Perlu dilengkapi', hint: 'Sisa kirim sebagian. Setelah datanya disimpan, masuk antrian sendiri.' },
   transfer: { title: 'Menunggu transfer', hint: 'Belum dibayar. Begitu diterima, pindah sendiri ke tempatnya.' },
   retur: { title: 'Menunggu resi return', hint: 'Buku sudah di luar. Isi nomor order dan resi, lalu pindah sendiri ke Return.' },
   hold: { title: 'Tertahan', hint: 'Ada yang perlu kamu bereskan dulu.' },
   wait: { title: 'Menunggu stok', hint: 'Pindah sendiri ke Siap dikemas begitu bukunya datang.' },
-  resi: { title: 'Siap dikirim', hint: 'Resi sudah ada. Urut per kurir.', empty: 'Belum ada order yang siap dikirim.' },
+  resi: { title: 'Siap dikirim', hint: 'Resi sudah ada. Yang terakhir dikemas di atas.', empty: 'Belum ada order yang siap dikirim.' },
   noresi: { title: 'Belum ada resi', hint: 'Diambil otomatis dari Shopee dan iOPEN. Sisanya isi manual.' },
   shipped: { title: 'Dikirim', hint: 'Menunggu diambil pembeli.' },
   done: { title: 'Selesai', hint: '' },
@@ -181,7 +181,7 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
           .filter(({ g, list }) => list.length || keys.length === 1 || (stage !== 'semua' && GROUPS[g].empty))
           .map(({ g, list }) => ({
             key: g, tone: g, title: g === 'shipped' && stage === 'dikirim' ? 'Menunggu diambil' : GROUPS[g].title,
-            hint: g === 'shipped' && stage === 'dikirim' ? 'Paling lama di atas.' : GROUPS[g].hint, rows: list,
+            hint: g === 'shipped' && stage === 'dikirim' ? 'Yang terakhir dikirim di atas.' : GROUPS[g].hint, rows: list,
             empty: filterCount ? 'Tidak ada order yang cocok dengan Filter.' : GROUPS[g].empty || 'Tidak ada order di sini sekarang.',
           })),
       ];
@@ -495,7 +495,7 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
       return !find && canIncome && open ? [{ label: 'Buka Penerimaan Transfer', run: () => open('income') }] : [];
     }
     if (!canEdit || find) return [];
-    if (key === 'ready') return groups.ready.length ? [{ label: `Kemas semua (${groups.ready.length})`, run: () => pack(groups.ready), solid: true }] : [];
+    if (key === 'ready') return groups.ready.length ? [{ label: `Kemas semua (${groups.ready.length})`, run: () => pack([...groups.ready].reverse()), solid: true }] : [];
     if (key === 'resi') {
       const list = groups.resi.filter((o) => canShipNow(o, stockOf));
       const labels = printable(groups.resi).length;
