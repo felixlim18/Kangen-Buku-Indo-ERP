@@ -71,17 +71,26 @@ test('filter tidak mengubah jatah stok', () => {
   const g = groupOrders([orders[1]], queueOf(orders, { a: 1 }));
   assert.deepEqual([g.ready.length, g.wait.map((o) => o.orderCode)], [0, ['#2']]);
 });
-test('Dikemas: urut kurir, yang resinya otomatis di atas, draft ikut dihitung', () => {
+test('Pending: tampil order terbaru di atas, jatah stok tetap untuk yang terlama', () => {
+  const orders = [so('#1', '2026-12-01', [['a', 1]]), so('#3', '2026-12-03', [['a', 1]]), so('#2', '2026-12-02', [['a', 1]])];
+  const g = groupOrders(orders, queueOf(orders, { a: 2 }));
+  assert.deepEqual([g.ready.map((o) => o.orderCode), g.wait.map((o) => o.orderCode)], [['#2', '#1'], ['#3']]);
+});
+test('Pending: yang di-pin tetap paling atas di Menunggu stok', () => {
+  const orders = [so('#1', '2026-12-01', [['a', 1]], { isPinned: true }), so('#2', '2026-12-02', [['a', 1]]), so('#3', '2026-12-03', [['a', 1]])];
+  assert.deepEqual(groupOrders(orders, queueOf(orders, { a: 0 })).wait.map((o) => o.orderCode), ['#1', '#3', '#2']);
+});
+test('Dikemas: yang terakhir dikemas di atas, draft ikut dihitung', () => {
   const packed = (code: string, extra: any) => so(code, '2026-12-01', [['a', 1]], { status: 'packed', ...extra });
   const g = groupOrders([
-    packed('#1', { platformOrder: '7-Eleven', shipment: { shippingNumber: 'E80120034415' } }),
-    packed('#2', { platformChannel: 'Shopee', shipment: { shippingNumber: 'TW268140052371' } }),
-    packed('#3', { platformOrder: 'FamilyMart', orderNumber: '' }),
-    packed('#4', { platformChannel: 'Shopee', orderNumber: '260922PH3B4R6P' }),
+    packed('#1', { packedAt: at('2026-12-05'), platformOrder: '7-Eleven', shipment: { shippingNumber: 'E80120034415' } }),
+    packed('#2', { packedAt: at('2026-12-04'), platformChannel: 'Shopee', shipment: { shippingNumber: 'TW268140052371' } }),
+    packed('#3', { packedAt: at('2026-12-06'), platformOrder: 'FamilyMart', orderNumber: '' }),
+    packed('#4', { packedAt: at('2026-12-03'), platformChannel: 'Shopee', orderNumber: '260922PH3B4R6P' }),
     so('#5', '2026-12-01', [['a', 1]], { isDraft: true }),
   ], []);
-  assert.deepEqual(g.resi.map((o) => o.orderCode), ['#2', '#1']);
-  assert.deepEqual(g.noresi.map((o) => o.orderCode), ['#4', '#3']);
+  assert.deepEqual(g.resi.map((o) => o.orderCode), ['#1', '#2']);
+  assert.deepEqual(g.noresi.map((o) => o.orderCode), ['#3', '#4']);
   assert.deepEqual([countStage(g, 'pending'), countStage(g, 'dikemas'), countStage(g, 'semua')], [1, 4, 5]);
 });
 test('pencarian: nama, nomor tanpa #, resi, judul', () => {
@@ -113,9 +122,9 @@ test('lewat 30 hari: tanpa tanggal kirim memakai tanggal order', () => {
   const o = so('#1', '2026-10-01', [['a', 1]], { status: 'shipped' });
   assert.equal(isLateShipped(o, today), true);
 });
-test('Dikirim: paling lama di atas', () => {
+test('Dikirim: terbaru di atas', () => {
   const g = groupOrders([sent('#B', '2026-12-15'), sent('#A', '2026-11-05'), sent('#C', '2026-12-01')], []);
-  assert.deepEqual(g.shipped.map((o) => o.orderCode), ['#A', '#C', '#B']);
+  assert.deepEqual(g.shipped.map((o) => o.orderCode), ['#B', '#C', '#A']);
 });
 
 test('transfer belum lunas: grup Menunggu transfer, stok tetap dijatah', () => {

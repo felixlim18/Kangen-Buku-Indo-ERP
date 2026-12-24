@@ -254,6 +254,17 @@
 .kbi-sd-from { display: flex; align-items: center; gap: 6px; }
 .kbi-sd-from i { flex: none; width: 7px; height: 7px; border-radius: 50%; }
 .kbi-sd-info { font-size: 13.5px; font-weight: 500; }
+/* Tanggal yang menentukan urutan baris: tanggalnya besar, umurnya di label yang mulai di garis yang sama */
+.kbi-sd-when { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.kbi-sd-when b { min-width: 54px; font-size: 16px; font-weight: 600; line-height: 1.4; white-space: nowrap; }
+.kbi-sd-when i {
+  padding: 1px 8px; border-radius: 999px; background: var(--sd-hover); color: var(--sd-ink-2);
+  font-size: 12.5px; font-style: normal; font-weight: 500; white-space: nowrap;
+}
+.kbi-sd-when i[data-tone='amber'] { background: var(--sd-warn-bg); color: var(--sd-amber); font-weight: 600; }
+.kbi-sd-when i[data-tone='red'] { background: #fbecec; color: var(--sd-red); font-weight: 600; }
+.dark .kbi-sd-when i[data-tone='red'] { background: #3a1a1c; }
+.kbi-sd-when__what { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .kbi-sd-acts { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
 
 .kbi-sd-chip { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12.5px; font-weight: 600; }
@@ -302,6 +313,9 @@
   .kbi-sd .c-buku { width: 34%; }
   .kbi-sd .c-beli { width: 23%; }
   .kbi-sd .c-info { width: 20%; }
+  .kbi-sd-when { column-gap: 5px; }
+  .kbi-sd-when b { min-width: 47px; font-size: 14.5px; }
+  .kbi-sd-when i { padding-inline: 6px; font-size: 12px; }
   .kbi-sd .c-aksi { width: 23%; }
 }
 @container kbi-sd-list (max-width: 660px) {

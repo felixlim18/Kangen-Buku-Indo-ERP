@@ -6,7 +6,6 @@ import {
   ageDays, getCancelledDateMs, getCompletedDateMs, getOrderDateMs, getPackedDateMs, getReturnedDateMs, getShippedDateMs,
   isShippingDateFuture, parseShippingDate,
 } from './order-dates';
-import { getDefaultPlatformScore, getResolvedPlatform, getShippingPriorityScore } from './shipping-order';
 import { isWaitingReturn } from './wrong-ship';
 
 /**
@@ -209,22 +208,20 @@ const groupOf = (o: SalesOrder, entry?: QueueEntry): GroupKey => {
 
 type Compare = (a: SalesOrder, b: SalesOrder) => number;
 const newest = (ms: (o: SalesOrder) => number): Compare => (a, b) => ms(b) - ms(a) || byCode(b, a);
-const score = (of: (o: SalesOrder) => number): Compare => (a, b) =>
-  of(a) - of(b) || getPackedDateMs(a) - getPackedDateMs(b) || byCode(a, b);
+const newestOrder = newest(getOrderDateMs);
 
+/** Urutan tampil: terbaru di atas, menurut tanggal kejadian statusnya. Jatah stok tetap dari yang terlama (buildPendingQueue). */
 const GROUP_SORT: Record<GroupKey, Compare> = {
-  draft: byOldest,
-  ready: byOldest,
-  lengkapi: byOldest,
-  transfer: byOldest,
-  retur: byOldest,
-  hold: byOldest,
-  wait: (a, b) => Number(!!b.isPinned) - Number(!!a.isPinned) || byOldest(a, b),
-  resi: score((o) => getShippingPriorityScore(getOrderResi(o), o)),
-  // Yang resinya bisa diambil otomatis dulu, lalu per platform
-  noresi: score((o) => (getResiSource(o) ? 0 : 10_000) + getDefaultPlatformScore(getResolvedPlatform(o))),
-  // Paling lama di atas: yang paling lama belum diambil yang perlu dicek
-  shipped: (a, b) => getShippedDateMs(a) - getShippedDateMs(b) || byCode(a, b),
+  draft: newestOrder,
+  ready: newestOrder,
+  lengkapi: newestOrder,
+  transfer: newestOrder,
+  retur: newestOrder,
+  hold: newestOrder,
+  wait: (a, b) => Number(!!b.isPinned) - Number(!!a.isPinned) || newestOrder(a, b),
+  resi: newest(getPackedDateMs),
+  noresi: newest(getPackedDateMs),
+  shipped: newest(getShippedDateMs),
   done: newest(getCompletedDateMs),
   back: newest(getReturnedDateMs),
   cancel: newest(getCancelledDateMs),
