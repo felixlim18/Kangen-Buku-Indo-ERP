@@ -51,7 +51,7 @@ const MODULES = [
       { key: 'piutang.reverse', label: 'Tombol "Reverse"', sensitive: true }
     ]
   },
-  { key: 'fixed-assets', label: 'Aset Tetap', sub: [] },
+  { key: 'fixed-assets', label: 'Aset & Amortisasi', sub: [] },
   { key: 'financial', label: 'Accounting Suite', sub: [
       { key: 'financial.payroll', label: 'Gaji', sensitive: true }
     ]

@@ -86,19 +86,20 @@ export interface Statements {
 export type LoanWho = (loanId: string) => string | undefined;
 
 const LABEL: Record<string, string> = {
-  1101: 'Kas NT$', 1102: 'Kas Rupiah', 1103: 'Kas COD', 1110: 'Piutang usaha', 1120: 'Ongkos angkut belum dialokasikan', 1125: 'Piutang platform', 1130: 'Perlengkapan', 1400: 'Biaya dibayar di muka',
-  2101: 'Utang komisi partner', 2102: 'Utang gaji', 2110: 'Pendapatan diterima di muka', 4100: 'Pendapatan penjualan', 4104: 'Pendapatan lain-lain', 4210: 'Laba (rugi) selisih kurs', 5100: 'Harga pokok penjualan (HPP)',
-  5120: 'Beban gaji', 5220: 'Beban perlengkapan', 5230: 'Beban ongkos kirim', 5240: 'Beban amortisasi', 5300: 'Beban iklan', 5310: 'Beban hadiah pelanggan', 5330: 'Beban biaya platform', 5500: 'Beban lain-lain',
+  1101: 'Kas NT$', 1102: 'Kas Rupiah', 1103: 'Kas COD', 1110: 'Piutang usaha', 1120: 'Ongkos angkut belum dialokasikan', 1125: 'Piutang platform', 1130: 'Perlengkapan', 1301: 'Peralatan', 1311: 'Akumulasi penyusutan', 1400: 'Biaya dibayar di muka',
+  2101: 'Utang komisi partner', 2102: 'Utang gaji', 2110: 'Pendapatan diterima di muka', 4100: 'Pendapatan penjualan', 4104: 'Pendapatan lain-lain', 4210: 'Laba (rugi) selisih kurs', 4220: 'Laba (rugi) pelepasan aset tetap', 5100: 'Harga pokok penjualan (HPP)',
+  5120: 'Beban gaji', 5201: 'Beban penyusutan', 5220: 'Beban perlengkapan', 5230: 'Beban ongkos kirim', 5240: 'Beban amortisasi', 5300: 'Beban iklan', 5310: 'Beban hadiah pelanggan', 5330: 'Beban biaya platform', 5500: 'Beban lain-lain',
 };
 const LINE: Record<string, string> = {
   1101: 'Saldo menurut pembukuan', 1102: 'Nilai Rupiah yang dicatat dalam NT$', 1110: 'Order yang uangnya belum diterima', 1120: 'Biaya kirim Indonesia ke Taiwan (freight-in) yang belum dibagi ke harga pokok buku', 1130: 'Kardus, plastik, dan lainnya',
-  1400: 'Sudah dibayar, bebannya dicatat bertahap', 2110: 'Pelanggan sudah membayar, ordernya belum selesai', 4210: 'Selisih nilai Rupiah dan NT$ saat transaksi', 5100: 'Modal buku yang sudah terjual, termasuk ongkos angkutnya', 5120: 'Gaji karyawan',
-  5230: 'Ongkir ke pelanggan yang ditanggung usaha', 5300: 'Dicatat di Expenses, bagian Iklan', 5310: 'Buku yang diberikan sebagai hadiah', 5330: 'Potongan iOPEN dan Shopee', 5500: 'Beban kecil di luar kelompok lain',
+  1301: 'Harga beli barang yang dipakai bertahun-tahun', 1311: 'Bagian harga beli yang sudah menjadi beban', 1400: 'Langganan dan sewa yang sudah dibayar, bebannya dicatat tiap bulan', 2110: 'Pelanggan sudah membayar, ordernya belum selesai', 4210: 'Selisih nilai Rupiah dan NT$ saat transaksi', 4220: 'Selisih harga jual dan nilai barang waktu dilepas', 5100: 'Modal buku yang sudah terjual, termasuk ongkos angkutnya', 5120: 'Gaji karyawan', 5201: 'Harga barang dibagi ke bulan-bulan pemakaiannya',
+  5230: 'Ongkir ke pelanggan yang ditanggung usaha', 5240: 'Langganan dan sewa dibagi ke bulan-bulan pemakaiannya', 5300: 'Dicatat di Expenses, bagian Iklan', 5310: 'Buku yang diberikan sebagai hadiah', 5330: 'Potongan iOPEN dan Shopee', 5500: 'Beban kecil di luar kelompok lain',
 };
+const GO_ASET: Go = { tab: 'fixed-assets', label: 'Buka Aset & Amortisasi' };
 const GO: Record<string, Go> = {
   1101: { tab: 'bank-kas', label: 'Buka Bank & Kas' }, 1102: { tab: 'bank-kas', label: 'Buka Bank & Kas' }, 1110: { tab: 'piutang', label: 'Buka Piutang Usaha' }, 1120: { tab: 'freight-in', label: 'Buka Freight In' }, 1130: { tab: 'perlengkapan', label: 'Buka Perlengkapan' },
-  1400: { tab: 'amortisasi', label: 'Buka Amortisasi' }, 2101: { tab: 'partners', label: 'Buka Partner' }, 2110: { tab: 'sales', label: 'Buka Sales Orders' }, 4100: { tab: 'sales', label: 'Buka Sales Orders' }, 5120: { tab: 'gaji', label: 'Buka Gaji' },
-  5220: { tab: 'perlengkapan', label: 'Buka Perlengkapan' }, 5230: { tab: 'ongkir', label: 'Buka Ongkir Transfer' }, 5240: { tab: 'amortisasi', label: 'Buka Amortisasi' }, 5300: { tab: 'iklan', label: 'Buka Iklan' }, 5500: { tab: 'beban-lainnya', label: 'Buka Beban Lainnya' },
+  1301: GO_ASET, 1311: GO_ASET, 1400: GO_ASET, 2101: { tab: 'partners', label: 'Buka Partner' }, 2110: { tab: 'sales', label: 'Buka Sales Orders' }, 4100: { tab: 'sales', label: 'Buka Sales Orders' }, 5120: { tab: 'gaji', label: 'Buka Gaji' },
+  5220: { tab: 'perlengkapan', label: 'Buka Perlengkapan' }, 5230: { tab: 'ongkir', label: 'Buka Ongkir Transfer' }, 4220: GO_ASET, 5201: GO_ASET, 5240: GO_ASET, 5300: { tab: 'iklan', label: 'Buka Iklan' }, 5500: { tab: 'beban-lainnya', label: 'Buka Beban Lainnya' },
 };
 const UTANG = '2100', MIN = '−';
 export const nt0 = (cents: number): string => { const v = Math.round(Math.abs(cents) / 100); return `${cents < 0 && v ? MIN : ''}NT$ ${v.toLocaleString('en-US')}`; };
@@ -118,7 +119,7 @@ const items = (b: Books, s: Span, amount: (e: Entry) => number): Item[] => {
 const netOf = (e: Entry, pick: (code: string) => boolean): number => e.lines.reduce((n, l) => n + (pick(l.code) ? l.net : 0), 0);
 
 // Arus kas: satu jurnal masuk satu kelompok
-type Flow = 'jual' | 'beli' | 'angkut' | 'gaji' | 'beban' | 'lain' | 'aset' | 'pinjamIn' | 'pinjamOut' | 'setoran' | 'prive' | 'kurs';
+type Flow = 'jual' | 'beli' | 'angkut' | 'gaji' | 'beban' | 'lain' | 'aset' | 'jualAset' | 'pinjamIn' | 'pinjamOut' | 'setoran' | 'prive' | 'kurs';
 const FLOW: [Flow, string, 'ks1' | 'ks2' | 'ks3' | 'ks4', string, Go?][] = [
   ['jual', 'Penerimaan kas dari pelanggan', 'ks1', 'Uang penjualan yang masuk ke kas', { tab: 'income', label: 'Buka Penerimaan Transfer' }],
   ['beli', 'Pembayaran kas kepada pemasok', 'ks1', 'Pembelian buku ke penjual lewat Purchase Orders', { tab: 'purchases', label: 'Buka Purchase Orders' }],
@@ -126,7 +127,8 @@ const FLOW: [Flow, string, 'ks1' | 'ks2' | 'ks3' | 'ks4', string, Go?][] = [
   ['gaji', 'Pembayaran gaji', 'ks1', 'Gaji karyawan', { tab: 'gaji', label: 'Buka Gaji' }],
   ['beban', 'Pembayaran beban operasional', 'ks1', 'Iklan, ongkir, perlengkapan, dan beban lainnya'],
   ['lain', 'Penerimaan (pembayaran) lain', 'ks1', 'Transaksi kas di luar kelompok lain', { tab: 'bank-kas', label: 'Buka Bank & Kas' }],
-  ['aset', 'Perolehan aset tetap', 'ks2', 'Pembelian dan penjualan aset tetap', { tab: 'fixed-assets', label: 'Buka Aset Tetap' }],
+  ['jualAset', 'Penerimaan dari penjualan aset tetap', 'ks2', 'Uang dari barang usaha yang dijual', GO_ASET],
+  ['aset', 'Perolehan aset tetap', 'ks2', 'Pembelian barang yang dipakai bertahun-tahun', GO_ASET],
   ['pinjamIn', 'Penerimaan pinjaman', 'ks3', 'Uang yang dipinjamkan ke usaha', { tab: 'utang', label: 'Buka Utang' }],
   ['pinjamOut', 'Pembayaran pinjaman', 'ks3', 'Pengembalian uang yang dipinjam usaha', { tab: 'utang', label: 'Buka Utang' }],
   ['setoran', 'Setoran modal', 'ks3', 'Uang pemilik yang tidak dikembalikan', { tab: 'modal', label: 'Buka Modal' }],
@@ -138,7 +140,9 @@ const flowOf = (b: Books, e: Entry, cash: number): Flow => {
   if (isRevaluation(e.journal) || !other.length || t.includes('transfer valas')) return 'kurs';
   if (any((c) => c === b.prive)) return 'prive';
   if (any((c) => c === b.setoran || sideOf(b, c) === 'Equity')) return 'setoran';
-  if (any((c) => c.startsWith('13'))) return 'aset';
+  if (any((c) => c.startsWith('13'))) return cash > 0 ? 'jualAset' : 'aset';
+  // Langganan dan sewa: pembayaran, dan uang yang kembali kalau berhenti lebih awal
+  if (t.startsWith('amortization')) return 'beban';
   const kind = kindOf(e.journal);
   if (kind === 'pinjam') return cash > 0 ? 'pinjamIn' : 'pinjamOut';
   if (kind === 'jual') return 'jual';
@@ -247,7 +251,7 @@ export const statements = ({ b, ym, today, loanWho, noAds = [] }: StatementInput
     id: `ks-${id}`, t, a: fa2[id] || 0, b: fb2[id] || 0, line: `${line}. ${count[id] ? when(count[id]!) : `Belum ada ${cur.running ? 'bulan ini' : `di ${cur.name}`}`}`, go, lt: 'Transaksi',
     items: () => items(b, cur, (e) => { const x = tag.get(e.id); return x && x.flow === id ? x.cents : 0; }),
   }));
-  const ks1 = flowRows('ks1').filter(has), ks2 = flowRows('ks2'), ks3 = flowRows('ks3').filter((r) => has(r) || r.id !== 'ks-setoran'), kurs = flowRows('ks4').filter(has);
+  const ks1 = flowRows('ks1').filter(has), ks2 = flowRows('ks2').filter((r) => has(r) || r.id !== 'ks-jualAset'), ks3 = flowRows('ks3').filter((r) => has(r) || r.id !== 'ks-setoran'), kurs = flowRows('ks4').filter(has);
   const s1 = add(ks1), s2 = add(ks2), s3 = add(ks3), sk = add(kurs), isC = (c: string) => isCash(b, c), startA = total(atB, isC), startB = total(atC, isC), move: [number, number] = [s1[0] + s2[0] + s3[0], s1[1] + s2[1] + s3[1]];
   const cashEnd = { a: total(atA, isC), b: total(atB, isC) };
   const ks: Section[] = [
