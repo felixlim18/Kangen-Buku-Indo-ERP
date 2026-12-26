@@ -7,7 +7,7 @@ import { db } from '../../src/lib/firebase';
 import { books, equityMonths, statements } from '../../src/lib/accounting';
 import { addLoan, cancelDebtPay, cancelSalary, deleteEquity, deleteLoan, payDebts, paySalary, saveEquity, saveStaff } from '../../src/lib/accounting-posting';
 import { debtList, loanDebt } from '../../src/lib/debts';
-import { calculateFxRevaluations } from '../../src/lib/period-closing-utils';
+import { calculateFxRevaluations } from '../../src/lib/fx-revaluation';
 import { dueMonths, records, staffList } from '../../src/lib/payroll';
 import { shiftMonth } from '../../src/lib/report';
 

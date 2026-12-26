@@ -147,7 +147,7 @@ export async function refundOrder(t: TransferOrder, o: RefundOptions): Promise<s
     apply: (tx, order, snaps) => {
       if (snaps.some((s) => !s.exists() || s.data()?.refundedBy)) throw new Error('Uang order ini baru saja berubah di perangkat lain. Coba lagi.');
       const cur = (order as any).amountPaid || 0;
-      if (Math.abs(cur - credited) > 10) throw new Error(`${t.code}: uang masuk tercatat ${ntd(credited)}, tapi order mencatat ${ntd(cur)}. Cek dulu di Akun Jurnal.`);
+      if (Math.abs(cur - credited) > 10) throw new Error(`${t.code}: uang masuk tercatat ${ntd(credited)}, tapi order mencatat ${ntd(cur)}. Cek dulu di Jurnal Umum.`);
       const stamp = Timestamp.now();
       groups.forEach((g, i) => {
         const jid = ids[i], outCash = g.lines.find((l) => l.accountCode === g.cash)!;
@@ -203,7 +203,7 @@ export async function moveToOrder(t: TransferOrder, target: TransferOrder, o: { 
       if (['completed', 'cancelled', 'returned'].includes(goal.status)) throw new Error(`${target.code} sudah tidak bisa menerima uang.`);
       if (snaps.some((s) => !s.exists() || s.data()?.refundedBy || s.data()?.refId !== t.id)) throw new Error('Uang order ini baru saja berubah di perangkat lain. Coba lagi.');
       const cur = (order as any).amountPaid || 0;
-      if (Math.abs(cur - credited) > 10) throw new Error(`${t.code}: uang masuk tercatat ${ntd(credited)}, tapi order mencatat ${ntd(cur)}. Cek dulu di Akun Jurnal.`);
+      if (Math.abs(cur - credited) > 10) throw new Error(`${t.code}: uang masuk tercatat ${ntd(credited)}, tapi order mencatat ${ntd(cur)}. Cek dulu di Jurnal Umum.`);
       const goalPaid = (goal.amountPaid || 0) + credited;
       if (goalPaid > (goal.totalPrice || 0) + 10) throw new Error(`Uangnya (${ntd(credited)}) lebih besar dari sisa tagihan ${target.code}. Tambah bukunya dulu, atau kembalikan uangnya.`);
       pays.forEach((d, i) => {

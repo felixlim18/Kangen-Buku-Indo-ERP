@@ -119,7 +119,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
     if (key === 'partners') return !!profile?.permissions?.['financial.partners'];
     if (key === 'expenses') return ['iklan', 'ongkir', 'beban-lainnya'].some((id) => !!profile?.permissions?.[id]);
     if (key === 'double-entry') return !!profile?.permissions?.['double-entry'];
-    const doubleEntryTabs = ['coa', 'journal', 'ledger-summary', 'trial-balance', 'closing'];
+    const doubleEntryTabs = ['coa', 'journal', 'closing'];
     if (doubleEntryTabs.includes(key)) {
       if (!profile?.permissions?.['double-entry']) return false;
       return profile?.permissions?.[key] !== false;
@@ -161,10 +161,8 @@ export const MobileNav: React.FC<MobileNavProps> = ({
       case 'bank-kas': return 'Bank & Kas';
       case 'financial':
         return { laporan: 'Laporan Keuangan', modal: 'Modal', utang: 'Utang', gaji: 'Gaji' }[activeSubTab] || 'Accounting Suite';
-      case 'coa': return 'Chart of Accounts (CoA)';
+      case 'coa': return 'Bagan Akun';
       case 'journal': return 'Jurnal Umum';
-      case 'ledger-summary': return 'Ringkasan Buku Besar';
-      case 'trial-balance': return 'Neraca Saldo / Trial Balance';
       case 'closing': return 'Tutup Periode';
       case 'fixed-assets': return 'Aset & Amortisasi';
       case 'income': return 'Penerimaan Transfer';
@@ -229,10 +227,8 @@ export const MobileNav: React.FC<MobileNavProps> = ({
   ].filter((s) => (s.permKey ? hasPerm(s.permKey) : true)).filter((s) => matches(s.label));
 
   const doubleEntry = [
-    { id: 'coa', label: 'Bagan Akun (CoA)' },
+    { id: 'coa', label: 'Bagan Akun' },
     { id: 'journal', label: 'Jurnal Umum' },
-    { id: 'ledger-summary', label: 'Ledger Summary' },
-    { id: 'trial-balance', label: 'Trial Balance' },
     { id: 'closing', label: 'Tutup Periode' },
   ].filter((s) => hasPerm(s.id)).filter((s) => matches(s.label));
 

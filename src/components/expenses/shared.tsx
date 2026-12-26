@@ -148,8 +148,10 @@ export const FormWindow: React.FC<{
   view?: boolean; covered?: boolean; danger?: { label: string; run: () => void };
   /** Tombol kedua, mis. "Simpan, catat lagi" */
   also?: { label: string; run: () => Promise<void> };
+  /** Tombol tambahan di sebelah kiri, mis. Salin */
+  extra?: React.ReactNode;
   onSave: () => Promise<void>; onClose: () => void; children: React.ReactNode;
-}> = ({ title, sub, yes, ready, wide, view, covered, danger, also, onSave, onClose, children }) => {
+}> = ({ title, sub, yes, ready, wide, view, covered, danger, also, extra, onSave, onClose, children }) => {
   const id = useId(), [busy, setBusy] = useState(false), [error, setError] = useState('');
   const lock = useRef(false);
   const go = async (work: () => Promise<void>) => {
@@ -167,6 +169,7 @@ export const FormWindow: React.FC<{
         <div className="kbi-fi-win__body">{children}{error && <p className="kbi-sd-err" role="alert">{error}</p>}</div>
         <footer className="kbi-fi-win__foot">
           {danger && <button type="button" className="kbi-sd-btn kbi-sd-btn--danger kbi-ex-left" disabled={busy} onClick={danger.run}>{danger.label}</button>}
+          {extra}
           {also ? <button type="button" className="kbi-sd-btn" disabled={!ready || busy} onClick={() => void go(also.run)}>{also.label}</button> : !view && <button type="button" className="kbi-sd-btn" disabled={busy} onClick={onClose}>Batal</button>}
           <button type="submit" className="kbi-sd-btn kbi-sd-btn--solid" disabled={!ready || busy}>{busy ? 'Menyimpan…' : yes}</button>
         </footer>
