@@ -24,7 +24,7 @@ const store = new Map<string, Entry>();
 const listeners = new Set<() => void>();
 
 /** Data dianggap basi setelah ini. Jaring pengaman untuk tulisan dari tab lain
- *  (SalesTab/PurchasesTab/FreightInTab/JournalTab juga menulis koleksi yang sama)
+ *  (SalesTab/PurchasesTab/FreightInTab/Double Entry juga menulis koleksi yang sama)
  *  yang tidak memanggil invalidateCollections. */
 export const DEFAULT_TTL_MS = 5 * 60_000;
 

@@ -407,6 +407,8 @@ export interface CoaAccount {
   balance?: number;
   accountRole?: 'prive' | 'setoran_modal' | 'modal_awal';
   systemKey?: string;
+  /** Nama yang diganti di Bagan Akun. `name` tetap, karena sebagian jurnal dan pencarian lama memakainya. */
+  label?: string;
 }
 
 export interface DamagedStock {

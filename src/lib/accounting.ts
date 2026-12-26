@@ -30,8 +30,8 @@ export const books = (journals: any[], coa: CoaAccount[]): Books => {
   return { entries, accounts, prive: String(findAccountByRole(coa, 'prive')?.code || '3102'), setoran: String(findAccountByRole(coa, 'setoran_modal')?.code || '3101') };
 };
 
-type Side = 'Assets' | 'Liabilities' | 'Equity' | 'Revenue' | 'Expenses';
-const sideOf = (b: Books, code: string): Side => {
+export type Side = 'Assets' | 'Liabilities' | 'Equity' | 'Revenue' | 'Expenses';
+export const sideOf = (b: Books, code: string): Side => {
   if (code.startsWith('4')) return 'Revenue';
   if (code.startsWith('5')) return 'Expenses';
   return (b.accounts.get(code)?.type as Side) || (({ 1: 'Assets', 2: 'Liabilities', 3: 'Equity', 6: 'Expenses' } as Record<string, Side>)[code[0]] ?? 'Assets');
@@ -86,10 +86,12 @@ export interface Statements {
 export type LoanWho = (loanId: string) => string | undefined;
 
 const LABEL: Record<string, string> = {
-  1101: 'Kas NT$', 1102: 'Kas Rupiah', 1103: 'Kas COD', 1110: 'Piutang usaha', 1120: 'Ongkos angkut belum dialokasikan', 1125: 'Piutang platform', 1130: 'Perlengkapan', 1301: 'Peralatan', 1311: 'Akumulasi penyusutan', 1400: 'Biaya dibayar di muka',
-  2101: 'Utang komisi partner', 2102: 'Utang gaji', 2110: 'Pendapatan diterima di muka', 4100: 'Pendapatan penjualan', 4104: 'Pendapatan lain-lain', 4210: 'Laba (rugi) selisih kurs', 4220: 'Laba (rugi) pelepasan aset tetap', 5100: 'Harga pokok penjualan (HPP)',
-  5120: 'Beban gaji', 5201: 'Beban penyusutan', 5220: 'Beban perlengkapan', 5230: 'Beban ongkos kirim', 5240: 'Beban amortisasi', 5300: 'Beban iklan', 5310: 'Beban hadiah pelanggan', 5330: 'Beban biaya platform', 5500: 'Beban lain-lain',
+  1101: 'Kas NT$', 1102: 'Kas Rupiah', 1103: 'Kas COD', 1110: 'Piutang usaha', 1120: 'Ongkos angkut belum dialokasikan', 1125: 'Piutang platform', 1130: 'Perlengkapan', 1200: 'Persediaan buku', 1201: 'Persediaan di rak', 1202: 'Persediaan dikirim ke pelanggan', 1203: 'Persediaan dalam perjalanan', 1301: 'Peralatan', 1311: 'Akumulasi penyusutan', 1400: 'Biaya dibayar di muka',
+  2100: 'Utang usaha', 3100: 'Modal awal', 3101: 'Setoran modal', 3102: 'Prive', 2101: 'Utang komisi partner', 2102: 'Utang gaji', 2110: 'Pendapatan diterima di muka', 4100: 'Pendapatan penjualan', 4104: 'Pendapatan lain-lain', 4210: 'Laba (rugi) selisih kurs', 4220: 'Laba (rugi) pelepasan aset tetap', 5100: 'Harga pokok penjualan (HPP)',
+  5120: 'Beban gaji', 5201: 'Beban penyusutan', 5220: 'Beban perlengkapan', 5230: 'Beban ongkos kirim', 5240: 'Beban amortisasi', 5130: 'Beban komisi partner', 5140: 'Beban barang rusak', 5300: 'Beban iklan', 5310: 'Beban hadiah pelanggan', 5320: 'Beban komisi penjualan', 5330: 'Beban biaya platform', 5500: 'Beban lain-lain', 5510: 'Beban piutang tak tertagih',
 };
+/** Nama akun di layar: nama yang diganti di Bagan Akun, lalu istilah baku, lalu nama di COA */
+export const accountName = (b: Books, code: string): string => { const a = b.accounts.get(code); return a?.label || LABEL[code] || a?.name || (/^\d/.test(code) ? `Akun ${code}` : code); };
 const LINE: Record<string, string> = {
   1101: 'Saldo menurut pembukuan', 1102: 'Nilai Rupiah yang dicatat dalam NT$', 1110: 'Order yang uangnya belum diterima', 1120: 'Biaya kirim Indonesia ke Taiwan (freight-in) yang belum dibagi ke harga pokok buku', 1130: 'Kardus, plastik, dan lainnya',
   1301: 'Harga beli barang yang dipakai bertahun-tahun', 1311: 'Bagian harga beli yang sudah menjadi beban', 1400: 'Langganan dan sewa yang sudah dibayar, bebannya dicatat tiap bulan', 2110: 'Pelanggan sudah membayar, ordernya belum selesai', 4210: 'Selisih nilai Rupiah dan NT$ saat transaksi', 4220: 'Selisih harga jual dan nilai barang waktu dilepas', 5100: 'Modal buku yang sudah terjual, termasuk ongkos angkutnya', 5120: 'Gaji karyawan', 5201: 'Harga barang dibagi ke bulan-bulan pemakaiannya',
@@ -157,7 +159,7 @@ export interface StatementInput { b: Books; ym: string; today: string; loanWho: 
 export const statements = ({ b, ym, today, loanWho, noAds = [] }: StatementInput): Statements => {
   const cur = span(ym, today), prev = span(shiftMonth(ym, -1), today), before = shiftMonth(ym, -2);
   const A = sums(b, cur.from, cur.to), B = sums(b, prev.from, prev.to), atA = sums(b, '', cur.to), atB = sums(b, '', prev.to), atC = sums(b, '', lastDay(before));
-  const name = (code: string) => LABEL[code] || b.accounts.get(code)?.name || `Akun ${code}`;
+  const name = (code: string) => accountName(b, code);
   const codes = (pick: (c: string) => boolean, ...maps: Map<string, number>[]) => [...new Set(maps.flatMap((m) => [...m.keys()]))].filter(pick).sort();
   const when = (n: number) => `${n} transaksi ${cur.running ? 'bulan ini' : `di ${cur.name}`}`;
 

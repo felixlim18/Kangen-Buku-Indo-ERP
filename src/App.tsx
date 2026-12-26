@@ -27,12 +27,8 @@ const SalesTab = lazyNamed(() => import('./components/SalesTab'), 'SalesTab');
 const PurchasesTab = lazyNamed(() => import('./components/PurchasesTab'), 'PurchasesTab');
 const InventoryTab = lazyNamed(() => import('./components/InventoryTab'), 'InventoryTab');
 const AccountingTab = lazyNamed(() => import('./components/accounting/AccountingTab'), 'AccountingTab');
-const CoaTab = lazyNamed(() => import('./components/CoaTab'), 'CoaTab');
-const JournalTab = lazyNamed(() => import('./components/JournalTab'), 'JournalTab');
+const DoubleEntryTab = lazyNamed(() => import('./components/double-entry/DoubleEntryTab'), 'DoubleEntryTab');
 const FreightInTab = lazy(() => import('./components/FreightInTab'));
-const ClosingTab = lazyNamed(() => import('./components/ClosingTab'), 'ClosingTab');
-const LedgerSummaryTab = lazyNamed(() => import('./components/LedgerSummaryTab'), 'LedgerSummaryTab');
-const TrialBalanceTab = lazyNamed(() => import('./components/TrialBalanceTab'), 'TrialBalanceTab');
 const AssetsTab = lazyNamed(() => import('./components/assets/AssetsTab'), 'AssetsTab');
 const PerlengkapanTab = lazyNamed(() => import('./components/PerlengkapanTab'), 'PerlengkapanTab');
 const IklanTab = lazyNamed(() => import('./components/IklanTab'), 'IklanTab');
@@ -76,7 +72,7 @@ const MainAppContent: React.FC = () => {
     if (key === 'partners') return !!profile?.permissions?.['financial.partners'];
     if (key === 'expenses') return ['iklan', 'ongkir', 'beban-lainnya'].some((id) => !!profile?.permissions?.[id]);
     if (key === 'double-entry') return !!profile?.permissions?.['double-entry'];
-    const doubleEntryTabs = ['coa', 'journal', 'ledger-summary', 'trial-balance', 'closing'];
+    const doubleEntryTabs = ['coa', 'journal', 'closing'];
     if (doubleEntryTabs.includes(key)) {
       if (!profile?.permissions?.['double-entry']) return false;
       return profile?.permissions?.[key] !== false;
@@ -313,11 +309,7 @@ const MainAppContent: React.FC = () => {
             {activeTab === 'financial' && (
               <AccountingTab tab={activeSubTab} setTab={openTab} can={hasPerm} />
             )}
-            {activeTab === 'coa' && <CoaTab />}
-            {activeTab === 'journal' && <JournalTab setTab={setActiveTab} />}
-            {activeTab === 'ledger-summary' && <LedgerSummaryTab setTab={setActiveTab} />}
-            {activeTab === 'trial-balance' && <TrialBalanceTab setTab={setActiveTab} />}
-            {activeTab === 'closing' && <ClosingTab />}
+            {(activeTab === 'coa' || activeTab === 'journal' || activeTab === 'closing') && <DoubleEntryTab tab={activeTab} setTab={openTab} can={hasPerm} />}
             {activeTab === 'fixed-assets' && <AssetsTab />}
             {activeTab === 'income' && <IncomeTab setTab={setActiveTab} />}
             {activeTab === 'piutang' && <PiutangTab setTab={setActiveTab} />}

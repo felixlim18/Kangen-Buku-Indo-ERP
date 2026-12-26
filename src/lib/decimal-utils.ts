@@ -4,7 +4,6 @@ import { CoaAccount, JournalEntry } from '../types';
 // Configure decimal.js for safe financial math
 Decimal.set({ precision: 20, rounding: Decimal.ROUND_HALF_UP });
 
-// Grouping and parent checking helpers identical to JournalTab
 export function isParentAccount(acc: CoaAccount, allAccs: CoaAccount[]): boolean {
   return allAccs.some(other => {
     if (!other.parentAccount) return false;
@@ -18,7 +17,7 @@ export function isParentAccount(acc: CoaAccount, allAccs: CoaAccount[]): boolean
   });
 }
 
-export function findParentOf(acc: CoaAccount, allAccs: CoaAccount[]): CoaAccount | null {
+function findParentOf(acc: CoaAccount, allAccs: CoaAccount[]): CoaAccount | null {
   if (!acc.parentAccount) return null;
   const cleanParent = acc.parentAccount.trim().toLowerCase();
   return allAccs.find(p => 
@@ -131,34 +130,6 @@ export function getAccountBalanceForPeriod(
   } else {
     return creditVal - debitVal;
   }
-}
-
-/**
- * Checks if there are any postings (journal lines) associated with this account or its descendants
- */
-export function hasAccountPostings(
-  account: CoaAccount,
-  allAccounts: CoaAccount[],
-  journals: JournalEntry[]
-): boolean {
-  const isParent = isParentAccount(account, allAccounts);
-  if (isParent) {
-    return allAccounts.some(leaf => 
-      !isParentAccount(leaf, allAccounts) && 
-      isDescendantOf(leaf, account, allAccounts) && 
-      hasAccountPostings(leaf, allAccounts, journals)
-    );
-  }
-
-  return journals.some(entry => 
-    entry.lines && entry.lines.some(line => {
-      const lineAccountName = line.account ? line.account.trim().toLowerCase() : '';
-      const lineAccountCode = line.accountCode ? line.accountCode.trim().toLowerCase() : '';
-      return lineAccountCode
-        ? lineAccountCode === account.code.trim().toLowerCase()
-        : lineAccountName === account.name.trim().toLowerCase();
-    })
-  );
 }
 
 /**
@@ -343,44 +314,6 @@ export function formatIDR(rupiah: number): string {
 export function formatNumber(val: number): string {
   if (isNaN(val) || val === undefined || val === null) val = 0;
   return new Intl.NumberFormat('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(Math.round(val));
-}
-
-/**
- * Sorts a list of accounts hierarchically by code, ensuring each parent account
- * is immediately followed by its direct children sorted by code.
- * Uses allAccounts for parent/child relationship checks.
- */
-export function sortAccountsHierarchical(accounts: CoaAccount[], allAccounts: CoaAccount[]): CoaAccount[] {
-  // Separate root accounts (accounts whose parent is not in the list or has no parent)
-  const rootAccs = accounts.filter(acc => !findParentOf(acc, allAccounts));
-  rootAccs.sort((a, b) => a.code.localeCompare(b.code));
-
-  const sortedList: CoaAccount[] = [];
-
-  rootAccs.forEach(rootAcc => {
-    sortedList.push(rootAcc);
-
-    // Find direct children under this root account
-    const children = accounts.filter(child => {
-      const p = findParentOf(child, allAccounts);
-      return p && p.code === rootAcc.code;
-    });
-    children.sort((a, b) => a.code.localeCompare(b.code));
-
-    children.forEach(childAcc => {
-      sortedList.push(childAcc);
-    });
-  });
-
-  // Just in case there are accounts that have a parent (but the parent is active/inactive/not a root), 
-  // or any other missed accounts, we append them sorted by code.
-  accounts.forEach(acc => {
-    if (!sortedList.some(s => s.id === acc.id)) {
-      sortedList.push(acc);
-    }
-  });
-
-  return sortedList;
 }
 
 /**

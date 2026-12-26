@@ -12,6 +12,7 @@ import { NoteBadge } from './notes/NoteBadge';
 
 const LAPORAN_IDS = ['daily-report', 'report-sales-detail', 'report-user-activity'];
 const EXPENSE_IDS = ['iklan', 'ongkir', 'beban-lainnya'];
+const DOUBLE_ENTRY_IDS = ['coa', 'journal', 'closing'];
 import { 
   BookOpen, 
   ShoppingCart, 
@@ -65,7 +66,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const { user, profile, logout } = useAuth();
   const { branding } = useSettings();
   const [isAccountingOpen, setIsAccountingOpen] = useState(currentTab === 'financial');
-  const [isDoubleEntryOpen, setIsDoubleEntryOpen] = useState(currentTab === 'coa' || currentTab === 'journal' || currentTab === 'closing' || currentTab === 'ledger-summary' || currentTab === 'trial-balance' || currentTab === 'audit-log');
+  const [isDoubleEntryOpen, setIsDoubleEntryOpen] = useState(DOUBLE_ENTRY_IDS.includes(currentTab));
   const [isExpensesOpen, setIsExpensesOpen] = useState(EXPENSE_IDS.includes(currentTab));
   const [isOnline, setIsOnline] = useState(() => typeof window !== 'undefined' ? window.navigator.onLine : true);
 
@@ -94,7 +95,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   }, [currentTab]);
 
   useEffect(() => {
-    if (currentTab === 'coa' || currentTab === 'journal' || currentTab === 'closing' || currentTab === 'ledger-summary' || currentTab === 'trial-balance' || currentTab === 'audit-log') {
+    if (DOUBLE_ENTRY_IDS.includes(currentTab)) {
       setIsDoubleEntryOpen(true);
     }
   }, [currentTab]);
@@ -109,8 +110,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     if (key === 'partners') return !!profile?.permissions?.['financial.partners'];
     if (key === 'expenses') return EXPENSE_IDS.some((id) => !!profile?.permissions?.[id]);
     if (key === 'double-entry') return !!profile?.permissions?.['double-entry'];
-    const doubleEntryTabs = ['coa', 'journal', 'ledger-summary', 'trial-balance', 'closing'];
-    if (doubleEntryTabs.includes(key)) {
+    if (DOUBLE_ENTRY_IDS.includes(key)) {
       if (!profile?.permissions?.['double-entry']) return false;
       return profile?.permissions?.[key] !== false;
     }
@@ -488,23 +488,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
             onClick={() => setIsDoubleEntryOpen(!isDoubleEntryOpen)}
             className={sidebarHidden
               ? `h-10 w-10 flex items-center justify-center rounded-lg transition duration-200 select-text relative ${
-                  (currentTab === 'coa' || currentTab === 'journal')
+                  DOUBLE_ENTRY_IDS.includes(currentTab)
                     ? 'bg-teal-50/50 dark:bg-teal-950/15 text-teal-605 dark:text-teal-450 border border-teal-200/55 dark:border-teal-900/30 shadow-xs' 
                     : 'text-neutral-550 dark:text-neutral-400 hover:bg-neutral-100/50 dark:hover:bg-neutral-850/45 hover:text-neutral-900 dark:hover:text-white'
                 }`
               : `relative w-full flex items-center justify-between py-2.5 rounded-r-full text-sm transition duration-200 select-text ${
-                  (currentTab === 'coa' || currentTab === 'journal' || currentTab === 'closing' || currentTab === 'ledger-summary' || currentTab === 'trial-balance' || currentTab === 'audit-log')
+                  DOUBLE_ENTRY_IDS.includes(currentTab)
                     ? 'pl-6 pr-3 font-semibold text-teal-605 dark:text-teal-400 bg-teal-50/50 dark:bg-teal-950/15' 
                     : 'px-3 font-medium text-neutral-500 dark:text-neutral-400 hover:bg-neutral-100/50 dark:hover:bg-neutral-850/40 hover:text-neutral-950 dark:hover:text-white'
                 }`
             }
             title={sidebarHidden ? 'Double Entry' : undefined}
           >
-            {!sidebarHidden && (currentTab === 'coa' || currentTab === 'journal' || currentTab === 'closing' || currentTab === 'ledger-summary' || currentTab === 'trial-balance' || currentTab === 'audit-log') && (
+            {!sidebarHidden && DOUBLE_ENTRY_IDS.includes(currentTab) && (
               <div className="absolute left-0 top-1.5 bottom-1.5 w-1 bg-teal-500 rounded-r" style={{ width: '4px' }} />
             )}
             <div className="flex items-center gap-3 min-w-0">
-              <Scale className={`h-4.5 w-4.5 transition duration-150 ${(currentTab === 'coa' || currentTab === 'journal' || currentTab === 'closing' || currentTab === 'ledger-summary' || currentTab === 'trial-balance' || currentTab === 'audit-log') ? 'text-teal-500 dark:text-teal-400' : 'text-neutral-400 group-hover:text-neutral-905'}`} />
+              <Scale className={`h-4.5 w-4.5 transition duration-150 ${DOUBLE_ENTRY_IDS.includes(currentTab) ? 'text-teal-500 dark:text-teal-400' : 'text-neutral-400 group-hover:text-neutral-905'}`} />
               {!sidebarHidden && <span className="truncate font-semibold">Double Entry</span>}
             </div>
             {!sidebarHidden && (
@@ -522,10 +522,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 className={`flex flex-col space-y-1 overflow-hidden ${sidebarHidden ? 'items-center pt-1 pb-2' : 'pl-4 pb-2'}`}
               >
                 {[
-                  { id: 'coa', label: 'Bagan Akun / CoA' },
-                  { id: 'journal', label: 'Akun Jurnal' },
-                  { id: 'ledger-summary', label: 'Ledger Summary' },
-                  { id: 'trial-balance', label: 'Trial Balance' },
+                  { id: 'coa', label: 'Bagan Akun' },
+                  { id: 'journal', label: 'Jurnal Umum' },
                   { id: 'closing', label: 'Tutup Periode' }
                 ].filter(sub => hasPerm(sub.id)).map((sub) => {
                   const isSubActive = currentTab === sub.id;

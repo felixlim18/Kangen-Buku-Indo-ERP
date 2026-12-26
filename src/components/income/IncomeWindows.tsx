@@ -305,7 +305,7 @@ export const RefundWindow: React.FC<{
       {shipped && <p className="kbi-sd-err" role="alert">Order ini sudah dikirim. Proses Return dulu di Sales Orders; setelah barangnya kembali, uangnya bisa dikembalikan.</p>}
       {fromSales && !shipped && <p className="kbi-sd-note">Order ini sudah dibayar. Uangnya mau diapakan?</p>}
       {!docs ? <p className="kbi-sd-soft" role="status">Memuat uang masuk…</p> : !ins.length ? (
-        <p className="kbi-sd-err" role="alert">Uang masuk order ini tidak ditemukan di jurnal (order mencatat {ntd(t.paid)}). Cek dulu di Akun Jurnal.</p>
+        <p className="kbi-sd-err" role="alert">Uang masuk order ini tidak ditemukan di jurnal (order mencatat {ntd(t.paid)}). Cek dulu di Jurnal Umum.</p>
       ) : (
         <>
           <Picks label="Uang yang sudah masuk" value={how} onPick={setHow} options={[

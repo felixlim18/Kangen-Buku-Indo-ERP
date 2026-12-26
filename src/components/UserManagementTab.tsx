@@ -63,11 +63,9 @@ const MODULES = [
       { key: 'ongkir', label: 'Ongkir Transfer', sensitive: true },
       { key: 'beban-lainnya', label: 'Beban Lainnya', sensitive: true }
   ] },
-  { key: 'double-entry', label: 'Double Entry System', sub: [
-      { key: 'coa', label: 'Bagan Akun (CoA)', sensitive: true },
-      { key: 'journal', label: 'Akun Jurnal', sensitive: true },
-      { key: 'ledger-summary', label: 'Ledger Summary', sensitive: true },
-      { key: 'trial-balance', label: 'Trial Balance', sensitive: true },
+  { key: 'double-entry', label: 'Double Entry', sub: [
+      { key: 'coa', label: 'Bagan Akun', sensitive: true },
+      { key: 'journal', label: 'Jurnal Umum', sensitive: true },
       { key: 'closing', label: 'Tutup Periode', sensitive: true }
     ]
   },

@@ -72,7 +72,7 @@ export const ValueScreen: React.FC<{
           </ol>
           {reversed.count > 0 && (
             <div className="kbi-st-why">
-              <div><b>{reversed.count} penyesuaian punya jurnal yang terbalik</b><span className="kbi-sd-sub">Catatannya menambah stok tapi jurnalnya mengurangi persediaan, atau sebaliknya. Ini menjelaskan {cents(reversed.effect)} dari selisihnya. Betulkan jurnalnya di Akun Jurnal.</span></div>
+              <div><b>{reversed.count} penyesuaian punya jurnal yang terbalik</b><span className="kbi-sd-sub">Catatannya menambah stok tapi jurnalnya mengurangi persediaan, atau sebaliknya. Ini menjelaskan {cents(reversed.effect)} dari selisihnya. Betulkan jurnalnya di Jurnal Umum.</span></div>
               {p.onReversed && <button type="button" className="kbi-sd-btn" onClick={p.onReversed}>Lihat {reversed.count} penyesuaian</button>}
             </div>
           )}
