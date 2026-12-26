@@ -4,6 +4,7 @@ import { useSettings } from '../lib/use-settings';
 import { motion, AnimatePresence } from 'motion/react';
 
 import type { AccountingTab as AccountingSub } from '../lib/accounting';
+import { useDueAssets } from '../lib/use-due-assets';
 import { useDueSalary } from '../lib/use-due-salary';
 import { useLowSupplies } from '../lib/use-low-supplies';
 import { useNotes } from '../lib/use-notes';
@@ -104,6 +105,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     if (profile?.role === 'owner') return true;
     if (key === 'user-management' || key === 'cs-ai') return false;
     if (key === 'financial') return !!profile?.permissions?.['financial'];
+    if (key === 'fixed-assets') return !!profile?.permissions?.['fixed-assets'] || !!profile?.permissions?.['amortisasi'];
     if (key === 'partners') return !!profile?.permissions?.['financial.partners'];
     if (key === 'expenses') return EXPENSE_IDS.some((id) => !!profile?.permissions?.[id]);
     if (key === 'double-entry') return !!profile?.permissions?.['double-entry'];
@@ -134,6 +136,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   ].filter(m => hasPerm(m.id));
 
   const dueSalary = useDueSalary(hasPerm('financial') && hasPerm('financial.payroll'));
+  const dueAssets = useDueAssets(hasPerm('fixed-assets'));
   const subItems: { id: AccountingSub; label: string; emoji: string; permKey?: string }[] = [
     { id: 'laporan' as const, label: 'Laporan Keuangan', emoji: '📊' },
     { id: 'modal' as const, label: 'Modal', emoji: '💸' },
@@ -561,7 +564,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
         )}
 
-        {/* Standalone Aset Tetap Section */}
+        {/* Aset & Amortisasi */}
         {hasPerm('fixed-assets') && (
         <button
           id="nav-fixed-assets"
@@ -572,49 +575,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   ? 'bg-blue-50/50 dark:bg-blue-950/15 text-blue-600 dark:text-blue-450 border border-blue-200/55 dark:border-blue-900/30 shadow-xs' 
                   : 'text-neutral-550 dark:text-neutral-400 hover:bg-neutral-100/50 dark:hover:bg-neutral-850/45 hover:text-neutral-900 dark:hover:text-white'
               }`
-            : `relative w-full flex items-center gap-3 py-2.5 rounded-r-full text-sm transition duration-200 select-text mt-1 ${
+            : `relative w-full flex items-center gap-2.5 py-2.5 rounded-r-full text-sm transition duration-200 select-text mt-1 ${
                 currentTab === 'fixed-assets'
-                  ? 'pl-6 pr-3 font-semibold text-blue-600 dark:text-blue-400 bg-blue-50/50 dark:bg-blue-900/15' 
+                  ? 'pl-5 pr-3 font-semibold text-blue-600 dark:text-blue-400 bg-blue-50/50 dark:bg-blue-900/15' 
                   : 'px-3 font-medium text-neutral-500 dark:text-neutral-400 hover:bg-neutral-100/50 dark:hover:bg-neutral-850/40 hover:text-neutral-950 dark:hover:text-white'
               }`
           }
-          title={sidebarHidden ? 'Aset Tetap' : undefined}
+          title={sidebarHidden ? 'Aset & Amortisasi' : undefined}
         >
           {!sidebarHidden && currentTab === 'fixed-assets' && (
             <div className="absolute left-0 top-1.5 bottom-1.5 w-1 rounded-r-gradient bg-gradient-to-b from-blue-550 via-sky-500 to-indigo-500" style={{ width: '4px' }} />
           )}
           <Building className={`h-4.5 w-4.5 transition duration-150 ${currentTab === 'fixed-assets' ? 'text-blue-500 dark:text-blue-400' : 'text-neutral-400 group-hover:text-neutral-900 dark:group-hover:text-white'}`} />
-          {!sidebarHidden && <span>Aset Tetap</span>}
-        </button>
-        )}
-
-        {/* Standalone Amortisasi Section */}
-        {hasPerm('amortisasi') && (
-        <button
-          id="nav-amortisasi"
-          onClick={() => setTab('amortisasi')}
-          className={sidebarHidden
-            ? `h-10 w-10 flex items-center justify-center rounded-lg transition duration-200 select-text relative mt-1 ${
-                currentTab === 'amortisasi'
-                  ? 'bg-amber-50/50 dark:bg-amber-950/15 text-amber-600 dark:text-amber-450 border border-amber-200/55 dark:border-amber-900/30 shadow-xs' 
-                  : 'text-neutral-550 dark:text-neutral-400 hover:bg-neutral-100/50 dark:hover:bg-neutral-850/45 hover:text-neutral-900 dark:hover:text-white'
-              }`
-            : `relative w-full flex items-center gap-3 py-2.5 rounded-r-full text-sm transition duration-200 select-text mt-1 ${
-                currentTab === 'amortisasi'
-                  ? 'pl-6 pr-3 font-semibold text-amber-600 dark:text-amber-400 bg-amber-50/50 dark:bg-amber-900/15' 
-                  : 'px-3 font-medium text-neutral-500 dark:text-neutral-400 hover:bg-neutral-100/50 dark:hover:bg-neutral-850/40 hover:text-neutral-950 dark:hover:text-white'
-              }`
-          }
-          title={sidebarHidden ? 'Amortisasi' : undefined}
-        >
-          {!sidebarHidden && currentTab === 'amortisasi' && (
-            <div className="absolute left-0 top-1.5 bottom-1.5 w-1 rounded-r-gradient bg-gradient-to-b from-amber-500 to-orange-500" style={{ width: '4px' }} />
+          {!sidebarHidden && <span className="truncate text-[12.5px] tracking-tight -mr-2">Aset &amp; Amortisasi</span>}
+          {dueAssets > 0 && (
+            <span className={`${sidebarHidden ? 'absolute top-0 right-0 min-w-4 h-4 text-[10px]' : 'ml-auto min-w-5 h-5 text-[11px]'} px-1 rounded-full bg-amber-100 dark:bg-amber-950 text-amber-900 dark:text-amber-200 font-semibold font-numeric inline-flex items-center justify-center`} aria-label={`${dueAssets} beban siap dicatat`}>{dueAssets}</span>
           )}
-          <Receipt className={`h-4.5 w-4.5 transition duration-150 ${currentTab === 'amortisasi' ? 'text-amber-500 dark:text-amber-400' : 'text-neutral-400 group-hover:text-neutral-900 dark:group-hover:text-white'}`} />
-          {!sidebarHidden && <span>Amortisasi</span>}
         </button>
         )}
-
 
         {/* CS AI (khusus owner): latih agent AI LINE CS */}
         {hasPerm('cs-ai') && (

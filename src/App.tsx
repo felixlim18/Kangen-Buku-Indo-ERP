@@ -33,8 +33,7 @@ const FreightInTab = lazy(() => import('./components/FreightInTab'));
 const ClosingTab = lazyNamed(() => import('./components/ClosingTab'), 'ClosingTab');
 const LedgerSummaryTab = lazyNamed(() => import('./components/LedgerSummaryTab'), 'LedgerSummaryTab');
 const TrialBalanceTab = lazyNamed(() => import('./components/TrialBalanceTab'), 'TrialBalanceTab');
-const FixedAssetsTab = lazyNamed(() => import('./components/FixedAssetsTab'), 'FixedAssetsTab');
-const AmortisasiTab = lazyNamed(() => import('./components/AmortisasiTab'), 'AmortisasiTab');
+const AssetsTab = lazyNamed(() => import('./components/assets/AssetsTab'), 'AssetsTab');
 const PerlengkapanTab = lazyNamed(() => import('./components/PerlengkapanTab'), 'PerlengkapanTab');
 const IklanTab = lazyNamed(() => import('./components/IklanTab'), 'IklanTab');
 const BebanLainnyaTab = lazy(() => import('./components/BebanLainnyaTab'));
@@ -71,6 +70,7 @@ const MainAppContent: React.FC = () => {
     if (profile?.role === 'owner') return true;
     if (key === 'user-management' || key === 'cs-ai') return false;
     if (key === 'financial') return !!profile?.permissions?.['financial'];
+    if (key === 'fixed-assets') return !!profile?.permissions?.['fixed-assets'] || !!profile?.permissions?.['amortisasi'];
     if (key === 'laporan' || key === 'modal' || key === 'utang') return !!profile?.permissions?.['financial'];
     if (key === 'gaji') return !!profile?.permissions?.['financial'] && !!profile?.permissions?.['financial.payroll'];
     if (key === 'partners') return !!profile?.permissions?.['financial.partners'];
@@ -318,8 +318,7 @@ const MainAppContent: React.FC = () => {
             {activeTab === 'ledger-summary' && <LedgerSummaryTab setTab={setActiveTab} />}
             {activeTab === 'trial-balance' && <TrialBalanceTab setTab={setActiveTab} />}
             {activeTab === 'closing' && <ClosingTab />}
-            {activeTab === 'fixed-assets' && <FixedAssetsTab />}
-            {activeTab === 'amortisasi' && <AmortisasiTab />}
+            {activeTab === 'fixed-assets' && <AssetsTab />}
             {activeTab === 'income' && <IncomeTab setTab={setActiveTab} />}
             {activeTab === 'piutang' && <PiutangTab setTab={setActiveTab} />}
             {activeTab === 'perlengkapan' && <PerlengkapanTab />}

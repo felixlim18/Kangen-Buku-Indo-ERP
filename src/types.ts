@@ -638,4 +638,4 @@ export interface UserActivityLog {
 
 /** STATUS = SO pindah tahap (dikemas, dikirim, batal, return, dikembalikan); COMPLETE = SO selesai */
 export type ActivityAction = 'CREATE' | 'UPDATE' | 'DELETE' | 'STATUS' | 'COMPLETE';
-export type ActivityEntity = 'SALES_ORDER' | 'PURCHASE_ORDER' | 'CATALOG' | 'STOK' | 'PIUTANG' | 'BANK_KAS' | 'JURNAL' | 'BIAYA' | 'PARTNER' | 'MODAL' | 'UTANG' | 'GAJI';
+export type ActivityEntity = 'SALES_ORDER' | 'PURCHASE_ORDER' | 'CATALOG' | 'STOK' | 'PIUTANG' | 'BANK_KAS' | 'JURNAL' | 'BIAYA' | 'PARTNER' | 'MODAL' | 'UTANG' | 'GAJI' | 'ASET';

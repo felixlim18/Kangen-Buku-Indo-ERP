@@ -1,0 +1,50 @@
+/* Aset & Amortisasi: yang khusus halaman ini. Warna, tabel, rincian, dan jendela dari SalesDesktop.css, Freight.css, Expenses.css, dan Accounting.css. */
+
+.kbi-as-bar { display: block; height: 6px; margin-top: 6px; border-radius: 999px; background: #ece6d8; overflow: hidden; }
+.dark .kbi-as-bar { background: #333; }
+.kbi-as-bar > i { display: block; height: 100%; border-radius: 999px; background: var(--sd-brand); }
+.kbi-fi-total > .kbi-as-bar { height: 8px; margin-top: 12px; }
+
+.kbi-as-band[data-ok] { background: #e9f4ec; color: #1d4d2b; }
+.dark .kbi-as-band[data-ok] { background: #12301f; color: #a8e0c0; }
+.kbi-as-band > p { line-height: 1.5; }
+
+.kbi-ex .kbi-ex-t span.kbi-as-ph { display: none; }
+@container kbi-sd-list (max-width: 620px) { .kbi-ex .kbi-ex-t span.kbi-as-ph { display: block; } .kbi-ex .kbi-as-t th.r:last-child { width: 148px !important; } }
+.kbi-ex .kbi-as-t td { white-space: nowrap; }
+
+.kbi-ex .kbi-sd-card__head > .kbi-as-more { margin-left: auto; }
+
+.kbi-as-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.kbi-as-acts > .kbi-sd-btn { flex: 1 1 auto; }
+.kbi-as-acts > .kbi-sd-link { height: 44px; }
+.kbi-as-info b { min-width: 0; text-align: right; overflow-wrap: anywhere; }
+.kbi-ex-rows.kbi-as-info > li > :first-child { flex: 1 0 auto; }
+
+.kbi-ex-rows > .kbi-as-month { flex-wrap: wrap; padding: 6px 0; }
+.kbi-as-month > button:first-child { min-height: 44px; text-align: left; }
+.kbi-as-month > button:first-child:hover b { color: var(--sd-brand); }
+.kbi-as-month > .kbi-sd-link { height: 40px; margin-right: -10px; }
+.kbi-as-month > div { flex: 1 1 100%; display: grid; gap: 4px; margin-bottom: 6px; padding: 10px 12px; border-radius: 10px; background: var(--sd-row); font-size: 13px; }
+.kbi-as-month > div > span { display: flex; justify-content: space-between; gap: 12px; }
+.kbi-as-month > div b { flex: none; font-weight: 600; }
+
+.kbi-as-calc { flex-direction: column; }
+.kbi-as-dur { display: flex; flex-wrap: wrap; gap: 8px; }
+.kbi-as-dur > input.kbi-sd-in { flex: none; width: 64px; }
+.kbi-as-dur > select.kbi-sd-in { flex: none; width: 104px; }
+.kbi-as-dur > button { height: 44px; padding: 0 14px; border: 1px solid var(--sd-line); border-radius: 999px; background: var(--sd-card); font-size: 13.5px; }
+.kbi-as-dur > button:hover { background: var(--sd-hover); }
+.kbi-as-dur > button[aria-pressed='true'] { border-color: var(--sd-brand); background: var(--sd-tint); color: var(--sd-tint-ink); font-weight: 600; }
+
+@media (max-width: 767px) {
+  .kbi-ex .kbi-as-head > p { display: none; }
+  .kbi-as-band > .kbi-sd-btn { flex: 1 1 100%; height: 48px; }
+}
+@container kbi-sd-list (max-width: 460px) { .kbi-ex .kbi-as-head > p { display: none; } }
+
+/* Tablet tegak: daftar dan rincian tidak muat berdampingan, jadi rincian menggantikan daftarnya */
+@media (min-width: 768px) and (max-width: 940px) {
+  .kbi-ex .kbi-sd-body[data-open]:has(.kbi-as-acts) { grid-template-columns: minmax(0, 1fr); }
+  .kbi-ex .kbi-sd-body[data-open]:has(.kbi-as-acts) > .kbi-sd-list { display: none; }
+}

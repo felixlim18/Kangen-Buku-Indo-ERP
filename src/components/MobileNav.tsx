@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useAuth } from '../lib/auth-context';
 import { useSettings } from '../lib/use-settings';
 import type { AccountingTab as AccountingSub } from '../lib/accounting';
+import { useDueAssets } from '../lib/use-due-assets';
 import { useDueSalary } from '../lib/use-due-salary';
 import { useLowSupplies } from '../lib/use-low-supplies';
 import { useNotes } from '../lib/use-notes';
@@ -114,6 +115,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
     if (profile?.role === 'owner') return true;
     if (key === 'user-management' || key === 'cs-ai') return false;
     if (key === 'financial') return !!profile?.permissions?.['financial'];
+    if (key === 'fixed-assets') return !!profile?.permissions?.['fixed-assets'] || !!profile?.permissions?.['amortisasi'];
     if (key === 'partners') return !!profile?.permissions?.['financial.partners'];
     if (key === 'expenses') return ['iklan', 'ongkir', 'beban-lainnya'].some((id) => !!profile?.permissions?.[id]);
     if (key === 'double-entry') return !!profile?.permissions?.['double-entry'];
@@ -164,8 +166,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
       case 'ledger-summary': return 'Ringkasan Buku Besar';
       case 'trial-balance': return 'Neraca Saldo / Trial Balance';
       case 'closing': return 'Tutup Periode';
-      case 'fixed-assets': return 'Manajemen Aset Tetap';
-      case 'amortisasi': return 'Jadwal Amortisasi';
+      case 'fixed-assets': return 'Aset & Amortisasi';
       case 'income': return 'Penerimaan Transfer';
       case 'piutang': return 'Piutang Usaha';
       case 'perlengkapan': return 'Perlengkapan';
@@ -215,11 +216,11 @@ export const MobileNav: React.FC<MobileNavProps> = ({
   const transaksi = [
     { id: 'income', label: 'Penerimaan Transfer', icon: TrendingUp, tone: 't-forest' },
     { id: 'piutang', label: 'Piutang Usaha', icon: Receipt, tone: 't-slate' },
-    { id: 'fixed-assets', label: 'Aset Tetap', icon: Building, tone: 't-slate' },
-    { id: 'amortisasi', label: 'Amortisasi', icon: Receipt, tone: 't-gold' },
+    { id: 'fixed-assets', label: 'Aset & Amortisasi', icon: Building, tone: 't-slate' },
   ].filter((s) => hasPerm(s.id)).filter((s) => matches(s.label));
 
   const dueSalary = useDueSalary(hasPerm('financial') && hasPerm('financial.payroll'));
+  const dueAssets = useDueAssets(hasPerm('fixed-assets'));
   const accounting = [
     { id: 'laporan' as const, label: 'Laporan Keuangan', emoji: '📊' },
     { id: 'modal' as const, label: 'Modal', emoji: '💸' },
@@ -614,7 +615,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
                           className={`kbi-mtile ${sub.tone} ${isActive ? 'is-active' : ''}`}
                         >
                           <span className="kbi-mtile__glyph"><Icon className="w-4 h-4" /></span>
-                          <span className="kbi-mtile__label">{sub.label}</span>
+                          <span className="kbi-mtile__label">{sub.label}{sub.id === 'fixed-assets' && dueAssets > 0 && <span className="ml-1.5 px-1.5 rounded-full bg-amber-100 dark:bg-amber-950 text-amber-900 dark:text-amber-200 text-[11px] font-semibold font-numeric" aria-label={`${dueAssets} beban siap dicatat`}>{dueAssets}</span>}</span>
                         </button>
                       );
                     })}

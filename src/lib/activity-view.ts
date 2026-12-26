@@ -19,13 +19,13 @@ export interface Act {
 }
 
 export const ENTITY: Record<ActivityEntity, string> = {
-  SALES_ORDER: 'Sales Order', PURCHASE_ORDER: 'Purchase Order', CATALOG: 'Katalog', STOK: 'Stok', PIUTANG: 'Piutang', BANK_KAS: 'Bank & Kas', JURNAL: 'Jurnal', BIAYA: 'Expenses', PARTNER: 'Partner', MODAL: 'Modal', UTANG: 'Utang', GAJI: 'Gaji',
+  SALES_ORDER: 'Sales Order', PURCHASE_ORDER: 'Purchase Order', CATALOG: 'Katalog', STOK: 'Stok', PIUTANG: 'Piutang', BANK_KAS: 'Bank & Kas', JURNAL: 'Jurnal', BIAYA: 'Expenses', PARTNER: 'Partner', MODAL: 'Modal', UTANG: 'Utang', GAJI: 'Gaji', ASET: 'Aset & Amortisasi',
 };
 export const ENTITIES = Object.keys(ENTITY) as ActivityEntity[];
 export const ACTION: Record<ActivityAction, string> = { CREATE: 'Dibuat', UPDATE: 'Diubah', DELETE: 'Dihapus', STATUS: 'Pindah status', COMPLETE: 'Selesai' };
 /** Tab tujuan tombol Buka */
 export const ENTITY_TAB: Partial<Record<ActivityEntity, string>> = {
-  SALES_ORDER: 'sales', PURCHASE_ORDER: 'purchases', CATALOG: 'catalog', STOK: 'inventory', PIUTANG: 'piutang', BANK_KAS: 'bank-kas', JURNAL: 'journal', PARTNER: 'partners', MODAL: 'modal', UTANG: 'utang', GAJI: 'gaji',
+  SALES_ORDER: 'sales', PURCHASE_ORDER: 'purchases', CATALOG: 'catalog', STOK: 'inventory', PIUTANG: 'piutang', BANK_KAS: 'bank-kas', JURNAL: 'journal', PARTNER: 'partners', MODAL: 'modal', UTANG: 'utang', GAJI: 'gaji', ASET: 'fixed-assets',
 };
 
 const ms = (t: any): number => (t?.seconds ? t.seconds * 1000 + Math.floor((t.nanoseconds || 0) / 1e6) : t instanceof Date ? t.getTime() : 0);
