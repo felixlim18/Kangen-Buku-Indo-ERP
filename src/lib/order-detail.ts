@@ -5,7 +5,8 @@ import { AUTO_SHIP_LABELS } from './auto-ship';
 import { isIopenManualCandidate } from './iopen-order';
 import { ageDays, getOrderDateMs, getShippedDateMs, getTimestampMs, isShippingDateFuture, shortDate } from './order-dates';
 import { getKemasItems, getOrderResi, getResiSource, isMarketplaceOrder, isPendingOrder, isResellerOrder, type MissingBook } from './sales-queue';
-import { listText as list, missingData } from './split-order';
+import { missingData } from './order-data';
+import { listText as list } from './split-order';
 import { isKu, isSk, isUnbilled, tagCode, unbilledText } from './wrong-ship';
 import { askedDate, draftIssue, mainAction, menuActions, orderSteps, type ActionOptions, type Row, type RowAction, type Step } from './sales-row-view';
 

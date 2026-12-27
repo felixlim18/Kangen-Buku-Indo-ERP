@@ -11,7 +11,8 @@ import {
 import {
   getKemasItems, getOrderResi, getResiSource, hasUnmatchedBook, isLateShipped, shippedAge, type GroupKey, type MissingBook, type Overtaken, type QueueEntry,
 } from './sales-queue';
-import { canUndoSplit, listText, missingData } from './split-order';
+import { missingData } from './order-data';
+import { canUndoSplit, listText } from './split-order';
 import { isKu, isSk, isUnbilled, isWaitingReturn, startBlock, unbilledText, wrongShipTag, type TagTone } from './wrong-ship';
 
 export type Tone = 'ink' | 'soft' | 'amber' | 'red' | 'green';
@@ -233,7 +234,7 @@ export const rowText = ({ order: o, group, entry }: Row, { courier, unpaidTransf
       info = empty.length ? `Belum ada ${listText(empty)}` : 'Periksa datanya';
       infoTone = 'amber'; sub = `dipesan ${ordered}`;
       // SO sisa dari sebelum ada kode -SISA
-      if (!/-SISA\d*$/.test(o.orderCode || '')) sub = `sisa dari #${(o.parentOrderCode || '').replace(/^#+/, '')}`;
+      if (o.parentOrderId && !/-SISA\d*$/.test(o.orderCode || '')) sub = `sisa dari #${(o.parentOrderCode || '').replace(/^#+/, '')}`;
       break;
     }
     case 'transfer': {

@@ -2,7 +2,8 @@
 // Jalankan: npx tsx scripts/test-order-form.ts
 import assert from 'node:assert/strict';
 import { buyerHistory, buyerNotes, buyerRecord, findBuyers, pastBuyers, phoneDigits } from '../src/lib/order-buyers';
-import { findSameOrderNumber, formProblems, isValidOrderPhone, orderOutcome, partnerCommission, reservedStock, stockLabel, willOrderIopen } from '../src/lib/order-form';
+import { findSameOrderNumber, formProblems, orderOutcome, partnerCommission, reservedStock, stockLabel, willOrderIopen } from '../src/lib/order-form';
+import { isValidOrderPhone } from '../src/lib/order-data';
 import { buildPendingQueue } from '../src/lib/sales-queue';
 
 let failed = 0;

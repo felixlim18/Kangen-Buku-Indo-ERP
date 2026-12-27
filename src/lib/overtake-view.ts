@@ -1,6 +1,7 @@
 // Isi peringatan "ada order lebih awal yang belum dikirim" sebelum sebuah order dikemas (desktop dan HP).
 // Modul ini murni (tanpa Firebase dan React): scripts/test-overtake-view.ts.
 import type { SalesOrder } from '../types';
+import { isIncomplete } from './order-data';
 import { ageDays, getOrderDateMs, shortDate } from './order-dates';
 import { openPurchase } from './order-detail';
 import { getKemasItems, hasUnmatchedBook, type Overtaken } from './sales-queue';
@@ -81,7 +82,7 @@ const sameBuyer = (a: SalesOrder, b: SalesOrder): boolean => {
 };
 
 const canSplitFirst = (o: SalesOrder, { stockOf, isUnpaidTransfer }: OvertakeDeps): boolean => {
-  if (o.needsData || isKu(o) || hasUnmatchedBook(o) || isUnpaidTransfer(o)) return false;
+  if (isIncomplete(o) || isKu(o) || hasUnmatchedBook(o) || isUnpaidTransfer(o)) return false;
   const have = booksOf(o).map((b) => stockOf(b.bookId) >= b.qty);
   return have.includes(true) && have.includes(false);
 };

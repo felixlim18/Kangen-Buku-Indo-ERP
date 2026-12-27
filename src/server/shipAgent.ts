@@ -16,6 +16,7 @@ import { Decimal } from 'decimal.js';
 import { getDb, getNextJournalId, Timestamp } from './firestore-admin';
 import { getPhysicalOnHandStockForBook } from '../lib/inventory-utils';
 import { getMovingAverageLandedCost } from '../lib/landed-cost';
+import { isIncomplete } from '../lib/order-data';
 import { billedOnParent, isSk, isUnbilled } from '../lib/wrong-ship';
 import { sanitizeResiNumber, detectLogisticsFromResi } from '../lib/sales-logistics-utils';
 
@@ -72,7 +73,7 @@ export async function isShipAgentUser(lineUserId: string): Promise<boolean> {
 const noticeRef = (orderId: string) => db().doc(`lineShipNotices/${orderId}_${todayTaipei()}`);
 
 export const isShipCandidate = (o: any) =>
-  isPending(o) && !o.needsData && activeItems(o).length > 0 && !isShipDateFuture(o.estimatedShippingDate) && !isUnpaidTransfer(o);
+  isPending(o) && !isIncomplete(o) && activeItems(o).length > 0 && !isShipDateFuture(o.estimatedShippingDate) && !isUnpaidTransfer(o);
 
 export async function findReadyToShipOrders(opts: { onlyUnnotifiedToday?: boolean; orderId?: string } = {}): Promise<any[]> {
   const pendingDocs = opts.orderId

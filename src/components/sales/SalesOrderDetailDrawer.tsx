@@ -27,6 +27,7 @@ import { formatDiscount, formatNTD } from '../../lib/decimal-utils';
 import { nominalNote } from '../../lib/receivables';
 import { getEffectiveOrderLogistics } from '../../lib/sales-logistics-utils';
 import { getKemasItems, isPendingOrder } from '../../lib/sales-queue';
+import { isIncomplete } from '../../lib/order-data';
 import { canUndoSplit } from '../../lib/split-order';
 import { isKu, isSk, isWaitingReturn, itemNote, startBlock, unbilledText } from '../../lib/wrong-ship';
 import { WrongTag } from './wrong-ship/WrongShipPart';
@@ -160,7 +161,7 @@ export const SalesOrderDetailDrawer: React.FC<SalesOrderDetailDrawerProps> = ({
     return { label: 'Direct', bg: 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800' };
   };
 
-  const statusBadge = isPendingOrder(order) && order.needsData ? { ...getStatusBadge(order.status), label: 'Perlu dilengkapi' } : isWaitingReturn(order) ? { ...getStatusBadge('returned'), label: 'Menunggu resi return' } : getStatusBadge(order.status);
+  const statusBadge = isPendingOrder(order) && isIncomplete(order) ? { ...getStatusBadge(order.status), label: 'Perlu dilengkapi' } : isWaitingReturn(order) ? { ...getStatusBadge('returned'), label: 'Menunggu resi return' } : getStatusBadge(order.status);
   const categoryBadge = getCategoryBadge(order);
   const totalQty = order.items?.reduce((sum, item) => sum + (Number(item.qty) || 0), 0) || 0;
   const rawCode = order.orderCode || '';
@@ -657,7 +658,7 @@ export const SalesOrderDetailDrawer: React.FC<SalesOrderDetailDrawerProps> = ({
               </button>
             )}
 
-            {isStaffValue && isPendingOrder(order) && order.needsData && onEditOrder && (
+            {isStaffValue && isPendingOrder(order) && isIncomplete(order) && onEditOrder && (
               <button type="button" onClick={() => { onClose(); onEditOrder(order); }} className="h-11 px-3.5 rounded-xl bg-brand-600 text-white text-xs font-bold flex items-center justify-center active:scale-95 transition cursor-pointer">
                 Lengkapi data
               </button>

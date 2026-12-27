@@ -2,9 +2,16 @@
 import assert from 'node:assert/strict';
 import type { ExtraBill, SalesOrder, SalesOrderItem, WrongShip } from '../src/types';
 import {
-  balanced, cancelBlock, changeBlock, eventText, extraNet, freeCode, heldLines, isWaitingReturn, itemNote, leaves, moveBetween, moveLines,
+  balanced, cancelBlock, changeBlock, copiedBuyer, eventText, extraNet, freeCode, heldLines, isWaitingReturn, itemNote, leaves, moveBetween, moveLines,
   planBuyAgain, planWrongShip, removeBlock, returnBlock, revertBlock, rootCode, soldItems, startBlock, stockChange, suffixOf, wrongShipTag, type WrongShipInput,
 } from '../src/lib/wrong-ship';
+import { isIncomplete } from '../src/lib/order-data';
+import { isIopenOrderCandidate } from '../src/lib/iopen-order';
+import { formProblems } from '../src/lib/order-form';
+import { autoKemasSkipReason, buildPendingQueue, groupOrders } from '../src/lib/sales-queue';
+import { mainAction, menuActions, rowText, type Row } from '../src/lib/sales-row-view';
+import { isShipCandidate } from '../src/server/shipAgent';
+import { previewOf } from '../src/lib/wrong-ship-view';
 
 let n = 0;
 const test = (name: string, fn: () => void) => { try { fn(); n++; } catch (e) { console.error(`GAGAL: ${name}`); throw e; } };
@@ -151,5 +158,32 @@ test('isi order untuk laporan nilai stok', () => {
   assert.equal(soldItems(plain), plain.items);
   const merged = soldItems(so({ wrongShip: ws(), items: [A(), A({ qty: 2, cogsSnapshot: 15000 }), A({ bookId: 'Z', markedTertinggal: true })] }));
   assert.equal(merged.length, 1); assert.equal(merged[0].qty, 3); assert.equal(merged[0].cogsSnapshot, 14000);
+});
+test('kirim ulang dari order Shopee: Perlu dilengkapi sampai data kirimnya diisi', () => {
+  const shopee = so({ buyerType: 'marketplace', platformChannel: 'Shopee', customerName: '', customerPlatformName: 'zxjay277', orderDate: { seconds: 1766000000 } as any });
+  const bare = ku({ ...copiedBuyer(shopee), totalPrice: 0, paymentMethod: 'Transfer', paymentStatus: 'paid', orderDate: { seconds: 1766000000 } as any });
+  const full = { ...bare, customerName: 'JAY', phoneNumber: '0912345678', pickupLogistics: 'FamilyMart', pickupDetails: 'Toko 1' } as SalesOrder;
+  const place = (o: SalesOrder): Row => { const q = buildPendingQueue([o], { stockOf: () => 1, isUnpaidTransfer: () => false }), g = groupOrders([o], q); return { order: o, entry: q[0], group: (Object.keys(g) as (keyof typeof g)[]).find((k) => g[k].length)! }; };
+  const row = place(bare), can = { canEdit: true, canIncome: true }, text = rowText(row, { courier: '', unpaidTransfer: false });
+  assert.equal(bare.buyerType, 'langsung');
+  assert.deepEqual([row.group, row.entry!.hold], ['lengkapi', 'data']); // stoknya tetap disisihkan
+  assert.equal(autoKemasSkipReason(row.entry!), 'datanya belum dilengkapi');
+  assert.equal(text.info, 'Belum ada nama pembeli, telepon, kurir dan toko tujuan');
+  assert.equal(text.courier, 'Belum diisi'); assert.match(text.sub, /^dipesan /);
+  assert.equal(mainAction(row, can)?.label, 'Lengkapi');
+  assert.ok(!menuActions(row, can).some((a) => a.key === 'pack' || a.key === 'packNow'));
+  assert.equal(isShipCandidate(bare), false); assert.equal(isShipCandidate(full), true); // kartu LINE siap kirim
+  assert.equal(place(full).group, 'ready');
+  assert.equal(place({ ...full, pickupDetails: '', addressPhotoUrl: 'foto' }).group, 'ready');
+  // Hanya selama Pending, dan hanya order dari Salah Kirim
+  assert.deepEqual([{ ...bare, status: 'packed' }, { ...bare, wrongShipOf: undefined }, sk({ ...copiedBuyer(shopee) })].map((x) => isIncomplete(x as SalesOrder)), [false, false, false]);
+  const again = { ...bare, wrongShipOf: { id: 'p', code: '#S1', role: 'bl' }, paymentMethod: 'COD', pickupLogistics: '7-Eleven' } as SalesOrder;
+  assert.equal(place(again).group, 'lengkapi'); assert.equal(isIopenOrderCandidate(again), false);
+  assert.deepEqual(formProblems({ buyerType: 'langsung', customerName: 'JAY', customerPlatformName: 'j', phoneNumber: '0912345678', items: [{ bookId: 'A' }], needsData: isIncomplete(bare) }).map((p) => p.field), ['courier', 'store']);
+  // Jendela Salah Kirim menyebut tempat yang sama
+  const input: WrongShipInput = { choice: 'gift', wanted: [{ index: 0, qty: 1 }], sent: [B()], note: '' } as any, env = { orders: [shopee], stockOf: () => 5, isUnpaidTransfer: () => false, canViewAmount: true };
+  const where = (o: SalesOrder) => previewOf(o, planWrongShip(o, input, '#S1-KU'), input, { choice: 'gift', pay: 'COD', returnShipping: false }, env).cards.find((c) => c.code === '#S1-KU')!.place;
+  assert.equal(where(shopee), 'Pending, Perlu dilengkapi');
+  assert.equal(where({ ...full, id: 'p', orderCode: '#S1', status: 'shipped', wrongShipOf: undefined }), 'Pending, Siap dikemas');
 });
 console.log(`wrong-ship: ${n} tes lulus`);

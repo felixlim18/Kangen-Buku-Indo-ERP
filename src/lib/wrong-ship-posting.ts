@@ -15,7 +15,7 @@ import { sanitizeResiNumber } from './sales-logistics-utils';
 import { logSoWith } from './so-activity';
 import { planReceive, receiveLines, reverseLines, type Cash, type Line } from './transfer-income';
 import {
-  balanced, bodyBefore, cancelBlock, canEraseBill, changeBlock, CHOICE_TEXT, eventText, EXTRA_PAY_REF, EXTRA_REFUND_REF, freeCode, isKu, isSk, leaves, line, moveBetween,
+  balanced, bodyBefore, cancelBlock, canEraseBill, changeBlock, CHOICE_TEXT, copiedBuyer, eventText, EXTRA_PAY_REF, EXTRA_REFUND_REF, freeCode, isKu, isSk, leaves, line, moveBetween,
   moveLines, planBuyAgain, planWrongShip, rootCode, startBlock, stockChange, tagCode, undoAccount, WRONG_SHIP_REF,
   type Block, type Body, type PlannedOrder, type StockMove, type WrongShipInput, type WrongShipPlan,
 } from './wrong-ship';
@@ -56,15 +56,11 @@ const costsOf = async (bookIds: string[]): Promise<Map<string, number>> => {
 
 // ===================================================================== SO baru
 const newOrder = (from: SalesOrder, role: 'sk' | 'ku' | 'bl', code: string, p: PlannedOrder, uid: string, o: { pay?: 'COD' | 'Transfer'; returnShipping?: boolean }): SalesOrder => {
-  const now = Timestamp.now(), shopee = from.buyerType === 'marketplace' || (!from.buyerType && from.platformChannel === 'Shopee' && !from.phoneNumber);
+  const now = Timestamp.now();
   const free = role !== 'bl';
   return clean({
     id: newId('salesOrders'), orderCode: code, orderDate: now, createdAt: now, updatedAt: now, createdBy: uid,
-    customerName: from.customerName || '', customerPlatformName: from.customerPlatformName || '', phoneNumber: from.phoneNumber || '',
-    pickupLogistics: from.pickupLogistics || '', pickupDetails: from.pickupDetails || '', addressPhotoUrl: from.addressPhotoUrl || '',
-    platformChannel: from.platformChannel || '', platformOrder: shopee ? '' : from.platformOrder || '', orderType: shopee ? '' : from.orderType || '',
-    // Kiriman ulang untuk pembeli Shopee tidak lewat Shopee: telepon dan alamatnya harus bisa diisi di form
-    buyerType: shopee ? 'langsung' : from.buyerType,
+    ...copiedBuyer(from),
     partnerId: from.partnerId, partnerName: from.partnerName, komisiMode: from.komisiMode, komisiValue: from.komisiValue,
     customerNote: from.customerNote || '', orderNumber: '', estimatedShippingDate: '', isDraft: false,
     items: p.items, subtotal: p.subtotal, discount: p.discount, discountNote: p.discountNote || undefined, platformFee: p.fee, totalPrice: p.total,

@@ -50,7 +50,8 @@ import { abandonedIds, isKu, isSk, isWaitingReturn, itemNote, leaves, removeBloc
 import { markReturned } from '../lib/wrong-ship-posting';
 import { markOrderReturned, packOrders, revertOrder, setPinned, shipOrder, type BatchResult } from '../lib/sales-actions';
 import { autoKemasSkipReason, buildPendingQueue, getKemasItems, getOrderResi, getShipBlockers, hasUnmatchedBook, isPendingOrder, matchesSearch, overtakenBy } from '../lib/sales-queue';
-import { canUndoSplit, listText, missingData, splitPair, splitRemoveBlock, undoSplitBlock, undoSplitText, splitCode } from '../lib/split-order';
+import { isIncomplete, missingData } from '../lib/order-data';
+import { canUndoSplit, listText, splitPair, splitRemoveBlock, undoSplitBlock, undoSplitText, splitCode } from '../lib/split-order';
 import { revertTarget } from '../lib/sales-row-view';
 import { formatNTD, formatDiscount, formatInputWithCommas, cleanCommas } from '../lib/decimal-utils';
 import { getCurrentKontrolStokForBook, getPhysicalOnHandStockForBook } from "../lib/inventory-utils";
@@ -2249,7 +2250,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
       return null;
     }
 
-    if (editingOrder?.needsData) {
+    if (isIncomplete(editingOrder)) {
       const empty = missingData({ buyerType, customerName, customerPlatformName, phoneNumber, pickupLogistics, pickupDetails, addressPhotoUrl });
       if (empty.length) {
         safeAlert(`Belum ada ${listText(empty)}. Lengkapi dulu supaya order ini masuk antrian.`);
@@ -2978,7 +2979,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
   const UNMATCHED_BOOK_KEMAS_MSG = 'Order ini masih punya buku yang belum cocok dengan katalog. Edit order, tekan "Cocokkan" atau "Tambah ke katalog" dulu sebelum dikemas.';
 
   const openKemas = (ord: SalesOrder) => {
-    if (ord.needsData) {
+    if (isIncomplete(ord)) {
       safeAlert('Data order ini belum dilengkapi. Lengkapi dan simpan dulu sebelum dikemas.');
       return;
     }
@@ -3513,7 +3514,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
 
   const checkIsReadyStock = (order: SalesOrder) => {
     const isPendingStatus = !order.status || order.status === 'draft';
-    if (!isPendingStatus || order.needsData || !order.items || order.items.length === 0) return false;
+    if (!isPendingStatus || isIncomplete(order) || !order.items || order.items.length === 0) return false;
     return order.items.every((item) => {
       if (item.markedTertinggal || item.markedRefund) return true;
       const available = getPhysicalOnHandStockForBook(
@@ -4366,7 +4367,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
     setOrderType(order.orderType || '');
     setPaymentMethod(order.paymentMethod || 'COD');
     setPhoneNumber(phoneDigits(order.phoneNumber).slice(0, 10));
-    setPickupLogistics(order.pickupLogistics || (order.needsData ? '' : pickLogistics[0]?.name) || '');
+    setPickupLogistics(order.pickupLogistics || (isIncomplete(order) ? '' : pickLogistics[0]?.name) || '');
     setPickupDetails(order.pickupDetails || '');
     // Disalin dulu: mengubah jumlah di form tidak boleh ikut mengubah order di daftar sebelum disimpan
     setCartItems(resolveUnknownByShopeeId((order.items || []).map(it => ({ ...it }))));
@@ -5126,7 +5127,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
             {lastUpdated ? `Terakhir diperbarui ${lastUpdated}` : ''}
           </span>
           <div className="foot-btns">
-            {isStaffValue && isPendingOrder(o) && o.needsData && (
+            {isStaffValue && isPendingOrder(o) && isIncomplete(o) && (
               <button type="button" className="btn text-white bg-[#2b5a9e] hover:bg-[#1e4275]" onClick={() => { setViewingOrderDetail(null); handleEditOrderClick(o); }}>Lengkapi data</button>
             )}
             {isStaffValue && canUndoSplit(o) && (
@@ -6187,7 +6188,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
             else if (order.status === 'returned') { pillColor = '#a8323b'; pillBg = '#fbecec'; pillLabel = 'Return'; }
             else if (order.status === 'cancelled') { pillColor = '#5b6472'; pillBg = '#f1f2f4'; pillLabel = 'Cancel'; }
             else if (order.isDraft) { pillLabel = 'Draft'; }
-            else if (order.needsData) { pillLabel = 'Perlu dilengkapi'; }
+            else if (isIncomplete(order)) { pillLabel = 'Perlu dilengkapi'; }
 
             const isActive = viewingOrderDetail?.id === order.id;
 
@@ -7591,7 +7592,7 @@ createPortal(
             </button>
           ) : !isLockedOrder ? (
             <>
-              {!editingOrder?.needsData && <button
+              {!isIncomplete(editingOrder) && <button
                 disabled={isOrderSubmitting}
                 className="kbi-so-btn-outline disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
                 onClick={(e) => handleOrderSubmit(e, { isDraft: true })}
