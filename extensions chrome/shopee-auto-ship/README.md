@@ -127,7 +127,9 @@ seperti kertas mesin, 1 label per halaman 4x6 in + judul buku, urut mengikuti mo
 api-dot.fami.life/orders/selected-tostore-labels. Isinya gambar 寄件單 全家 yang sama formatnya, hanya dipasang sebagai
 background-image dari supersell-comm.fami.life (tanpa CORS), jadi gambarnya diambil lewat background.js lalu ditata ulang oleh
 [familymart-label-layout.js](familymart-label-layout.js) persis seperti label Shopee 全家: 1 label per halaman 4x6 in, QR
-digambar ulang, judul buku & urutan dari modal ERP (dicocokkan lewat nomor order / resi yang ada di isi QR).
+digambar ulang, judul buku & urutan dari modal ERP. Isi QR hanya memuat nomor resi, jadi pasangan resi → nomor order
+dibaca [famistore.js](famistore.js) dari kartu order 好賣+ saat Print Resi (resi di ERP yang salah tidak menghilangkan judul).
+Label yang dibuka langsung dari 好賣+ dicocokkan lewat resi di ERP.
 Dibuka manual: tekan tombol 列印 PRINT di atas halaman; lewat Print Resi ERP dialog cetak terbuka sendiri.
 列印標籤與出貨單 / 列印出貨單 tidak diubah. Hanya label 常溫 (tempLevel normal temperature) yang dicetak lewat ERP.
 
