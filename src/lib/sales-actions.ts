@@ -152,10 +152,10 @@ export const undoPack = (orders: SalesOrder[], uid: string): Promise<BatchResult
 export const shipOrders = (orders: SalesOrder[], uid: string, onProgress?: (r: BatchResult) => void): Promise<BatchResult> =>
   runBatch(orders, (o) => shipOrder(o, getOrderResi(o), new Date(), uid, getOrderResi(o)), onProgress);
 
-/** Ambil resi dari Shopee / iOPEN lewat extension lalu simpan. Jalan bersamaan sebanyak yang didukung extension. */
+/** Ambil resi dari Shopee / iOPEN / FamiStore lewat extension lalu simpan. Jalan bersamaan sebanyak yang didukung extension. */
 export const fetchResi = (orders: SalesOrder[], onProgress?: (r: BatchResult) => void): Promise<BatchResult> =>
   runBatch(orders, async (o) => {
     const source = getResiSource(o);
-    if (!source) throw new Error('nomor order bukan dari Shopee atau iOPEN');
+    if (!source) throw new Error('nomor order bukan dari Shopee, iOPEN, atau FamiStore');
     await saveResi(o, await requestTrackingNumber(source, (o.orderNumber || '').trim()));
   }, onProgress, autoShipConcurrency());

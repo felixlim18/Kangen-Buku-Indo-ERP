@@ -105,7 +105,9 @@ export const undoSplitBlock = ({ child, parent }: SplitPair): string => {
   if (child.childOrderIds?.length) return `${code(child.orderCode)} juga sudah dibagi. Batalkan kirim sebagian di order itu dulu.`;
   if ((child.amountPaid || 0) > 0) return `${code(child.orderCode)} sudah menerima pembayaran.`;
   if ((child.orderNumber || '').trim()) return `${code(child.orderCode)} sudah punya nomor order ${child.orderNumber!.trim()}. Batalkan order itu, lalu kosongkan nomornya di sini.`;
-  if (['running', 'unknown'].includes((child as any).iopenAutoOrder?.state)) return `Order iOPEN untuk ${code(child.orderCode)} masih diproses atau perlu dicek.`;
+  for (const [site, info] of [['iOPEN', (child as any).iopenAutoOrder], ['FamiStore', (child as any).famiAutoOrder]]) {
+    if (['running', 'unknown'].includes(info?.state)) return `Order ${site} untuk ${code(child.orderCode)} masih diproses atau perlu dicek.`;
+  }
   if (!movedBack(parent, child).length) return `Bukunya sudah tidak tercatat di ${code(parent.orderCode)}.`;
   return '';
 };

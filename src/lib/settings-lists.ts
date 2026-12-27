@@ -109,7 +109,7 @@ export const normalizePlatform = (name: string): string => {
 const KNOWN: Partial<Record<ListId, Record<string, string>>> = {
   channel: { shopee: 'Tarik Shopee', line: 'CS AI' },
   marketplace: { shopee: 'riwayat order marketplace', tokopedia: 'riwayat order marketplace', 'tiktok shop': 'riwayat order marketplace', lazada: 'riwayat order marketplace' },
-  platform: { iopenmall: 'biaya iOPEN dan cetak resi', '7-eleven': 'cetak resi', familymart: 'cetak resi', 'post office': 'cetak resi', shopee: 'cetak resi', famistore: 'cetak resi' },
+  platform: { iopenmall: 'biaya iOPEN dan cetak resi', '7-eleven': 'cetak resi', familymart: 'cetak resi', 'post office': 'cetak resi', shopee: 'cetak resi', famistore: 'order, ambil resi, dan cetak resi' },
   logistik: { '7-eleven': 'Auto Order iOPEN dan cek resi', familymart: 'cek resi', 'post office': 'rekening dan cek resi', 'shopee xpress': 'cek resi', 'hi-life': 'cek resi' },
 };
 export const knownBy = (list: ListId, name: string): string | null => KNOWN[list]?.[key(name)] || null;

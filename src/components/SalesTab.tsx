@@ -124,9 +124,11 @@ import {
 import QRCode from 'qrcode';
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
 import { PackingChecklist } from './PackingChecklist';
-import { formatPrintResult, getPrintSection, publishLabelBooks, requestPrintLabels, isShopeeImportAvailable, requestShopeeOrders, cancelShopeeImport, isIopenOrderAvailable } from '../lib/auto-ship';
+import { formatPrintResult, getPrintSection, publishLabelBooks, requestPrintLabels, isShopeeImportAvailable, requestShopeeOrders, cancelShopeeImport, isIopenOrderAvailable, isFamistoreOrderAvailable, isFamiStoreOrder, FAMISTORE_EXTENSION_NEEDED } from '../lib/auto-ship';
 import { isIopenManualCandidate, iopenOrderBlockReason, buildIopenOrderRequest } from '../lib/iopen-order';
-import { runIopenOrder, setIopenAuto, IOPEN_AUTO_SETTINGS_DOC, type IopenAutoSettings } from '../lib/iopen-auto-order';
+import { buildFamiOrderData, famistoreOrderBlockReason } from '../lib/famistore-order';
+import { famistoreAuto } from '../lib/famistore-auto-order';
+import { iopenAuto, setFamistoreAuto, setIopenAuto, IOPEN_AUTO_SETTINGS_DOC, type IopenAutoSettings } from '../lib/iopen-auto-order';
 import { settingsNav, visibleItems } from '../lib/settings-lists';
 import { buildShopeeDraft, shopeeIdsToLearn, shopeeListingKey, normalizeTitle, matchBookByShopeeId } from '../lib/shopee-import';
 import { createCatalogBook } from '../lib/catalog-create';
@@ -2382,10 +2384,10 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
           updatedAt: Timestamp.now()
         };
         if (isResend) for (const k of ['items', 'subtotal', 'discount', 'discountNote', 'platformFee', 'totalPrice', 'partnerProfitShare']) delete updatePayload[k];
-        // Nomor Order bisa diisi/diganti Auto Order iOPEN selagi form ini terbuka: kalau user tidak mengubahnya, pakai yang terbaru
+        // Nomor Order bisa diisi/diganti Auto Order iOPEN / FamiStore selagi form ini terbuka: kalau user tidak mengubahnya, pakai yang terbaru
         if (updatePayload.orderNumber.trim() === (editingOrder.orderNumber || '').trim()) {
           const latest = (await getDoc(orderRef)).data();
-          if (latest?.orderNumber && latest.orderNumber === latest.iopenAutoOrder?.orderNo) updatePayload.orderNumber = latest.orderNumber;
+          if (latest?.orderNumber && [latest.iopenAutoOrder?.orderNo, latest.famiAutoOrder?.orderNo].includes(latest.orderNumber)) updatePayload.orderNumber = latest.orderNumber;
         }
         await updateDoc(orderRef, updatePayload);
         {
@@ -2854,6 +2856,14 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
     if (!window.confirm(msg)) return;
     await setIopenAuto(enabling, user?.uid || '');
   };
+  const handleToggleFamistoreAuto = async () => {
+    const enabling = !iopenAutoSettings?.famistore?.enabled;
+    const msg = enabling
+      ? 'Nyalakan Auto Order FamiStore?\n\nMulai sekarang, setiap SO baru yang Direct Order + Platform Order FamiStore + FamilyMart + COD + Nomor Order kosong langsung dibuatkan order di FamiStore (selama ERP terbuka di Chrome ini dengan extension KBI). SO yang sudah ada tidak ikut diproses.'
+      : 'Matikan Auto Order FamiStore? SO baru tidak lagi dibuatkan order FamiStore otomatis (tombol per SO tetap bisa dipakai).';
+    if (!window.confirm(msg)) return;
+    await setFamistoreAuto(enabling, user?.uid || '');
+  };
 
   // Buat order iOPEN untuk satu SO (dryRun = latihan: berhenti sebelum 前往結帳 terakhir, tidak ada order).
   const handleIopenOrder = async (o: SalesOrder, dryRun: boolean) => {
@@ -2881,7 +2891,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
     }
     setIopenBusy({ id: o.id, text: dryRun ? 'Latihan…' : 'Membuat order…' });
     try {
-      const r = await runIopenOrder(o, { trigger: 'manual', dryRun, onProgress: (t) => setIopenBusy({ id: o.id, text: t }) });
+      const r = await iopenAuto.runOrder(o, { trigger: 'manual', dryRun, onProgress: (t) => setIopenBusy({ id: o.id, text: t }) });
       if (dryRun) {
         const p = r.preview || {};
         safeAlert(r.ok
@@ -2894,6 +2904,50 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
       }
     } catch (err: any) {
       safeAlert(err.message || 'Gagal membuat order iOPEN');
+    } finally {
+      setIopenBusy(null);
+    }
+  };
+
+  // Buat order FamiStore (全家 好賣+) untuk satu SO lewat 大量匯入訂單 (dryRun = latihan: file tidak dikirim, tidak ada order).
+  const handleFamistoreOrder = async (o: SalesOrder, dryRun: boolean) => {
+    if (iopenBusy) return;
+    if (!isFamistoreOrderAvailable()) {
+      safeAlert(FAMISTORE_EXTENSION_NEEDED);
+      return;
+    }
+    let data;
+    try {
+      data = buildFamiOrderData(o);
+    } catch (err: any) {
+      safeAlert(`Data SO belum bisa dipakai untuk order FamiStore: ${err.message}`);
+      return;
+    }
+    const { store } = data;
+    const summary = `SO ${data.soCode}\nTotal: NT$${data.amount} (COD, ongkir sudah termasuk)\nNama: ${data.name}\nHP: ${data.phone}\nToko 全家: ${store.id || store.service || store.names[0]}`;
+    if (!dryRun) {
+      const currentNo = String(o.orderNumber || '').trim();
+      const notes = [
+        currentNo && `SO ini sudah punya Nomor Order ${currentNo}. Nomor Order diganti nomor dari FamiStore.`,
+        (o as any).famiAutoOrder?.state === 'running' && 'SO ini tercatat sedang diproses FamiStore.',
+      ].filter(Boolean);
+      if (!window.confirm(`Buat order FamiStore sungguhan?\n\n${summary}${notes.length ? `\n\n⚠️ ${notes.join('\n⚠️ ')}` : ''}`)) return;
+    }
+    setIopenBusy({ id: o.id, text: dryRun ? 'Latihan…' : 'Membuat order…' });
+    try {
+      const r = await famistoreAuto.runOrder(o, { trigger: 'manual', dryRun, onProgress: (t) => setIopenBusy({ id: o.id, text: t }) });
+      const p = r.preview || {};
+      if (dryRun) {
+        safeAlert(r.ok
+          ? `${r.reused ? `⚠️ SO ini sudah punya order ${r.orderNo} di FamiStore dengan data yang sama. Order itu yang akan dipakai, tidak dibuat baru.` : '✅ Latihan berhasil (tidak ada order dibuat).'}\n\nNama: ${p.name}\nHP: ${p.phone}\nToko: ${p.store}\nAlamat: ${p.address}\nBayar: COD NT$${p.total}\nProduk: ${(r.items || []).join(', ')}`
+          : `❌ Latihan gagal: ${r.error}`);
+      } else if (r.state === 'done') {
+        safeAlert(`✅ Order FamiStore ${r.orderNo} ${r.reused ? 'sudah ada untuk SO ini, jadi tidak dibuat lagi. Nomornya' : 'dibuat dan'} diisi ke Nomor Order ${data.soCode}.\nToko: ${p.store}`);
+      } else {
+        safeAlert(`${r.state === 'unknown' ? '⚠️ Perlu dicek' : '❌ Gagal'}: ${r.error}`);
+      }
+    } catch (err: any) {
+      safeAlert(err.message || 'Gagal membuat order FamiStore');
     } finally {
       setIopenBusy(null);
     }
@@ -4843,13 +4897,16 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
                   )}
                 </div>
                 {(() => {
-                  const info = (o as any).iopenAutoOrder;
-                  const candidate = isIopenManualCandidate(o);
-                  const blockReason = iopenOrderBlockReason(o);
+                  const fami = isFamiStoreOrder('', o.platformOrder);
+                  const info = fami ? (o as any).famiAutoOrder : (o as any).iopenAutoOrder;
+                  const site = fami ? 'FamiStore' : 'iOPEN';
+                  const blockReason = fami ? famistoreOrderBlockReason(o) : iopenOrderBlockReason(o);
+                  const candidate = fami ? !blockReason : isIopenManualCandidate(o);
+                  const order = fami ? handleFamistoreOrder : handleIopenOrder;
                   const showButtons = (o as any).buyerType === 'langsung' && isStaffValue;
                   if (!info && !showButtons) return null;
                   const busyHere = iopenBusy?.id === o.id;
-                  const label: Record<string, string> = { running: 'Auto Order iOPEN: sedang diproses', done: `Auto Order iOPEN: ${info?.orderNo || 'selesai'}${info?.replacedOrderNo ? ` (menggantikan ${info.replacedOrderNo})` : ''}`, failed: 'Auto Order iOPEN gagal', unknown: 'Auto Order iOPEN perlu dicek' };
+                  const label: Record<string, string> = { running: `Auto Order ${site}: sedang diproses`, done: `Auto Order ${site}: ${info?.orderNo || 'selesai'}${info?.replacedOrderNo ? ` (menggantikan ${info.replacedOrderNo})` : ''}`, failed: `Auto Order ${site} gagal`, unknown: `Auto Order ${site} perlu dicek` };
                   const color = info?.state === 'done' ? 'text-emerald-600' : info?.state === 'running' ? 'text-sky-600' : 'text-red-600';
                   return (
                     <div className="mt-1 space-y-1 text-[11.5px] font-['Inter']" onClick={(e) => e.stopPropagation()}>
@@ -4861,11 +4918,11 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
                       {busyHere && <div className="text-sky-600">{iopenBusy!.text}</div>}
                       {showButtons && !busyHere && (
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <button type="button" disabled={!!iopenBusy || !candidate} onClick={() => handleIopenOrder(o, true)} className="px-2 py-0.5 rounded border border-neutral-300 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer" title="Jalankan semua langkah di iOPEN sampai sebelum 前往結帳 terakhir, tanpa membuat order">
+                          <button type="button" disabled={!!iopenBusy || !candidate} onClick={() => order(o, true)} className="px-2 py-0.5 rounded border border-neutral-300 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer" title={fami ? 'Cek toko dan data di FamiStore tanpa membuat order' : 'Jalankan semua langkah di iOPEN sampai sebelum 前往結帳 terakhir, tanpa membuat order'}>
                             Latihan
                           </button>
-                          <button type="button" disabled={!!iopenBusy || !candidate} onClick={() => handleIopenOrder(o, false)} className="px-2 py-0.5 rounded border border-orange-300 text-orange-700 dark:border-orange-800 dark:text-orange-400 hover:bg-orange-50 dark:hover:bg-orange-950 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer" title="Buat order di iOPEN Mall dan isi Nomor Order">
-                            Buat Order iOPEN
+                          <button type="button" disabled={!!iopenBusy || !candidate} onClick={() => order(o, false)} className="px-2 py-0.5 rounded border border-orange-300 text-orange-700 dark:border-orange-800 dark:text-orange-400 hover:bg-orange-50 dark:hover:bg-orange-950 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer" title={`Buat order di ${site} dan isi Nomor Order`}>
+                            Buat Order {site}
                           </button>
                           {blockReason && <span className="text-neutral-500">{blockReason}</span>}
                         </div>
@@ -5366,6 +5423,8 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
       case 'reco': return openRecommendation(order);
       case 'iopen': return handleIopenOrder(order, false);
       case 'iopenTry': return handleIopenOrder(order, true);
+      case 'fami': return handleFamistoreOrder(order, false);
+      case 'famiTry': return handleFamistoreOrder(order, true);
       case 'refund': return setRefundConfirmOrder(order);
       case 'dropLeft': return handleCancelTertinggal(order);
       case 'remove': return handleDeleteOrder(order);
@@ -5462,7 +5521,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
       editing: editingOrder,
       lock: !isLockedOrder ? 'none' : isOwner ? 'price' : 'all',
       controlOf: (bookId) => getCurrentKontrolStokForBook(bookId, inventories, ledgerEntries, purchaseOrders, orders, damagedRecords),
-      autoIopen: !!iopenAutoSettings?.enabled,
+      autoOrder: { iopen: !!iopenAutoSettings?.enabled, famistore: !!iopenAutoSettings?.famistore?.enabled },
       saving: isOrderSubmitting,
       onSubmit: (isDraft) => handleOrderSubmit(undefined, { isDraft }),
       onClose: () => { setIsNewOrderOpen(false); setEditingOrder(null); resetOrderForm(); },
@@ -5472,7 +5531,10 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
   const authorOf = (o: SalesOrder): string => (o as any).createdByName
     || (o.createdBy && o.createdBy === user?.uid ? profile?.displayName || '' : o.createdBy === 'cs-ai' ? 'CS AI' : o.createdBy === 'import' ? 'Import Excel' : '');
   const desktopTools = [
-    ...(isOwner ? [{ label: 'Auto iOPEN', on: !!iopenAutoSettings?.enabled, run: handleToggleIopenAuto }] : []),
+    ...(isOwner ? [
+      { label: 'Auto iOPEN', on: !!iopenAutoSettings?.enabled, run: handleToggleIopenAuto },
+      { label: 'Auto FamiStore', on: !!iopenAutoSettings?.famistore?.enabled, run: handleToggleFamistoreAuto },
+    ] : []),
     { label: 'Checklist packing', run: () => setIsChecklistOpen(true) },
     { label: 'Import Excel', run: () => setIsImportModalOpen(true) },
     { label: 'Export CSV', run: exportSalesToCSV },
@@ -5664,14 +5726,24 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
                 {isPullingShopee ? (shopeePullProgress || 'Menarik…') : 'Tarik Shopee'}
               </button>
               {profile?.role === 'owner' && (
-                <button
-                  id="iopen-auto-toggle"
-                  onClick={handleToggleIopenAuto}
-                  className={`h-[34px] px-3 rounded-[8px] border transition flex items-center gap-1.5 shrink-0 cursor-pointer text-[12.5px] font-medium ${iopenAutoSettings?.enabled ? 'bg-orange-50 dark:bg-orange-950 border-orange-300 dark:border-orange-800 text-orange-700 dark:text-orange-300' : 'bg-white dark:bg-neutral-900 border-[#E7E1D2] dark:border-neutral-800 text-[#6b7280] dark:text-neutral-300'}`}
-                  title="SO baru Direct Order + 7-Eleven + COD otomatis dibuatkan order di iOPEN Mall (ERP harus terbuka di Chrome dengan extension KBI)"
-                >
-                  Auto iOPEN: {iopenAutoSettings?.enabled ? 'ON' : 'OFF'}
-                </button>
+                <>
+                  <button
+                    id="iopen-auto-toggle"
+                    onClick={handleToggleIopenAuto}
+                    className={`h-[34px] px-3 rounded-[8px] border transition flex items-center gap-1.5 shrink-0 cursor-pointer text-[12.5px] font-medium ${iopenAutoSettings?.enabled ? 'bg-orange-50 dark:bg-orange-950 border-orange-300 dark:border-orange-800 text-orange-700 dark:text-orange-300' : 'bg-white dark:bg-neutral-900 border-[#E7E1D2] dark:border-neutral-800 text-[#6b7280] dark:text-neutral-300'}`}
+                    title="SO baru Direct Order + 7-Eleven + COD otomatis dibuatkan order di iOPEN Mall (ERP harus terbuka di Chrome dengan extension KBI)"
+                  >
+                    Auto iOPEN: {iopenAutoSettings?.enabled ? 'ON' : 'OFF'}
+                  </button>
+                  <button
+                    id="famistore-auto-toggle"
+                    onClick={handleToggleFamistoreAuto}
+                    className={`h-[34px] px-3 rounded-[8px] border transition flex items-center gap-1.5 shrink-0 cursor-pointer text-[12.5px] font-medium ${iopenAutoSettings?.famistore?.enabled ? 'bg-orange-50 dark:bg-orange-950 border-orange-300 dark:border-orange-800 text-orange-700 dark:text-orange-300' : 'bg-white dark:bg-neutral-900 border-[#E7E1D2] dark:border-neutral-800 text-[#6b7280] dark:text-neutral-300'}`}
+                    title="SO baru Direct Order + FamiStore + FamilyMart + COD otomatis dibuatkan order di FamiStore (ERP harus terbuka di Chrome dengan extension KBI)"
+                  >
+                    Auto FamiStore: {iopenAutoSettings?.famistore?.enabled ? 'ON' : 'OFF'}
+                  </button>
+                </>
               )}
               {isPullingShopee && !shopeePullProgress.startsWith('Menyimpan') && (
                 <button

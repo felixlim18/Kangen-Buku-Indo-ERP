@@ -3,6 +3,7 @@
 import type { SalesOrder } from '../types';
 import { AUTO_SHIP_LABELS } from './auto-ship';
 import { formatNTDShort } from './decimal-utils';
+import { isFamistoreManualCandidate } from './famistore-order';
 import { isIopenManualCandidate } from './iopen-order';
 import {
   ageDays, getCancelledDateMs, getCompletedDateMs, getOrderDateMs, getPackedDateMs, getReturnedDateMs, getShippedDateMs,
@@ -20,13 +21,13 @@ export type Tone = 'ink' | 'soft' | 'amber' | 'red' | 'green';
 export type ActionKey =
   | 'confirm' | 'edit' | 'pack' | 'packNow' | 'transfer' | 'setDate' | 'agreed' | 'pin' | 'unpin'
   | 'ship' | 'getResi' | 'fillResi' | 'print' | 'complete' | 'return' | 'pickedUp' | 'copyResi'
-  | 'revert' | 'split' | 'undoSplit' | 'invoice' | 'reco' | 'iopen' | 'remove'
+  | 'revert' | 'split' | 'undoSplit' | 'invoice' | 'reco' | 'iopen' | 'fami' | 'remove'
   // Order transfer yang sudah dibayar: batal lewat jendela Kembalikan uang (Penerimaan Transfer)
   | 'cancelPaid' | 'refundPaid'
   // Salah kirim (lib/wrong-ship.ts)
   | 'wrong' | 'wrongChange' | 'wrongCancel' | 'returnResi' | 'buyAgain'
   // Hanya di rincian lengkap (order-detail.ts)
-  | 'iopenTry' | 'refund' | 'dropLeft';
+  | 'iopenTry' | 'famiTry' | 'refund' | 'dropLeft';
 
 export interface RowAction {
   key: ActionKey;
@@ -71,6 +72,8 @@ export interface RowText {
   courier: string;
   pay: string;
   payTone: Tone;
+  /** Alasan order iOPEN / FamiStore gagal dibuat */
+  payError?: string;
   /** null di hasil pencarian dan di kelompok yang tidak diurutkan orang dari tanggalnya: tanggalnya ada di `sub` */
   when: RowDate | null;
   info: string;
@@ -126,10 +129,10 @@ export const shownItems = (o: SalesOrder) => {
 export const draftIssue = (o: SalesOrder): 'match' | 'check' | null => {
   if (hasUnmatchedBook(o)) return 'match';
   // Draft Tarik Shopee yang rapi dan SO sisa kirim sebagian datanya sudah lengkap. Draft lain (dari chat LINE atau
-  // "Simpan Draft") dilihat di form dulu. Begitu juga yang bisa memicu Auto Order iOPEN: dikonfirmasi berarti order
-  // sungguhan langsung dibuat di iOPEN Mall.
+  // "Simpan Draft") dilihat di form dulu. Begitu juga yang bisa memicu Auto Order iOPEN atau FamiStore: dikonfirmasi
+  // berarti order sungguhan langsung dibuat di situsnya.
   const fromShopee = o.buyerType === 'marketplace' && !!o.orderNumber && !!o.customerPlatformName;
-  const leftover = !!o.parentOrderId && !o.needsData && !isIopenManualCandidate({ ...o, isDraft: false });
+  const leftover = !!o.parentOrderId && !o.needsData && !isIopenManualCandidate({ ...o, isDraft: false }) && !isFamistoreManualCandidate({ ...o, isDraft: false });
   if (!(fromShopee || leftover) || !getKemasItems(o).length) return 'check';
   return (o.customerNote || '').includes('[Import Shopee]') ? 'check' : null;
 };
@@ -171,10 +174,11 @@ const wantedText = (ahead: Overtaken[], now: number): string => {
   return `${books} ditunggu ${ahead.length > 1 ? `${ahead.length} order lebih awal` : `order ${shortDate(getOrderDateMs(ahead[0].order), now)}`}`;
 };
 
-const iopenText = (o: SalesOrder): string => {
-  const state = (o as any).iopenAutoOrder?.state;
-  if (!state || state === 'done' || !isIopenManualCandidate(o)) return '';
-  return state === 'running' ? 'iOPEN diproses' : state === 'unknown' ? 'iOPEN perlu dicek' : 'iOPEN gagal';
+/** Order di iOPEN atau FamiStore yang belum jadi. `state` kosong = tidak ada yang perlu ditulis. */
+const siteOrder = (o: SalesOrder): { state?: string; error?: string; text: string } => {
+  const [site, info] = isIopenManualCandidate(o) ? ['iOPEN', (o as any).iopenAutoOrder] : isFamistoreManualCandidate(o) ? ['FamiStore', (o as any).famiAutoOrder] : ['', null];
+  if (!info?.state || info.state === 'done') return { text: '' };
+  return { state: info.state, error: info.error, text: `${site} ${info.state === 'running' ? 'diproses' : info.state === 'unknown' ? 'perlu dicek' : 'gagal'}` };
 };
 
 const payment = (o: SalesOrder, unpaid: boolean): string => unbilledText(o) || (
@@ -202,7 +206,7 @@ export const rowText = ({ order: o, group, entry }: Row, { courier, unpaidTransf
   const kept = group === 'transfer' && !waiting ? 'stok disisihkan' : '';
   // Siap dikemas, tapi bukunya juga ditunggu order yang lebih awal
   const wanted = group === 'ready' && entry?.ahead ? wantedText(entry.ahead, now) : '';
-  const iopen = iopenText(o);
+  const site = siteOrder(o);
   const pay = payment(o, unpaidTransfer);
   const channel = o.platformChannel || o.platformOrder || '';
   const ordered = shortDate(getOrderDateMs(o), now);
@@ -309,8 +313,9 @@ export const rowText = ({ order: o, group, entry }: Row, { courier, unpaidTransf
     channel,
     code: displayCode(o),
     courier: courier || (group === 'lengkapi' ? 'Belum diisi' : channel ? `Lewat ${channel}` : 'Belum diisi'),
-    pay: [pay, iopen].filter(Boolean).join(', '),
-    payTone: iopen && iopen !== 'iOPEN diproses' ? 'red' : 'soft',
+    pay: [pay, site.text].filter(Boolean).join(', '),
+    payTone: site.state && site.state !== 'running' ? 'red' : 'soft',
+    payError: site.error,
     when, info, infoTone, infoIsResi, sub, subTone, subMore,
     who: `${buyer}, ${detail}`,
   };
@@ -472,6 +477,7 @@ export const menuActions = ({ order: o, group, entry }: Row, { canEdit, canIncom
       getKemasItems(o).length > 1 && !isKu(o) && { key: 'split', label: 'Kirim sebagian' },
       invoice,
       isIopenManualCandidate(o) && { key: 'iopen', label: 'Buat order iOPEN' },
+      isFamistoreManualCandidate(o) && { key: 'fami', label: 'Buat order FamiStore' },
       entry?.hold !== 'pin' && (o.isPinned ? { key: 'unpin', label: 'Lepas pin' } : { key: 'pin', label: 'Pin order' }),
       reco,
       hasTransferMoney(o) ? canIncome && { key: 'cancelPaid', label: 'Batalkan order', danger: true } : !isKu(o) && { key: 'remove', label: 'Hapus order', danger: true },

@@ -1,6 +1,7 @@
 // Aturan form Orderan Baru di desktop: apa yang belum lengkap dan ke mana order masuk setelah disimpan.
 // Modul ini murni (tanpa Firebase dan React): scripts/test-order-form.ts.
 import type { BusinessPartner, SalesOrder } from '../types';
+import { isFamistoreOrderCandidate } from './famistore-order';
 import { isIopenOrderCandidate } from './iopen-order';
 import { isValidOrderPhone } from './order-data';
 import { parseShippingDate, shortDate } from './order-dates';
@@ -129,8 +130,9 @@ export const orderOutcome = (order: SalesOrder, orders: SalesOrder[], deps: Queu
   return { group: 'hold', place: 'Tertahan', why, missing: [], tone: 'amber' };
 };
 
-/** Order baru ini akan langsung dibuatkan order iOPEN oleh pemantau otomatis. */
-export const willOrderIopen = (order: SalesOrder, autoOn: boolean): boolean => autoOn && isIopenOrderCandidate(order);
+/** Order baru ini akan langsung dibuatkan order di situs ini oleh pemantau otomatis, atau '' kalau tidak. */
+export const willOrderAt = (order: SalesOrder, auto: { iopen: boolean; famistore: boolean }): 'iOPEN' | 'FamiStore' | '' =>
+  auto.iopen && isIopenOrderCandidate(order) ? 'iOPEN' : auto.famistore && isFamistoreOrderCandidate(order) ? 'FamiStore' : '';
 
 /** Perkiraan komisi (sen) menurut aturan partner. `percent` hanya kalau seluruhnya satu persen dari penjualan. */
 export const partnerCommission = (partner: BusinessPartner | undefined, items: { bookId: string; lineTotal: number; qty?: number }[]): { cents: number; percent?: number } => {

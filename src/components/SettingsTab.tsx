@@ -6,7 +6,7 @@ import { doc, onSnapshot } from 'firebase/firestore';
 import { ChevronLeft } from 'lucide-react';
 import { useAuth } from '../lib/auth-context';
 import { db } from '../lib/firebase';
-import { IOPEN_AUTO_SETTINGS_DOC, setIopenAuto } from '../lib/iopen-auto-order';
+import { IOPEN_AUTO_SETTINGS_DOC, setFamistoreAuto, setIopenAuto } from '../lib/iopen-auto-order';
 import { LIST_IDS, LISTS, settingsNav, type ListId } from '../lib/settings-lists';
 import { countUsage, explainError, requireOnline, useLists } from '../lib/settings-store';
 import { useSettings } from '../lib/use-settings';
@@ -23,7 +23,7 @@ type Section = 'usaha' | ListId | 'auto' | 'line' | 'akun';
 
 const PAGES: Record<Exclude<Section, ListId>, { title: string; words: string }> = {
   usaha: { title: 'Identitas usaha', words: 'logo ikon nama alamat kontak rekening bank post office invoice laporan branding' },
-  auto: { title: 'Otomatisasi', words: 'auto order iopen cs ai' },
+  auto: { title: 'Otomatisasi', words: 'auto order iopen famistore cs ai' },
   line: { title: 'Notifikasi LINE', words: 'owner reseller token webhook laporan pagi return siap dikirim' },
   akun: { title: 'Akun saya', words: 'nama email peran tema gelap terang keluar logout' },
 };
@@ -45,14 +45,14 @@ export const SettingsTab: React.FC<{ setTab: (tab: string) => void; theme: Theme
   const [search, setSearch] = useState('');
   const [edits, setEdits] = useState<BrandEdits>({});
   const [usage, setUsage] = useState<Usage>({});
-  const [iopenOn, setIopenOn] = useState(false);
+  const [autoOn, setAutoOn] = useState({ iopen: false, famistore: false });
   const [accountName, setAccountName] = useState<string | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
   const root = useRef<HTMLDivElement>(null);
 
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), toast.error ? 12000 : 8000); return () => clearTimeout(t); }, [toast]);
-  useEffect(() => onSnapshot(doc(db, 'settings', IOPEN_AUTO_SETTINGS_DOC), (snap) => setIopenOn(!!snap.data()?.enabled), () => {}), []);
+  useEffect(() => onSnapshot(doc(db, 'settings', IOPEN_AUTO_SETTINGS_DOC), (snap) => setAutoOn({ iopen: !!snap.data()?.enabled, famistore: !!snap.data()?.famistore?.enabled }), () => {}), []);
 
   // Jumlah pemakaian dihitung untuk daftar yang sedang dibuka, dan lagi setiap kali namanya berubah
   const listed = isList(section) ? section : null;
@@ -114,13 +114,14 @@ export const SettingsTab: React.FC<{ setTab: (tab: string) => void; theme: Theme
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search, section, lists, ready, owner, dirty, lineOff, lineSettings.enabled]);
 
-  const toggleIopen = () => {
+  const toggleAuto = (site: 'iopen' | 'famistore') => {
+    const title = site === 'iopen' ? 'Auto Order iOPEN' : 'Auto Order FamiStore', set = site === 'iopen' ? setIopenAuto : setFamistoreAuto;
     const uid = user?.uid || '';
-    const save = async (on: boolean, resume = false) => { requireOnline(); await setIopenAuto(on, uid, resume); };
-    if (iopenOn) return run('Auto Order iOPEN dimatikan', () => save(false), () => () => save(true, true));
+    const save = async (on: boolean, resume = false) => { requireOnline(); await set(on, uid, resume); };
+    if (autoOn[site]) return run(`${title} dimatikan`, () => save(false), () => () => save(true, true));
     setAsk({
-      title: 'Nyalakan Auto Order iOPEN?', body: 'Hanya order yang dibuat mulai sekarang yang diproses. Order lama tidak ikut.', yes: 'Nyalakan',
-      run: () => { run('Auto Order iOPEN menyala', () => save(true)); },
+      title: `Nyalakan ${title}?`, body: 'Hanya order yang dibuat mulai sekarang yang diproses. Order lama tidak ikut.', yes: 'Nyalakan',
+      run: () => { run(`${title} menyala`, () => save(true)); },
     });
   };
   const name = accountName ?? profile?.displayName ?? '';
@@ -152,7 +153,8 @@ export const SettingsTab: React.FC<{ setTab: (tab: string) => void; theme: Theme
           {section === 'auto' && allowed('auto') && (
             <section className="kbi-set-card">
               <div className="kbi-set-head"><div><h2>Otomatisasi</h2><p className="kbi-set-soft">Semua yang berjalan sendiri di ERP, dalam satu tempat.</p></div></div>
-              <div className="kbi-set-set"><div><b>Auto Order iOPEN</b><p className="kbi-set-soft">Order baru Direct Order, 7-Eleven, COD, dan belum punya nomor order langsung dibuatkan di iOPEN Mall.</p><p className="kbi-set-hint" data-tone={iopenOn ? 'green' : undefined}>{iopenOn ? 'Aktif selama ERP terbuka di Chrome yang memakai extension KBI' : 'Mati. Order iOPEN dibuat lewat tombol di tiap order'}</p></div><Switch on={iopenOn} label="Auto Order iOPEN" onChange={toggleIopen} /></div>
+              <div className="kbi-set-set"><div><b>Auto Order iOPEN</b><p className="kbi-set-soft">Order baru Direct Order, 7-Eleven, COD, dan belum punya nomor order langsung dibuatkan di iOPEN Mall.</p><p className="kbi-set-hint" data-tone={autoOn.iopen ? 'green' : undefined}>{autoOn.iopen ? 'Aktif selama ERP terbuka di Chrome yang memakai extension KBI' : 'Mati. Order iOPEN dibuat lewat tombol di tiap order'}</p></div><Switch on={autoOn.iopen} label="Auto Order iOPEN" onChange={() => toggleAuto('iopen')} /></div>
+              <div className="kbi-set-set"><div><b>Auto Order FamiStore</b><p className="kbi-set-soft">Order baru Direct Order dengan platform FamiStore, FamilyMart, COD, dan belum punya nomor order langsung dibuatkan di FamiStore.</p><p className="kbi-set-hint" data-tone={autoOn.famistore ? 'green' : undefined}>{autoOn.famistore ? 'Aktif selama ERP terbuka di Chrome yang memakai extension KBI' : 'Mati. Order FamiStore dibuat lewat tombol di tiap order'}</p></div><Switch on={autoOn.famistore} label="Auto Order FamiStore" onChange={() => toggleAuto('famistore')} /></div>
               <div className="kbi-set-set"><div><b>CS AI di LINE</b><p className="kbi-set-soft">Menyiapkan balasan untuk chat pelanggan di LINE Kangenbukuindo CS.</p></div><button type="button" className="kbi-sd-btn kbi-sd-btn--big" onClick={() => setTab('cs-ai')}>Buka CS AI</button></div>
               <div className="kbi-set-set"><div><b>Notifikasi LINE</b><p className="kbi-set-soft">Order baru, siap dikirim, return, dan laporan pagi.</p></div><button type="button" className="kbi-sd-btn kbi-sd-btn--big" onClick={() => go('line')}>Atur notifikasi</button></div>
             </section>

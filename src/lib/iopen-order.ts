@@ -21,7 +21,7 @@ export interface IopenOrderRequest {
   store: IopenOrderStore;
 }
 
-/** Status proses di dokumen SO (field iopenAutoOrder) */
+/** Status proses di dokumen SO (field iopenAutoOrder, dan famiAutoOrder untuk FamiStore) */
 export type IopenAutoOrderState = 'running' | 'done' | 'failed' | 'unknown';
 
 export interface IopenAutoOrderInfo {
@@ -80,9 +80,9 @@ export const iopenOrderBlockReason = (o: any): string | null => {
 /**
  * Nama penerima: nama depan (singkatan seperti "M." dilewati), huruf besar, 4-6 huruf (iOPEN menolak nama
  * Latin yang lebih panjang): huruf terakhir diulang (ANA -> ANAA), kelebihan dipotong (BAKIYATUSSOLIHA -> BAKIYA).
- * Nama Mandarin dipakai utuh tanpa spasi (minimal 1 karakter).
+ * Nama Mandarin dipakai utuh tanpa spasi (minimal 1 karakter). `max` = batas huruf Latin situsnya.
  */
-export const iopenReceiverName = (raw: unknown): string => {
+export const iopenReceiverName = (raw: unknown, max = 6): string => {
   const full = String(raw ?? '').trim();
   if (!full) throw new Error('Nama pembeli kosong');
   if (CJK.test(full)) {
@@ -95,7 +95,7 @@ export const iopenReceiverName = (raw: unknown): string => {
   let name = (words.find((w) => w.length >= 2) || '').toUpperCase();
   if (!name) throw new Error(`Nama depan tidak terbaca: ${full}`);
   while (name.length < 4) name += name[name.length - 1];
-  return name.slice(0, 6);
+  return name.slice(0, max);
 };
 
 /** Nomor HP Taiwan 10 digit 09xxxxxxxx (+886 / 886 / tanpa 0 / spasi / strip dirapikan). */

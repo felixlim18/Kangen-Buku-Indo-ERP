@@ -38,7 +38,7 @@ import { OvertakeAllWindow, OvertakeWindow, type OvertakeEnv, type OvertakeItem 
 /** Tindakan yang membuka jendela lama di SalesTab. `ship` = order yang harus dicek dulu sebelum dikirim. */
 export type OrderWindow =
   | 'edit' | 'packNow' | 'transfer' | 'ship' | 'print' | 'complete' | 'return' | 'pickedUp' | 'revert' | 'split' | 'invoice'
-  | 'reco' | 'iopen' | 'remove' | 'iopenTry' | 'refund' | 'dropLeft' | 'detail';
+  | 'reco' | 'iopen' | 'fami' | 'remove' | 'iopenTry' | 'famiTry' | 'refund' | 'dropLeft' | 'detail';
 
 export interface SalesDesktopProps {
   /** Semua order: dipakai membagi stok, jadi tidak boleh yang sudah difilter */
@@ -97,7 +97,7 @@ const GROUPS: Record<GroupKey, { title: string; hint: string; empty?: string }> 
   hold: { title: 'Tertahan', hint: 'Ada yang perlu kamu bereskan dulu.' },
   wait: { title: 'Menunggu stok', hint: 'Pindah sendiri ke Siap dikemas begitu bukunya datang.' },
   resi: { title: 'Siap dikirim', hint: 'Resi sudah ada. Yang terakhir dikemas di atas.', empty: 'Belum ada order yang siap dikirim.' },
-  noresi: { title: 'Belum ada resi', hint: 'Diambil otomatis dari Shopee dan iOPEN. Sisanya isi manual.' },
+  noresi: { title: 'Belum ada resi', hint: 'Diambil otomatis dari Shopee, iOPEN, dan FamiStore. Sisanya isi manual.' },
   shipped: { title: 'Dikirim', hint: 'Menunggu diambil pembeli.' },
   done: { title: 'Selesai', hint: '' },
   back: { title: 'Return', hint: 'Tandai setelah paketnya kamu ambil.' },

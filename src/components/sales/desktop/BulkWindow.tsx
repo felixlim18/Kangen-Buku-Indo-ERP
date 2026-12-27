@@ -4,6 +4,7 @@ import { ArrowUpDown, Library, Loader2, Printer, Zap, X } from 'lucide-react';
 import type { SalesOrder, SalesOrderItem } from '../../../types';
 import type { PrintSection } from '../../../lib/auto-ship';
 import { getAutoShipPlatform } from '../../../lib/auto-ship';
+import { getResolvedPlatform } from '../../../lib/shipping-order';
 import { isUnpaidTransferOrder } from '../../../lib/db-helpers';
 import { displayCode, displayName } from '../../../lib/sales-row-view';
 import { BuyerInfo } from './BuyerInfo';
@@ -98,7 +99,7 @@ const State: React.FC<{ row: BulkRow; index: number; busyAuto: boolean; locked: 
         <button type="button" className="kbi-sd-btn kbi-sd-bulk__small" onClick={() => onRowProcess(index)} disabled={locked}>Kirim</button>
       </>
     );
-  } else if (getAutoShipPlatform(row.orderNo)) {
+  } else if (getAutoShipPlatform(row.orderNo, getResolvedPlatform(row.order))) {
     main = (
       <button type="button" className="kbi-sd-btn kbi-sd-btn--tint kbi-sd-bulk__small" onClick={() => onAutoShip(row)} disabled={busyAuto || !row.orderNo.trim()}>
         {busyAuto ? <Loader2 size={14} className="kbi-sd-spin" aria-hidden="true" /> : <Zap size={14} aria-hidden="true" />}Ambil resi
@@ -155,7 +156,7 @@ export const BulkWindow: React.FC<BulkWindowProps> = (p) => {
         <span className="kbi-sd-bulk__gap" />
         <button
           type="button" className="kbi-sd-btn kbi-sd-btn--tint" onClick={p.onAutoShipAll} disabled={!!autoShipAllProgress || p.autoShipCount === 0}
-          title="Ambil resi otomatis (Shopee 安排出貨 / iOPEN Mall 取寄件編號) untuk semua order yang resinya masih kosong"
+          title="Ambil resi otomatis (Shopee 安排出貨 / iOPEN Mall dan FamiStore 取寄件編號) untuk semua order yang resinya masih kosong"
         >
           {autoShipAllProgress ? <Loader2 size={16} className="kbi-sd-spin" aria-hidden="true" /> : <Zap size={16} aria-hidden="true" />}
           {autoShipAllProgress ? `Mengambil resi ${autoShipAllProgress.done}/${autoShipAllProgress.total}` : `Ambil resi otomatis (${p.autoShipCount})`}

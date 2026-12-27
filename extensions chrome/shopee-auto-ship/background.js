@@ -167,6 +167,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
+  if (msg.type === 'AUTO_SHIP' && msg.platform === 'famistore') return; // dikerjakan famistore-order-bg.js
   if (msg.type === 'AUTO_SHIP' || PAYMENT_PLATFORM[msg.type]) {
     const isPayment = msg.type !== 'AUTO_SHIP';
     shipQueue.push({
@@ -636,3 +637,4 @@ function finishImport(job, overall, result) {
 
 // Auto Order iOPEN Mall (order pembeli untuk SO 7-Eleven COD)
 importScripts('iopen-order-bg.js');
+importScripts('famistore-order-bg.js');

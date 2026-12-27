@@ -2,6 +2,7 @@
 // Modul ini murni (tanpa Firebase dan React): scripts/test-order-detail.ts.
 import type { SalesOrder } from '../types';
 import { AUTO_SHIP_LABELS } from './auto-ship';
+import { isFamistoreManualCandidate } from './famistore-order';
 import { isIopenManualCandidate } from './iopen-order';
 import { ageDays, getOrderDateMs, getShippedDateMs, getTimestampMs, isShippingDateFuture, shortDate } from './order-dates';
 import { getKemasItems, getOrderResi, getResiSource, isMarketplaceOrder, isPendingOrder, isResellerOrder, type MissingBook } from './sales-queue';
@@ -175,14 +176,13 @@ export interface FactOptions {
   now?: number;
 }
 
-const iopenFact = (o: SalesOrder): DetailFact | null => {
-  const info = (o as any).iopenAutoOrder;
+const siteOrderFact = (label: string, info: any): DetailFact | null => {
   if (!info?.state) return null;
-  const label: Record<string, string> = {
+  const states: Record<string, string> = {
     running: 'Sedang diproses', done: `Order ${info.orderNo || ''} dibuat${info.replacedOrderNo ? `, menggantikan ${info.replacedOrderNo}` : ''}`, failed: 'Gagal', error: 'Gagal', unknown: 'Perlu dicek',
   };
   const ok = info.state === 'done' || info.state === 'running';
-  return { label: 'Auto iOPEN', value: [label[info.state] || info.state, info.error].filter(Boolean).join(': '), tone: ok ? undefined : 'red' };
+  return { label, value: [states[info.state] || info.state, info.error].filter(Boolean).join(': '), tone: ok ? undefined : 'red' };
 };
 
 /** Hanya data yang terisi. */
@@ -228,7 +228,7 @@ export const detailFacts = (o: SalesOrder, { courier, unpaidTransfer, bankAccoun
       facts: [
         { label: 'Reseller', value: isResellerOrder(o) ? text(o.partnerName) : '' },
         copyable('Nomor order', text(o.orderNumber)),
-        ...[iopenFact(o)].filter((f): f is DetailFact => !!f),
+        ...[siteOrderFact('Auto iOPEN', (o as any).iopenAutoOrder), siteOrderFact('Order FamiStore', (o as any).famiAutoOrder)].filter((f): f is DetailFact => !!f),
         copyable('Nama akun', text(o.customerName) ? account : '', false),
         { label: 'Bayar', value: isKu(o) ? 'Tidak ditagih, kirim ulang' : unbilledText(o) ? unbilledText(o) : o.paymentMethod === 'Transfer' ? (unpaidTransfer ? 'Transfer, belum lunas' : 'Transfer, lunas') : text(o.paymentMethod), tone: unpaidTransfer ? 'amber' : undefined },
         { label: 'Platform order', value: text(o.platformOrder) },
@@ -264,6 +264,7 @@ export const detailActions = (row: Row, { canEdit, canIncome, isOwner }: DetailA
   const extra: (RowAction | false)[] = canEdit ? [
     processed && isOwner && !isSk(o) && { key: 'edit', label: 'Edit data order' },
     pending && isIopenManualCandidate(o) && { key: 'iopenTry', label: 'Latihan order iOPEN' },
+    pending && isFamistoreManualCandidate(o) && { key: 'famiTry', label: 'Latihan order FamiStore' },
     o.status === 'confirmed' && getKemasItems(o).length > 1 && { key: 'split', label: 'Kirim sebagian' },
     canDropLeftover(o) && { key: 'dropLeft', label: 'Tidak jadi dikirim', danger: true },
     canRefund(o) && { key: 'refund', label: 'Refund Marketplace', danger: true },

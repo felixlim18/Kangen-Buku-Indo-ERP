@@ -74,7 +74,7 @@ export const OrderRow: React.FC<OrderRowProps> = React.memo(({ row, view, search
             Terima {formatNTDShort(Math.max(0, (order.totalPrice || 0) - (order.amountPaid || 0)))}
           </button>
         ) : (
-          <span className="kbi-sd-sub kbi-sd-cut" data-tone={t.payTone} title={(order as any).iopenAutoOrder?.error || t.pay}>
+          <span className="kbi-sd-sub kbi-sd-cut" data-tone={t.payTone} title={t.payError || t.pay}>
             {typeof busy === 'string' ? busy : t.pay}
           </span>
         )}
