@@ -11,15 +11,17 @@ import { formatNTDShort } from '../../../lib/decimal-utils';
 import { getActiveModalCount } from '../../../lib/modal-stack';
 import { parseShippingDate, shortDate } from '../../../lib/order-dates';
 import {
-  fetchResi, packOrders, saveResi, setAskedDate, setDraft, setNeedsConfirmation, setPinned, shipOrders, undoPack, type BatchResult,
+  fetchResi, packOrders, saveOrderNumber, saveResi, setAskedDate, setDraft, setNeedsConfirmation, setPinned, shipOrders, undoPack, type BatchResult,
 } from '../../../lib/sales-actions';
 import { getEffectiveOrderLogistics, sanitizeResiNumber } from '../../../lib/sales-logistics-utils';
 import {
   ALL_GROUPS, STAGE_GROUPS, buildPendingQueue, canShipNow, countStage, getKemasItems, getOrderResi, getResiSource, groupOrders,
   hasUnmatchedBook, isLateShipped, isPendingOrder, LATE_SHIPPED_DAYS, matchesSearch, overtakenBy, placeAfterPayment, type GroupKey, type QueueEntry, type StageKey,
 } from '../../../lib/sales-queue';
-import { displayCode, displayName, shownItems, type ActionKey, type Row } from '../../../lib/sales-row-view';
+import { displayCode, displayName, shownItems, type ActionKey, type FactField, type Row } from '../../../lib/sales-row-view';
 import { getResolvedPlatform } from '../../../lib/shipping-order';
+import { findSameOrderNumber } from '../../../lib/order-form';
+import { logSoWith } from '../../../lib/so-activity';
 // Sebelum komponennya: OrderWindows.css menimpa sebagian aturan dasar di sini
 import './SalesDesktop.css';
 import './ActionWindows.css';
@@ -427,6 +429,32 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
     }
   };
 
+  /** Nomor resi atau nomor order yang diubah langsung di panel. False = ditolak, isiannya tetap terbuka. */
+  const saveFact = (o: SalesOrder, field: FactField, typed: string): boolean => {
+    const isResi = field === 'resi';
+    const label = isResi ? 'Nomor resi' : 'Nomor order';
+    const before = isResi ? getOrderResi(o) : o.orderNumber || '';
+    const value = isResi ? sanitizeResiNumber(typed) : typed.replace(/\s+/g, '');
+    if (value === before) return true;
+    const refuse = (text: string) => { setToast({ text, error: true }); return false; };
+    if (!value) return refuse(`${label} belum diisi`);
+    if (busyRef.current.has(o.id) || working?.id === o.id) { toastBusy(o); return false; }
+    if (!isResi && (o as any).iopenAutoOrder?.state === 'running') return refuse('Order iOPEN sedang dibuat dan nomornya terisi sendiri. Tunggu sampai selesai.');
+    const write = async (from: string, to: string) => {
+      await (isResi ? saveResi(o, to) : saveOrderNumber(o, to));
+      logSoWith(o, 'UPDATE', `${label} diubah`, { before: from || 'Kosong', after: to || 'Kosong' });
+    };
+    const run = () => { void change(o, `${label} ${displayName(o)} disimpan`, () => write(before, value), () => write(value, before)); };
+    const twin = isResi ? orders.find((x) => x.id !== o.id && x.status !== 'cancelled' && sanitizeResiNumber(getOrderResi(x)) === value) : findSameOrderNumber(orders, value, o.id);
+    if (!twin) { run(); return true; }
+    setToast(null);
+    setAsk({
+      title: `${label} sudah dipakai`, body: `${value} sudah tercatat di ${displayCode(twin)}, ${displayName(twin)}. Simpan juga di order ${displayName(o)}?`,
+      yes: 'Tetap simpan', no: 'Kembali', run,
+    });
+    return false;
+  };
+
   // Baris dibungkus React.memo, jadi fungsi yang diberikan harus tetap sama antar render.
   const actRef = useRef(act);
   actRef.current = act;
@@ -480,6 +508,7 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
     if (!menu && !openId) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || props.windowOpen || getActiveModalCount() > 0) return;
+      if ((e.target as Element).closest?.('[data-kbi-sd-edit]')) return; // Esc itu membatalkan isian di panel
       // Pilihan Filter yang sedang terbuka menutup dirinya sendiri lebih dulu; panel baru menyusul pada Esc berikutnya
       if (document.querySelector('[aria-haspopup="listbox"][aria-expanded="true"]')) return;
       if (menu) setMenu(''); else setOpenId('');
@@ -683,7 +712,7 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
         {openRow && (
           <OrderPanel
             key={openRow.order.id} row={openRow} view={view} coverOfBook={(id) => covers.get(id) || ''} busy={busyOf(openRow.order.id)}
-            menuOpen={menu === 'panel'} orders={orders} onWrong={openWrong} onOpenOrder={openOther} onCopy={copy} onDetail={() => { setMenu(''); props.onWindow('detail', openRow.order); }} onClose={() => setOpenId('')}
+            menuOpen={menu === 'panel'} orders={orders} isOwner={props.isOwner} onSaveFact={(field, value) => saveFact(openRow.order, field, value)} onWrong={openWrong} onOpenOrder={openOther} onCopy={copy} onDetail={() => { setMenu(''); props.onWindow('detail', openRow.order); }} onClose={() => setOpenId('')}
           />
         )}
       </div>

@@ -8,7 +8,7 @@ import type { SalesOrder } from '../../../types';
 import { Copy, Loader2, MoreHorizontal, X } from 'lucide-react';
 import { formatDiscount, formatNTD, formatNTDShort } from '../../../lib/decimal-utils';
 import { nominalNote } from '../../../lib/receivables';
-import { displayCode, displayName, mainAction, menuActions, missingText, orderFacts, orderSteps, rowText, type Row } from '../../../lib/sales-row-view';
+import { accountName, displayCode, editableFacts, mainAction, menuActions, missingText, orderFacts, orderSteps, rowText, type Fact, type FactField, type Row } from '../../../lib/sales-row-view';
 import { isUnpaidTransferOrder } from '../../../lib/db-helpers';
 import type { RowView } from './OrderRow';
 import { Cover, Menu } from './parts';
@@ -27,6 +27,37 @@ const usePayments = (id: string, on: boolean) => {
   return list;
 };
 
+/** Satu baris data. Nomor yang boleh diubah: klik dua kali, Enter menyimpan, Esc batal. */
+const FactRow: React.FC<{ fact: Fact; onCopy: OrderPanelProps['onCopy']; onSave: (field: FactField, value: string) => boolean }> = ({ fact: f, onCopy, onSave }) => {
+  const [text, setText] = useState<string | null>(null); // null = tidak sedang diubah
+  useEffect(() => setText(null), [f.value]); // sudah tersimpan, juga lewat dialog nomor ganda
+  if (f.edit && text !== null) {
+    return (
+      <div>
+        <dt>{f.label}</dt>
+        <dd>
+          <form className="kbi-sd-factedit" data-kbi-sd-edit onSubmit={(e) => { e.preventDefault(); if (onSave(f.edit!, text)) setText(null); }}>
+            <input
+              value={text} aria-label={f.label} autoFocus autoComplete="off" spellCheck={false} onFocus={(e) => e.target.select()}
+              onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setText(null); }}
+            />
+            <button type="submit" className="kbi-sd-link">Simpan</button>
+            <button type="button" className="kbi-sd-ghost" aria-label={`Batal mengubah ${f.label}`} onClick={() => setText(null)}><X size={15} /></button>
+          </form>
+        </dd>
+      </div>
+    );
+  }
+  const start = (e: React.MouseEvent) => { if (f.edit && !(e.target as Element).closest('button')) setText(f.value); };
+  return (
+    <div data-edit={f.edit} title={f.edit && 'Klik dua kali untuk mengubah'} onDoubleClick={start}>
+      <dt>{f.label}</dt>
+      <dd className={!f.value ? 'is-soft' : f.strong ? 'kbi-sd-num is-strong' : 'kbi-sd-num'}>{f.value || 'Belum diisi'}</dd>
+      {f.copy && <button type="button" className="kbi-sd-link" aria-label={`Salin ${f.label}`} onClick={() => onCopy(f.copy!, f.label)}>Salin</button>}
+    </div>
+  );
+};
+
 interface OrderPanelProps {
   row: Row;
   view: RowView;
@@ -36,12 +67,15 @@ interface OrderPanelProps {
   orders: SalesOrder[];
   onWrong: WrongShipPartProps['onAct'];
   onOpenOrder: WrongShipPartProps['onOpenOrder'];
+  isOwner: boolean;
   onCopy: (text: string, label: string) => void;
+  /** Simpan nomor yang diubah di panel. False = belum bisa disimpan, isiannya tetap terbuka */
+  onSaveFact: (field: FactField, value: string) => boolean;
   onDetail: () => void;
   onClose: () => void;
 }
 
-export const OrderPanel: React.FC<OrderPanelProps> = ({ row, view, coverOfBook, busy, menuOpen, orders, onWrong, onOpenOrder, onCopy, onDetail, onClose }) => {
+export const OrderPanel: React.FC<OrderPanelProps> = ({ row, view, coverOfBook, busy, menuOpen, orders, isOwner, onWrong, onOpenOrder, onCopy, onSaveFact, onDetail, onClose }) => {
   const { order, entry } = row;
   const courier = view.courierOf(order);
   const t = rowText(row, { courier, unpaidTransfer: isUnpaidTransferOrder(order), canViewAmount: view.canViewAmount });
@@ -61,7 +95,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({ row, view, coverOfBook, 
           <WrongTag order={order} />
           <button type="button" className="kbi-sd-ghost kbi-sd-panel__close" aria-label="Tutup rincian" onClick={onClose}><X size={18} /></button>
         </div>
-        <h2>{displayName(order)}</h2>
+        <h2>{accountName(order)}</h2>
         <p>{[t.channel, typeof busy === 'string' ? busy : t.pay].filter(Boolean).join(', ')}</p>
       </div>
 
@@ -75,12 +109,8 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({ row, view, coverOfBook, 
       </ol>
 
       <dl className="kbi-sd-facts">
-        {orderFacts(row, courier).map((f) => (
-          <div key={f.label}>
-            <dt>{f.label}</dt>
-            <dd className={f.strong ? 'kbi-sd-num is-strong' : 'kbi-sd-num'}>{f.value}</dd>
-            {f.copy && <button type="button" className="kbi-sd-link" aria-label={`Salin ${f.label}`} onClick={() => onCopy(f.copy!, f.label)}>Salin</button>}
-          </div>
+        {orderFacts(row, courier, undefined, editableFacts(row, { canEdit: view.canEdit, isOwner })).map((f) => (
+          <FactRow key={f.label} fact={f} onCopy={onCopy} onSave={onSaveFact} />
         ))}
       </dl>
 
