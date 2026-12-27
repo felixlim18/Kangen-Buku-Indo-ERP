@@ -1,11 +1,12 @@
 // Jendela Proses Massal desktop: isi atau ambil resi, cetak, lalu kirim sekaligus. Semua tindakan tetap fungsi BulkProcessModal.
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowUpDown, Library, Loader2, Printer, Zap, X } from 'lucide-react';
-import type { SalesOrder } from '../../../types';
+import type { SalesOrder, SalesOrderItem } from '../../../types';
 import type { PrintSection } from '../../../lib/auto-ship';
 import { getAutoShipPlatform } from '../../../lib/auto-ship';
 import { isUnpaidTransferOrder } from '../../../lib/db-helpers';
 import { displayCode, displayName } from '../../../lib/sales-row-view';
+import { BuyerInfo } from './BuyerInfo';
 import { BigWindow, Cover, Menu } from './parts';
 import { unbilledText } from '../../../lib/wrong-ship';
 import './BulkWindow.css';
@@ -55,7 +56,10 @@ export interface BulkWindowProps {
   courierOf: (row: BulkRow) => string;
   /** Saluran order, mis. "Shopee" atau "WhatsApp · iOPEN" */
   channelOf: (order: SalesOrder) => string;
-  coverOf: (order: SalesOrder) => string;
+  coverOf: (item: SalesOrderItem) => string;
+  canViewAmount: boolean;
+  /** Buka foto alamat */
+  onPhoto: (url: string) => void;
 }
 
 const items = (o: SalesOrder) => (o.items || []).filter((it) => !it.markedTertinggal && !it.markedRefund);
@@ -202,15 +206,15 @@ export const BulkWindow: React.FC<BulkWindowProps> = (p) => {
               const o = row.order;
               const list = items(o);
               const pcs = list.reduce((n, it) => n + (Number(it.qty) || 0), 0);
-              const first = list[0]?.bookName || '-';
-              const titleText = list.length > 1 ? `${first} +${list.length - 1} judul` : first;
+              const many = list.length > 1;
               const note = row.customerNote && row.customerNote !== '-' ? row.customerNote : '';
               const bookSub = [`${pcs} buku`, note].filter(Boolean).join(' · ');
+              const totalText = [`Total ${pcs} buku`, note].filter(Boolean).join(' · ');
               const code = `${displayCode(o)} · ${payText(o)}`;
               const courier = p.courierOf(row);
               const channel = p.channelOf(o);
               return (
-                <tr key={row.orderId || i} data-state={row.status !== 'idle' ? row.status : selectedIds.has(row.orderId) ? 'on' : undefined}>
+                <tr key={row.orderId || i} data-many={many || undefined} data-state={row.status !== 'idle' ? row.status : selectedIds.has(row.orderId) ? 'on' : undefined}>
                   <td>
                     <input
                       type="checkbox" aria-label={`Pilih order ${displayName(o)}`} data-checkbox-index={i}
@@ -219,7 +223,10 @@ export const BulkWindow: React.FC<BulkWindowProps> = (p) => {
                     />
                   </td>
                   <td>
-                    <b className="kbi-sd-cut" title={displayName(o)}>{displayName(o)}</b>
+                    <div className="kbi-sd-bulk__who">
+                      <b className="kbi-sd-cut" title={displayName(o)}>{displayName(o)}</b>
+                      <BuyerInfo order={o} canViewAmount={p.canViewAmount} onPhoto={p.onPhoto} />
+                    </div>
                     <span className="kbi-sd-cut kbi-sd-bulk__soft" title={row.orderNo ? `${code} (${row.orderNo})` : code}>{code}</span>
                   </td>
                   <td>
@@ -227,13 +234,29 @@ export const BulkWindow: React.FC<BulkWindowProps> = (p) => {
                     {channel && <span className="kbi-sd-cut kbi-sd-bulk__soft" title={channel}>{channel}</span>}
                   </td>
                   <td>
-                    <div className="kbi-sd-bulk__book">
-                      <Cover src={p.coverOf(o)} titles={list.length || 1} small />
-                      <div>
-                        <b className="kbi-sd-cut" title={list.map((it) => `${it.bookName} ×${it.qty}`).join('\n')}>{titleText}</b>
-                        <span className="kbi-sd-cut kbi-sd-bulk__soft" title={bookSub}>{bookSub}</span>
+                    {/* Semua judul tampil, tidak diringkas jadi "+1 judul" */}
+                    {many ? (
+                      <>
+                        {list.map((it, k) => (
+                          <div className="kbi-sd-bulk__book" key={k}>
+                            <Cover src={p.coverOf(it)} small />
+                            <div>
+                              <b className="kbi-sd-cut" title={it.bookName}>{it.bookName || '-'}</b>
+                              <span className="kbi-sd-bulk__soft" data-more={Number(it.qty) > 1 || undefined}>{Number(it.qty) || 0} buku</span>
+                            </div>
+                          </div>
+                        ))}
+                        <span className="kbi-sd-cut kbi-sd-bulk__soft kbi-sd-bulk__total" title={totalText}>Total <b>{pcs} buku</b>{note && ` · ${note}`}</span>
+                      </>
+                    ) : (
+                      <div className="kbi-sd-bulk__book">
+                        <Cover src={list[0] && p.coverOf(list[0])} small />
+                        <div>
+                          <b className="kbi-sd-cut" title={list[0]?.bookName}>{list[0]?.bookName || '-'}</b>
+                          <span className="kbi-sd-cut kbi-sd-bulk__soft" title={bookSub}>{bookSub}</span>
+                        </div>
                       </div>
-                    </div>
+                    )}
                   </td>
                   <td>
                     <input

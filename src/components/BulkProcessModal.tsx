@@ -34,6 +34,8 @@ interface BulkProcessModalProps {
   salesOrders: any[];
   damagedRecords: any[];
   books: any[];
+  /** Boleh melihat nominal order (izin sales.viewAmount) */
+  canViewAmount: boolean;
 }
 
 interface RowData {
@@ -101,7 +103,8 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
   menungguOrders,
   salesOrders,
   purchaseOrders,
-  books
+  books,
+  canViewAmount
 }) => {
   const { user } = useAuth();
   const { sidebarHidden } = useSidebar();
@@ -935,10 +938,9 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
         onClose={onClose}
         courierOf={(r) => getEffectiveOrderLogistics({ ...r.order, shipment: { ...r.order.shipment, shippingNumber: r.resi || r.order.shipment?.shippingNumber || '' } }, undefined, '')}
         channelOf={(o) => [getResolvedChannel(o), getResolvedPlatform(o)].filter(Boolean).join(' · ')}
-        coverOf={(o) => {
-          const it = (o.items || []).find(x => !x.markedTertinggal && !x.markedRefund) || o.items?.[0];
-          return it?.bookCover || books?.find(b => b.id === it?.bookId)?.cover || '';
-        }}
+        coverOf={(it) => it.bookCover || books?.find(b => b.id === it.bookId)?.cover || ''}
+        canViewAmount={canViewAmount}
+        onPhoto={setPreviewImage}
       />
       {pickList && (
         <ShelfWindow
