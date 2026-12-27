@@ -8,11 +8,12 @@ const SHIP_TIMEOUT_MS = 90000;
 const PRINT_TIMEOUT_MS = 30 * 60000;
 const PROTOCOL_VERSION = 3;
 
-export type AutoShipPlatform = 'shopee' | 'iopen';
+export type AutoShipPlatform = 'shopee' | 'iopen' | 'famistore';
 
 export const AUTO_SHIP_LABELS: Record<AutoShipPlatform, { site: string; action: string }> = {
   shopee: { site: 'Shopee', action: '安排出貨' },
   iopen: { site: 'iOPEN Mall', action: '取寄件編號' },
+  famistore: { site: 'FamiStore', action: '取寄件編號' },
 };
 
 export const isAutoShipExtensionInstalled = (): boolean =>
@@ -119,17 +120,21 @@ const callExtension = (
  * Tentukan situs dari format nomor order (bukan dari kolom platform, yang bisa tercatat 7-Eleven dll.):
  * - Shopee: 14 karakter, diawali tanggal YYMMDD, mis. 260922PH3B4R6P
  * - iOPEN Mall: 9 angka, mis. 503397944
+ * - FamiStore: diawali L, mis. L26C2709N6, dan hanya kalau Platform Order-nya FamiStore
  */
-export const getAutoShipPlatform = (orderNo: string): AutoShipPlatform | null => {
+export const getAutoShipPlatform = (orderNo: string, platformOrder?: string): AutoShipPlatform | null => {
   const no = orderNo.trim().toUpperCase();
+  if (isFamiStoreOrder(no, platformOrder) && /^L[A-Z0-9]{1,9}$/.test(no)) return 'famistore';
   if (/^\d{6}[A-Z0-9]{8}$/.test(no)) return 'shopee';
   if (/^\d{9}$/.test(no)) return 'iopen';
   return null;
 };
 
-/** Ambil nomor resi lewat extension (Shopee: 安排出貨, iOPEN Mall: 取寄件編號). */
+/** Ambil nomor resi lewat extension (Shopee: 安排出貨, iOPEN Mall dan FamiStore: 取寄件編號). */
 export const requestTrackingNumber = async (platform: AutoShipPlatform, orderNo: string): Promise<string> => {
   const site = AUTO_SHIP_LABELS[platform].site;
+  // Extension lama tidak mengenal FamiStore
+  if (platform === 'famistore' && !isFamistoreOrderAvailable()) throw new Error(FAMISTORE_EXTENSION_NEEDED);
   const msg = await callExtension('AUTO_SHIP', { platform, orderNo }, SHIP_TIMEOUT_MS, `Timeout menunggu ${site}`);
   if (msg.ok && msg.resi) return msg.resi;
   throw new Error(msg.error || `Gagal mengambil nomor resi dari ${site}`);
@@ -228,7 +233,7 @@ export const formatPrintResult = ({ steps, missing }: PrintLabelsResult): { text
 };
 
 /** Platform yang pelunasannya bisa dicek lewat extension (dataset diset erp-bridge.js) */
-export type PaymentPlatform = AutoShipPlatform | 'familymart';
+export type PaymentPlatform = Exclude<AutoShipPlatform, 'famistore'> | 'familymart';
 
 export const PAYMENT_PLATFORM_LABELS: Record<PaymentPlatform, string> = {
   shopee: 'Shopee',
@@ -337,7 +342,7 @@ export const cancelShopeeImport = (): void => {
 export const isIopenOrderAvailable = (): boolean =>
   isAutoShipExtensionInstalled() && document.documentElement.dataset.kbiIopenOrder === '1';
 
-/** Hasil Auto Order iOPEN dari extension (lihat iopen-order-bg.js) */
+/** Hasil membuat order dari extension (iopen-order-bg.js, famistore-order-bg.js) */
 export interface IopenOrderResult {
   ok: boolean;
   state: 'done' | 'failed' | 'unknown';
@@ -350,6 +355,8 @@ export interface IopenOrderResult {
   /** Isian checkout yang terbaca ulang (nama, HP, toko, 備註, total) */
   preview?: Record<string, string | number>;
   soCode?: string;
+  /** FamiStore: order SO ini ternyata sudah ada, jadi tidak dibuat lagi */
+  reused?: boolean;
 }
 
 const IOPEN_ORDER_TIMEOUT_MS = 12 * 60000; // termasuk antre di belakang order lain
@@ -389,4 +396,44 @@ export const fetchPendingIopenResults = async (): Promise<{ results: Record<stri
 /** Hasil sudah tercatat di SO: extension boleh melupakannya. */
 export const ackIopenResult = (soId: string): void => {
   window.postMessage({ source: 'kbi-erp', type: 'IOPEN_ORDER_ACK', soId }, '*');
+};
+
+export const isFamistoreOrderAvailable = (): boolean =>
+  isAutoShipExtensionInstalled() && document.documentElement.dataset.kbiFamistoreOrder === '1';
+export const FAMISTORE_EXTENSION_NEEDED = 'FamiStore perlu extension KBI Auto 出貨 versi 1.24.0: reload extension di chrome://extensions, refresh ERP, lalu coba lagi.';
+
+const FAMISTORE_TIMEOUT_MS = 5 * 60000; // termasuk antre di belakang pekerjaan FamiStore lain
+
+/** Cari toko di peta resmi 全家 lewat extension; gagal kalau tidak ada yang cocok persis. */
+export const requestFamiStore = async (
+  store: import('./famistore-order').FamiStoreQuery,
+  onProgress?: (text: string) => void
+): Promise<import('./famistore-order').FamiStoreFound> => {
+  const msg = await callExtension('FAMI_STORE', { store }, FAMISTORE_TIMEOUT_MS, 'Timeout mencari toko di peta 全家', { onProgress, ackTimeoutMs: 20000 });
+  if (msg.ok && msg.store) return msg.store;
+  throw new Error(msg.error || 'Toko 全家 tidak ditemukan');
+};
+
+/** Buat order di 好賣+ lewat 大量匯入訂單. `dryRun` berhenti sebelum file dikirim. */
+export const requestFamistoreOrder = async (
+  soId: string,
+  req: import('./famistore-order').FamiOrderRequest,
+  b64: string,
+  opts: { dryRun?: boolean; onProgress?: (text: string) => void } = {}
+): Promise<IopenOrderResult> => {
+  const msg = await callExtension('FAMI_ORDER', { soId, req, b64, dryRun: !!opts.dryRun }, FAMISTORE_TIMEOUT_MS, 'Timeout menunggu FamiStore', {
+    onProgress: opts.onProgress,
+    ackTimeoutMs: 20000,
+  });
+  return { ok: !!msg.ok, state: msg.state || 'failed', orderNo: msg.orderNo, error: msg.error, submitted: msg.submitted, dryRun: msg.dryRun, soCode: msg.soCode, reused: msg.reused };
+};
+
+/** Hasil order FamiStore yang disimpan extension tapi belum tercatat di SO (per id SO). */
+export const fetchPendingFamistoreResults = async (): Promise<{ results: Record<string, IopenOrderResult> }> => {
+  const msg = await callExtension('FAMI_ORDER_PENDING', {}, 15000, 'Timeout membaca hasil order FamiStore');
+  return { results: msg.results || {} };
+};
+
+export const ackFamistoreResult = (soId: string): void => {
+  window.postMessage({ source: 'kbi-erp', type: 'FAMI_ORDER_ACK', soId }, '*');
 };

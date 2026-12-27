@@ -10,7 +10,7 @@ import { formatNTDShort } from '../../../lib/decimal-utils';
 import { buyerKey, buyerNotes, buyerRecord, findBuyers, pastBuyers, type Buyer } from '../../../lib/order-buyers';
 import { getOrderDateMs, shortDate } from '../../../lib/order-dates';
 import {
-  findSameOrderNumber, formProblems, orderOutcome, partnerCommission, reservedStock, stockLabel, willOrderIopen, type BuyerType, type FieldKey, type Outcome,
+  findSameOrderNumber, formProblems, orderOutcome, partnerCommission, reservedStock, stockLabel, willOrderAt, type BuyerType, type FieldKey, type Outcome,
 } from '../../../lib/order-form';
 import { buildPendingQueue } from '../../../lib/sales-queue';
 import { displayCode, missingText } from '../../../lib/sales-row-view';
@@ -93,7 +93,8 @@ export interface OrderFormProps {
   stockOf: (bookId: string) => number;
   /** Kontrol Stok: termasuk PO yang belum datang, dikurangi semua order */
   controlOf: (bookId: string) => number;
-  autoIopen: boolean;
+  /** Saklar pembuat order otomatis */
+  autoOrder: { iopen: boolean; famistore: boolean };
   saving: boolean;
   covered: boolean;
   /** Menyimpan; hasilnya kode order, atau null kalau tidak jadi tersimpan */
@@ -183,7 +184,7 @@ export const OrderForm: React.FC<OrderFormProps> = (props) => {
     perluKonfirmasiSebelumKirim: v.confirmFirst, orderNumber: v.orderNumber, items: v.items, totalPrice: money.total,
   } as SalesOrder), [editing, v.date, v.buyerType, v.payment, v.courier, v.askedDate, v.confirmFirst, v.orderNumber, v.items, money.total]);
   const outcome = useMemo((): Outcome | null => (stockReady && !processed && v.items.length ? orderOutcome(draft, orders, deps) : null), [draft, orders, deps, stockReady, processed, v.items.length]);
-  const iopen = (!editing || incomplete) && willOrderIopen(draft, props.autoIopen);
+  const autoSite = !editing || incomplete ? willOrderAt(draft, props.autoOrder) : '';
   /** Kontrol Stok tanpa order ini sendiri */
   const controlWithout = (bookId: string) => controlOf(bookId)
     + (editing && !editing.isDraft ? (editing.items || []).reduce((n, it) => (it.bookId === bookId && !it.markedTertinggal && !it.markedRefund ? n + it.qty : n), 0) : 0);
@@ -295,7 +296,7 @@ export const OrderForm: React.FC<OrderFormProps> = (props) => {
     <Field id="kbi-sd-orderNumber" label="Nomor order" wide={market ? 2 : undefined}>
       <input
         id="kbi-sd-orderNumber" className="kbi-sd-in kbi-sd-num" autoComplete="off" value={v.orderNumber} onChange={text('orderNumber')}
-        placeholder={iopen ? 'Diisi otomatis dari iOPEN' : market ? `Salin dari halaman pesanan ${v.channel}` : 'Kalau sudah ada'}
+        placeholder={autoSite ? `Diisi otomatis dari ${autoSite}` : market ? `Salin dari halaman pesanan ${v.channel}` : 'Kalau sudah ada'}
       />
       {twin && <p className="kbi-sd-err">Nomor ini sudah tercatat di <button type="button" className="kbi-sd-inline" onClick={() => props.onOpenOrder(twin)}>{displayCode(twin)}</button></p>}
     </Field>
@@ -566,7 +567,7 @@ export const OrderForm: React.FC<OrderFormProps> = (props) => {
           ) : (
             <>
               <i data-tone={outcome?.tone || 'amber'} aria-hidden="true" />
-              <span><b>{outcome ? `Masuk ${outcome.place}.` : 'Masuk Pending.'}</b> {outcome ? outcome.why : 'Stok gudang sedang dicek.'}{iopen && ' Order iOPEN dibuat otomatis.'}</span>
+              <span><b>{outcome ? `Masuk ${outcome.place}.` : 'Masuk Pending.'}</b> {outcome ? outcome.why : 'Stok gudang sedang dicek.'}{autoSite && ` Order ${autoSite} dibuat otomatis.`}</span>
             </>
           )}
         </div>

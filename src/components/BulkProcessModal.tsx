@@ -22,7 +22,7 @@ import { ShelfWindow } from './sales/desktop/ShelfWindow';
 import { setPicked, usePackingProgress } from '../lib/packing-progress-store';
 import { revertOrder } from '../lib/sales-actions';
 import { bulkRowOrder, revertEffects, revertTarget } from '../lib/sales-row-view';
-import { AUTO_SHIP_LABELS, PRINT_SECTION_LABELS, autoShipConcurrency, formatPrintResult, getAutoShipPlatform, getLabelBooks, getPrintSection, isFamiStoreOrder, publishShipOrder, requestPrintLabels, requestTrackingNumber, type AutoShipPlatform, type PrintSection } from '../lib/auto-ship';
+import { AUTO_SHIP_LABELS, PRINT_SECTION_LABELS, autoShipConcurrency, formatPrintResult, getAutoShipPlatform, getLabelBooks, getPrintSection, publishShipOrder, requestPrintLabels, requestTrackingNumber, type AutoShipPlatform, type PrintSection } from '../lib/auto-ship';
 
 interface BulkProcessModalProps {
   isOpen: boolean;
@@ -48,6 +48,9 @@ interface RowData {
   deskripsiType: '' | 'ok' | 'warn';
   order: SalesOrder;
 }
+
+/** Situs tempat resi order ini diambil, atau null kalau diisi manual */
+const autoShipPlatformOf = (row: Pick<RowData, 'orderNo' | 'order'>) => getAutoShipPlatform(row.orderNo, getResolvedPlatform(row.order));
 
 const BULAN_ID = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
 
@@ -128,7 +131,7 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
   const [summary, setSummary] = useState<{ success: number; warn: number; fail: number } | null>(null);
   const [activeTooltip, setActiveTooltip] = useState<string | null>(null);
   const [previewImage, setPreviewImage] = useState<string | null>(null);
-  // Order yang sedang diproses otomatis di Shopee / iOPEN Mall (tombol Action)
+  // Order yang sedang diproses otomatis di Shopee / iOPEN Mall / FamiStore (tombol Action)
   const [autoShipIds, setAutoShipIds] = useState<Set<string>>(new Set());
   const [autoShipAllProgress, setAutoShipAllProgress] = useState<{ done: number; total: number } | null>(null);
   // Cetak label yang sedang berjalan: semua, satu bagian, atau satu order (orderId)
@@ -605,7 +608,7 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
     setRows(newRows);
   };
 
-  // Tombol "Action": via extension, 安排出貨 (Shopee) / 取寄件編號 (iOPEN Mall) lalu isi Nomor Resi
+  // Tombol "Action": via extension, 安排出貨 (Shopee) / 取寄件編號 (iOPEN Mall, FamiStore) lalu isi Nomor Resi
   const handleAutoShipAction = async (platform: AutoShipPlatform, orderId: string, orderNo: string) => {
     const patchRow = (patch: Partial<RowData>) =>
       setRows(prev => prev.map(r => (r.orderId === orderId ? { ...r, ...patch } : r)));
@@ -626,12 +629,12 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
     }
   };
 
-  // Tombol "Action Semua": jalankan Action untuk semua order Shopee / iOPEN yang resinya masih kosong.
+  // Tombol "Action Semua": jalankan Action untuk semua order Shopee / iOPEN / FamiStore yang resinya masih kosong.
   // Bersamaan, satu tab per order di extension (maks autoShipConcurrency(); extension lama: satu per satu,
   // karena tiap permintaan punya timeout sendiri dan akan habis kalau mengantre).
-  const autoShipTargets = rows.filter(r => r.status !== 'success' && !r.resi.trim() && getAutoShipPlatform(r.orderNo));
+  const autoShipTargets = rows.filter(r => r.status !== 'success' && !r.resi.trim() && autoShipPlatformOf(r));
   const handleAutoShipAll = async () => {
-    const targets = autoShipTargets.map(r => ({ orderId: r.orderId, orderNo: r.orderNo, platform: getAutoShipPlatform(r.orderNo)! }));
+    const targets = autoShipTargets.map(r => ({ orderId: r.orderId, orderNo: r.orderNo, platform: autoShipPlatformOf(r)! }));
     let next = 0;
     let done = 0;
     setAutoShipAllProgress({ done, total: targets.length });
@@ -915,7 +918,7 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
         onResiKeyDown={handleResiKeyDown}
         onPaste={handlePaste}
         onRowProcess={handleRowProcess}
-        onAutoShip={(r) => handleAutoShipAction(getAutoShipPlatform(r.orderNo)!, r.orderId, r.orderNo)}
+        onAutoShip={(r) => handleAutoShipAction(autoShipPlatformOf(r)!, r.orderId, r.orderNo)}
         autoShipIds={autoShipIds}
         autoShipCount={autoShipTargets.length}
         onAutoShipAll={handleAutoShipAll}
@@ -1103,7 +1106,7 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
                 onClick={handleAutoShipAll}
                 disabled={!!autoShipAllProgress || autoShipTargets.length === 0}
                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[#ee4d2d] hover:bg-[#d73211] text-white text-[12.5px] font-['Space_Grotesk'] font-semibold rounded-lg shadow-xs transition-all duration-200 cursor-pointer active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100"
-                title="Jalankan Action (Shopee 安排出貨 / iOPEN Mall 取寄件編號) untuk semua order yang Nomor Resi-nya masih kosong"
+                title="Jalankan Action (Shopee 安排出貨 / iOPEN Mall dan FamiStore 取寄件編號) untuk semua order yang Nomor Resi-nya masih kosong"
               >
                 {autoShipAllProgress ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Zap className="w-3.5 h-3.5" />}
                 {autoShipAllProgress
@@ -1179,9 +1182,8 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
                     const isSelected = selectedIds.has(row.orderId);
                     const resolvedPlat = getResolvedPlatform(row.order);
                     const resolvedChan = getResolvedChannel(row.order);
-                    const autoShipPlatform = getAutoShipPlatform(row.orderNo);
+                    const autoShipPlatform = autoShipPlatformOf(row);
                     const printSection = row.status !== 'success' ? getPrintSection(row.orderNo, row.resi, resolvedPlat) : null;
-                    const isFamiStore = isFamiStoreOrder(row.orderNo, resolvedPlat);
 
                     return (
                       <React.Fragment key={row.orderId || i}>
@@ -1440,22 +1442,10 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
                               <button
                                 onClick={() => handleAutoShipAction(autoShipPlatform, row.orderId, row.orderNo)}
                                 disabled={row.status === 'success' || !row.orderNo.trim() || autoShipIds.has(row.orderId)}
-                                className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-[11.5px] font-semibold text-white rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${autoShipPlatform === 'shopee' ? 'bg-[#ee4d2d] hover:bg-[#d73211]' : 'bg-[#0b5a36] hover:bg-[#08452a]'}`}
+                                className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-[11.5px] font-semibold text-white rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${autoShipPlatform === 'shopee' ? 'bg-[#ee4d2d] hover:bg-[#d73211]' : autoShipPlatform === 'famistore' ? 'bg-[#2c8a28] hover:bg-[#236f20]' : 'bg-[#0b5a36] hover:bg-[#08452a]'}`}
                                 title={`${AUTO_SHIP_LABELS[autoShipPlatform].action} otomatis di ${AUTO_SHIP_LABELS[autoShipPlatform].site} lalu isi Nomor Resi`}
                               >
                                 {autoShipIds.has(row.orderId) ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Zap className="w-3.5 h-3.5" />}
-                                Action
-                              </button>
-                            )}
-                            {isFamiStore && !autoShipPlatform && (
-                              // Action FamiStore (好賣+) belum dibuat: tombol saja, belum berfungsi
-                              <button
-                                type="button"
-                                aria-disabled="true"
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11.5px] font-semibold text-white rounded-lg bg-[#3aa935] opacity-60 cursor-not-allowed"
-                                title="Action FamiStore belum tersedia"
-                              >
-                                <Zap className="w-3.5 h-3.5" />
                                 Action
                               </button>
                             )}

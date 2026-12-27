@@ -2,7 +2,7 @@
 // Jalankan: npx tsx scripts/test-order-form.ts
 import assert from 'node:assert/strict';
 import { buyerHistory, buyerNotes, buyerRecord, findBuyers, pastBuyers, phoneDigits } from '../src/lib/order-buyers';
-import { findSameOrderNumber, formProblems, orderOutcome, partnerCommission, reservedStock, stockLabel, willOrderIopen } from '../src/lib/order-form';
+import { findSameOrderNumber, formProblems, orderOutcome, partnerCommission, reservedStock, stockLabel, willOrderAt } from '../src/lib/order-form';
 import { isValidOrderPhone } from '../src/lib/order-data';
 import { buildPendingQueue } from '../src/lib/sales-queue';
 
@@ -128,7 +128,10 @@ test('label stok: jatah dan PO', () => {
 });
 test('Auto iOPEN hanya disebut kalau saklarnya nyala dan datanya cocok', () => {
   const o = so('baru', '2026-12-19');
-  assert.deepEqual([willOrderIopen(o, true), willOrderIopen(o, false), willOrderIopen({ ...o, orderNumber: '5' }, true), willOrderIopen({ ...o, pickupLogistics: 'FamilyMart' }, true), willOrderIopen({ ...o, isDraft: true }, true)], [true, false, false, false, false]);
+  const at = (x: any, iopen = true, famistore = true) => willOrderAt({ ...o, ...x }, { iopen, famistore });
+  assert.deepEqual([at({}), at({}, false), at({ orderNumber: '5' }), at({ pickupLogistics: 'FamilyMart' }), at({ isDraft: true })], ['iOPEN', '', '', '', '']);
+  const fami = { pickupLogistics: 'FamilyMart', platformOrder: 'FamiStore' };
+  assert.deepEqual([at(fami), at(fami, true, false), at({ ...fami, orderNumber: 'L26C2709N6' })], ['FamiStore', '', '']);
 });
 test('komisi reseller: persen, nominal, dan barang ko-produksi', () => {
   const items = [{ bookId: 'a', lineTotal: 30000 }, { bookId: 'b', lineTotal: 10000 }];

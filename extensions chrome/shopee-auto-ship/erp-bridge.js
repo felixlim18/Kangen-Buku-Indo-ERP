@@ -9,7 +9,9 @@ document.documentElement.dataset.kbiShopeeImport = '2'; // tarik order 待出貨
 
 document.documentElement.dataset.kbiIopenOrder = '1'; // Auto Order iOPEN Mall untuk SO 7-Eleven COD (iopen-order-bg.js)
 
-const FORWARDED = ['AUTO_SHIP', 'PRINT_LABELS', 'SHOPEE_PAYMENT', 'IOPEN_PAYMENT', 'FAMILYMART_PAYMENT', 'SHOPEE_IMPORT', 'SHOPEE_IMPORT_CANCEL', 'IOPEN_ORDER', 'IOPEN_ORDER_PENDING', 'IOPEN_ORDER_ACK'];
+document.documentElement.dataset.kbiFamistoreOrder = '1'; // order FamiStore 好賣+ (大量匯入訂單) + 取寄件編號 (famistore-order-bg.js)
+
+const FORWARDED = ['AUTO_SHIP', 'PRINT_LABELS', 'SHOPEE_PAYMENT', 'IOPEN_PAYMENT', 'FAMILYMART_PAYMENT', 'SHOPEE_IMPORT', 'SHOPEE_IMPORT_CANCEL', 'IOPEN_ORDER', 'IOPEN_ORDER_PENDING', 'IOPEN_ORDER_ACK', 'FAMI_STORE', 'FAMI_ORDER', 'FAMI_ORDER_PENDING', 'FAMI_ORDER_ACK'];
 
 window.addEventListener('message', (event) => {
   if (event.source !== window) return;

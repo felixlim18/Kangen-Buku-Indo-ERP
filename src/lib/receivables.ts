@@ -67,8 +67,8 @@ export const fromManual = (id: string, m: any): Receivable => ({
 export const leftOf = (r: Pick<Receivable, 'total' | 'paid' | 'off'>): number => r.total - r.paid - r.off;
 export const isOpen = (r: Receivable): boolean => leftOf(r) > ROUNDING;
 
-/** Situs tempat pelunasan order ini bisa dicek. Shopee dan iOPEN dari nomor order, FamilyMart dari nomor resi. */
-export const siteOf = (r: Receivable): PaymentPlatform | null => (r.source === 'so' ? getAutoShipPlatform(r.orderNo) || (r.fmResi ? 'familymart' : null) : null);
+/** Situs tempat pelunasan order ini bisa dicek. Shopee dan iOPEN dari nomor order, FamilyMart (juga FamiStore) dari nomor resi. */
+export const siteOf = (r: Receivable): PaymentPlatform | null => (r.source === 'so' ? (getAutoShipPlatform(r.orderNo) as PaymentPlatform | null) || (r.fmResi ? 'familymart' : null) : null);
 export const SITE: Record<PaymentPlatform, string> = { shopee: 'Shopee', iopen: 'iOPEN', familymart: 'FamilyMart' };
 
 /**

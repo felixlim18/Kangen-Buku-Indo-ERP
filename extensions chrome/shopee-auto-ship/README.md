@@ -1,7 +1,7 @@
 # KBI Auto 出貨 (Shopee & iOPEN Mall)
 
 Extension Chrome untuk tombol **Action**, **Action Semua**, dan **Print Resi** di modal *Proses Massal Pesanan Dikemas*
-(baris platform **Shopee** dan **IopenMall**). Nomor resi yang didapat otomatis masuk kolom Nomor Resi dan tersimpan.
+(baris platform **Shopee**, **IopenMall**, dan **FamiStore**). Nomor resi yang didapat otomatis masuk kolom Nomor Resi dan tersimpan.
 
 ## Action Semua: 3 tab sekaligus, tanpa refresh
 Maks **3 order sekaligus per platform**, masing-masing di **tab kerja sendiri** (latar belakang) yang dipakai ulang:
@@ -57,6 +57,26 @@ Cek pelunasan tetap satu per satu per platform, di tab kerja yang sama dengan Ac
 2. Klik 取寄件編號 → halaman 已成功產生寄件編號 → ambil nomor resinya.
 3. Kalau order sudah tidak ada di 待出貨 (nomor sudah pernah diambil), nomor resi dibaca dari tab 出貨中.
 
+## FamiStore 全家 好賣+ (famistore.famiport.com.tw)
+Semuanya di [famistore-order-bg.js](famistore-order-bg.js), di tab latar belakang, satu permintaan dalam satu waktu, dengan akun
+**seller** 好賣+ yang sudah login. Berlaku untuk SO dengan Platform Order "FamiStore" (order FamilyMart biasa tidak ikut).
+
+### Buat order (tombol "Buat order FamiStore", atau Auto FamiStore)
+Syarat SO: Direct Order, FamiStore, FamilyMart, COD, Pending, total NT$ 60–20.000.
+1. Toko dari Kode Toko / Alamat dicari di [peta resmi 全家](https://www.family.com.tw/Marketing/StoreMap/?v=1): 店舖號 (6 angka),
+   服務編號 (5 angka), atau nama. Nama harus cocok persis; kalau nomor dan nama di SO menunjuk toko berbeda, order tidak dibuat.
+2. ERP menyiapkan file `.xls` satu baris dengan bentuk contoh resmi 好賣+ (商品金額 = total SO, 運費金額 = 0, 常溫).
+3. Order 好賣+ dengan nomor SO yang sama dicari dulu (商品 selalu diawali nomor SO). Sudah ada dan datanya sama → dipakai, tidak
+   dibuat lagi. Datanya beda → berhenti.
+4. File dikirim ke 賣家訂單 → **大量匯入訂單**, dan 訂單編號-nya masuk ke Nomor Order SO.
+
+Kalau jawaban 好賣+ tidak jelas, order dicari lewat nomor SO dan tidak dikirim ulang; yang tetap tidak ketemu ditandai *perlu dicek*.
+**Latihan** mengerjakan langkah 1–3 saja.
+
+### Ambil resi (Action)
+Order dicari lewat 訂單編號 → 取寄件編號 kalau belum punya nomor → 寄件編號 masuk ke Nomor Resi. Nomor yang sudah kedaluwarsa tidak
+diambil ulang otomatis: lakukan 重新取號 di 好賣+.
+
 ## Print Resi (tombol di header modal)
 Mencetak label untuk order di modal yang Nomor Resi-nya sudah terisi. Dialog cetak Chrome tetap muncul:
 tekan **Print / Enter** di setiap dialog (extension tidak bisa menekan tombol itu).
@@ -69,7 +89,6 @@ tekan **Print / Enter** di setiap dialog (extension tidak bisa menekan tombol it
 6. FamiStore (全家 好賣+; hanya order dengan Platform Order "FamiStore", bukan FamilyMart):
    famistore.famiport.com.tw 賣家訂單 → klik 全部 → pencarian 訂單編號 per order → ID internal order dibaca dari checkbox kartunya
    → halaman label 列印寄件標籤 semua order itu sekaligus → ditata ulang seperti Shopee 全家 → cetak ([famistore.js](famistore.js)).
-   Tombol **Action** FamiStore di modal baru tampilan saja (belum berfungsi).
 
 Semuanya berjalan **bersamaan** di tab latar belakang di sebelah tab ERP (tidak saling menunggu).
 Tab yang dialog cetaknya siap ditampilkan; kalau ada dialog lain yang masih terbuka, tab berikutnya
@@ -142,7 +161,7 @@ dan Shopee membuat label sesuai urutan daftar (蝦皮店到店, 7-ELEVEN, 全家
 1. Buka `chrome://extensions`, aktifkan **Developer mode**.
 2. **Load unpacked** → pilih folder `extensions chrome/shopee-auto-ship`
    (kalau sudah terpasang: klik tombol reload ↻ di kartu extension).
-3. Pastikan sudah login Shopee Seller Center dan iOPEN Mall 賣家中心 di Chrome yang sama.
+3. Pastikan sudah login Shopee Seller Center, iOPEN Mall 賣家中心, dan FamiStore 好賣+ di Chrome yang sama.
 4. Refresh halaman ERP.
 
 ## Domain ERP
