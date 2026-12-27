@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import {
   ALL_GROUPS, placeAfterPayment, STAGE_GROUPS, autoKemasSkipReason, buildPendingQueue, canShipNow, countStage, getShipBlockers, groupOrders, isLateShipped, LATE_SHIPPED_DAYS,
-  matchesSearch, shippedAge,
+  matchesSearch, overtakenBy, shippedAge,
 } from '../src/lib/sales-queue';
 
 let failed = 0;
@@ -171,6 +171,54 @@ test('tujuan setelah lunas', () => {
   assert.equal(placeAfterPayment(t(), [t()], deps), 'ready');
   assert.equal(placeAfterPayment(t({ isPinned: true }), [], deps), 'hold');
   assert.equal(placeAfterPayment(t(), [so('#O', '2026-12-01', [['a', 1]]), t()], deps), 'wait');
+});
+
+const aheadOf = (orders: any[], stock: Record<string, number>) => Object.fromEntries(
+  queueOf(orders, stock).filter((e) => e.ahead).map((e) => [e.order.orderCode, e.ahead!.map((a) => `${a.order.orderCode}:${a.bookIds.join('+')}`)])
+);
+const early = (extra: any = {}) => so('#12', '2026-12-12', [['a', 1], ['c', 1]], extra);
+const late = (extra: any = {}) => so('#20', '2026-12-20', [['a', 1], ['b', 1]], extra);
+test('mendahului: buku A dan C 12 Des, A dan B 20 Des, A tinggal 1 dan C kosong', () => {
+  assert.deepEqual(result([late(), early()], { a: 1, b: 3 }), { '#12': 'wait', '#20': 'ready' });
+  assert.deepEqual(aheadOf([late(), early()], { a: 1, b: 3 }), { '#20': ['#12:a'] });
+});
+test('mendahului: A cukup untuk dua-duanya, tidak ada peringatan', () => {
+  assert.deepEqual(aheadOf([late(), early()], { a: 2, b: 3 }), {});
+});
+test('mendahului: order lebih awal yang sudah lengkap, dibatalkan, atau tidak memesan A tidak dihitung', () => {
+  assert.deepEqual(aheadOf([late(), early()], { a: 2, b: 1, c: 1 }), {});
+  assert.deepEqual(aheadOf([late(), early({ status: 'cancelled' })], { a: 1, b: 1 }), {});
+  assert.deepEqual(aheadOf([late(), early({ isDraft: true })], { a: 1, b: 1 }), {});
+  assert.deepEqual(aheadOf([late(), so('#12', '2026-12-12', [['c', 1]])], { a: 1, b: 1 }), {});
+});
+test('mendahului: order yang lebih baru tidak pernah disebut', () => {
+  const newer = so('#25', '2026-12-25', [['a', 1], ['c', 1]]);
+  assert.deepEqual(aheadOf([late(), newer], { a: 1, b: 1 }), {});
+});
+test('mendahului: hanya order yang benar-benar kehabisan yang disebut', () => {
+  const o = [so('#10', '2026-12-10', [['a', 1], ['c', 1]]), early(), late()];
+  assert.deepEqual(aheadOf(o, { a: 2, b: 1 }), { '#20': ['#12:a'] });
+  assert.deepEqual(aheadOf(o, { a: 1, b: 1 }), { '#20': ['#10:a', '#12:a'] });
+});
+test('mendahului: jumlah buku ikut dihitung', () => {
+  const two = so('#12', '2026-12-12', [['a', 2]]);
+  assert.deepEqual(aheadOf([two, late()], { a: 1, b: 1 }), { '#20': ['#12:a'] });
+});
+test('mendahului: dua order baru, stok cukup untuk satu saja', () => {
+  const o = [early(), so('#18', '2026-12-18', [['a', 1]]), late()];
+  assert.deepEqual(aheadOf(o, { a: 2, b: 1 }), { '#20': ['#12:a'] });
+});
+test('mendahului: transfer belum lunas dan buku belum cocok tetap dihitung, barang tertinggal tidak', () => {
+  assert.deepEqual(aheadOf([late(), early({ paymentMethod: 'Transfer' })], { a: 1, b: 1 }), { '#20': ['#12:a'] });
+  assert.deepEqual(aheadOf([late(), so('#12', '2026-12-12', [['a', 1], ['unknown', 1]])], { a: 1, b: 1 }), { '#20': ['#12:a'] });
+  const left = early();
+  left.items[0].markedTertinggal = true;
+  assert.deepEqual(aheadOf([late(), left], { a: 1, b: 1 }), {});
+});
+test('mendahului: Kemas sekarang menyebut order siap yang kehilangan jatahnya', () => {
+  const q = queueOf([so('#12', '2026-12-12', [['a', 1]]), late()], { a: 1, b: 1 });
+  assert.equal(q[1].group, 'wait');
+  assert.deepEqual(overtakenBy(q[1].order, q, (id) => (({ a: 1, b: 1 }) as Record<string, number>)[id] || 0).map((a) => [a.order.orderCode, a.bookIds]), [['#12', ['a']]]);
 });
 
 if (failed) { console.log(`\n${failed} gagal`); process.exit(1); }

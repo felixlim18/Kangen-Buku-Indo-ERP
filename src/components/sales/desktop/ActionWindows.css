@@ -9,7 +9,8 @@
 .dark .kbi-sd-card:has(> .kbi-sd-card__head > i[data-tone='late']) > .kbi-sd-card__head { background: rgba(180, 35, 24, .14); }
 
 /* Tombol Proses Massal di deretan atas */
-.kbi-sd-btn--tint { border-color: var(--sd-tint-line); background: var(--sd-tint); color: var(--sd-tint-ink); }
+/* Kelas ganda (.kbi-sd-btn.kbi-sd-btn--…): di hasil build, SalesDesktop.css bisa dimuat sesudah file ini */
+.kbi-sd-btn.kbi-sd-btn--tint { border-color: var(--sd-tint-line); background: var(--sd-tint); color: var(--sd-tint-ink); }
 .kbi-sd-count { margin-left: 2px; padding: 1px 7px; border-radius: 999px; background: var(--sd-tint-ink); color: #fff; font-size: 11px; font-variant-numeric: tabular-nums; }
 .dark .kbi-sd-count { color: #0f1b2b; }
 
@@ -93,11 +94,11 @@
 .kbi-sd-act .kbi-sd-note { display: block; color: var(--sd-amber); }
 .kbi-sd-act .kbi-sd-note[data-tone='bad'] { color: var(--sd-red); }
 .kbi-sd-act__books li > b[data-bad] { color: var(--sd-red); }
-.kbi-sd-btn--green { border-color: transparent; background: var(--sd-green); color: #fff; }
-.kbi-sd-btn--green:not(:disabled):hover { filter: brightness(.92); }
+.kbi-sd-btn.kbi-sd-btn--green { border-color: transparent; background: var(--sd-green); color: #fff; }
+.kbi-sd-btn.kbi-sd-btn--green:not(:disabled):hover { background: var(--sd-green); filter: brightness(.92); }
 .dark .kbi-sd-btn--green { color: #0b1f16; }
-.kbi-sd-btn--amber { border-color: transparent; background: var(--sd-amber); color: #fff; }
-.kbi-sd-btn--amber:not(:disabled):hover { filter: brightness(.92); }
+.kbi-sd-btn.kbi-sd-btn--amber { border-color: transparent; background: var(--sd-amber); color: #fff; }
+.kbi-sd-btn.kbi-sd-btn--amber:not(:disabled):hover { background: var(--sd-amber); filter: brightness(.92); }
 .dark .kbi-sd-btn--amber { color: #1f1405; }
 .kbi-sd-act__foot .kbi-sd-btn--danger { border-color: transparent; background: var(--sd-red); color: #fff; }
 .kbi-sd-act__foot .kbi-sd-btn--danger:not(:disabled):hover { background: var(--sd-red); filter: brightness(.92); }

@@ -9,7 +9,7 @@ import {
   getTimestampMs, isShippingDateFuture, parseShippingDate, shortDate,
 } from './order-dates';
 import {
-  getKemasItems, getOrderResi, getResiSource, hasUnmatchedBook, isLateShipped, shippedAge, type GroupKey, type MissingBook, type QueueEntry,
+  getKemasItems, getOrderResi, getResiSource, hasUnmatchedBook, isLateShipped, shippedAge, type GroupKey, type MissingBook, type Overtaken, type QueueEntry,
 } from './sales-queue';
 import { canUndoSplit, listText, missingData } from './split-order';
 import { isKu, isSk, isUnbilled, isWaitingReturn, startBlock, unbilledText, wrongShipTag, type TagTone } from './wrong-ship';
@@ -164,6 +164,12 @@ const waitingText = (missing: MissingBook[], titles: number): string => {
   return physical >= need ? 'stok sudah dijatah' : physical > 0 ? `stok ${physical}` : 'stok kosong';
 };
 
+/** "1 ditunggu order 12 Des", atau "2 ditunggu 3 order lebih awal" */
+const wantedText = (ahead: Overtaken[], now: number): string => {
+  const books = new Set(ahead.flatMap((a) => a.bookIds)).size;
+  return `${books} ditunggu ${ahead.length > 1 ? `${ahead.length} order lebih awal` : `order ${shortDate(getOrderDateMs(ahead[0].order), now)}`}`;
+};
+
 const iopenText = (o: SalesOrder): string => {
   const state = (o as any).iopenAutoOrder?.state;
   if (!state || state === 'done' || !isIopenManualCandidate(o)) return '';
@@ -193,6 +199,8 @@ export const rowText = ({ order: o, group, entry }: Row, { courier, unpaidTransf
   const waiting = waitingText(((group === 'wait' || group === 'transfer' || group === 'lengkapi') && entry?.missing) || [], titles);
   // Menunggu transfer dengan stok cukup: bukunya sudah disisihkan untuk pembeli ini
   const kept = group === 'transfer' && !waiting ? 'stok disisihkan' : '';
+  // Siap dikemas, tapi bukunya juga ditunggu order yang lebih awal
+  const wanted = group === 'ready' && entry?.ahead ? wantedText(entry.ahead, now) : '';
   const iopen = iopenText(o);
   const pay = payment(o, unpaidTransfer);
   const channel = o.platformChannel || o.platformOrder || '';
@@ -294,8 +302,8 @@ export const rowText = ({ order: o, group, entry }: Row, { courier, unpaidTransf
     tag: wrongShipTag(o),
     more: titles > 1 ? ` +${titles - 1} judul` : '',
     titles,
-    qty: [`${pcs} buku`, waiting || kept].filter(Boolean).join(', '),
-    qtyTone: waiting ? 'amber' : kept ? 'green' : 'soft',
+    qty: [`${pcs} buku`, waiting || kept || wanted].filter(Boolean).join(', '),
+    qtyTone: waiting || wanted ? 'amber' : kept ? 'green' : 'soft',
     buyer,
     channel,
     code: displayCode(o),

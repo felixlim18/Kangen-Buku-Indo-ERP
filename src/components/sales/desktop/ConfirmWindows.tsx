@@ -149,41 +149,30 @@ export const PreKemasWindow: React.FC<{ order: SalesOrder; cover: string; courie
 export interface KemasCheck {
   items: { bookId: string; name: string; cover: string; needed: number; stock: number }[];
   short: { name: string; needed: number; stock: number }[];
-  /** Order Pending lebih lama yang memakai buku yang sama */
-  older: { id: string; code: string; buyer: string; books: string[] }[];
 }
 
+/** Kemas biasa. Kalau bukunya ditunggu order lebih awal, yang tampil OvertakeWindow. */
 export const KemasWindow: React.FC<{
   order: SalesOrder; cover: string; courier: string; check: KemasCheck; busy: boolean; onClose: () => void; onConfirm: () => void;
-}> = ({ order, cover, courier, check, busy, onClose, onConfirm }) => {
-  const hasOlder = check.older.length > 0;
-  return (
-    <ActionWindow
-      tone="blue" icon={<Package size={19} />}
-      title={hasOlder ? 'Kemas sekarang, mendahului antrian?' : 'Kemas order ini?'}
-      sub={hasOlder ? 'Bukunya ada di rak, tapi sudah dijatah untuk order yang lebih lama.' : undefined}
-      order={order} line={lineOf(order, courier)} coverOf={() => cover} width={480} busy={busy} onClose={onClose}
-      foot={<Foot busy={busy} onClose={onClose} onConfirm={onConfirm} label="Kemas sekarang" cls="kbi-sd-btn--solid" locked={check.short.length > 0} />}
-    >
-      <ul className="kbi-sd-act__books">
-        {check.items.map((it) => (
-          <li key={it.bookId}>
-            <Cover src={it.cover} small /><span>{it.name}</span>
-            <b data-bad={it.stock < it.needed ? '' : undefined}>perlu {it.needed} · stok {it.stock}</b>
-          </li>
-        ))}
-      </ul>
-      {hasOlder && (
-        <div className="kbi-sd-note">
-          <p>Setelah dikemas, order ini bisa menunggu stok:</p>
-          <List items={check.older.map((o) => `${o.code} ${o.buyer} (${o.books.join(', ')})`)} />
-        </div>
-      )}
-      {check.short.length > 0 && (
-        <div className="kbi-sd-note" data-tone="bad">
-          <p>{check.short.map((s) => `Stok kurang: ${s.name} perlu ${s.needed}, ada ${s.stock}.`).join(' ')}</p>
-        </div>
-      )}
-    </ActionWindow>
-  );
-};
+}> = ({ order, cover, courier, check, busy, onClose, onConfirm }) => (
+  <ActionWindow
+    tone="blue" icon={<Package size={19} />}
+    title="Kemas order ini?"
+    order={order} line={lineOf(order, courier)} coverOf={() => cover} width={480} busy={busy} onClose={onClose}
+    foot={<Foot busy={busy} onClose={onClose} onConfirm={onConfirm} label="Kemas sekarang" cls="kbi-sd-btn--solid" locked={check.short.length > 0} />}
+  >
+    <ul className="kbi-sd-act__books">
+      {check.items.map((it) => (
+        <li key={it.bookId}>
+          <Cover src={it.cover} small /><span>{it.name}</span>
+          <b data-bad={it.stock < it.needed ? '' : undefined}>perlu {it.needed} · stok {it.stock}</b>
+        </li>
+      ))}
+    </ul>
+    {check.short.length > 0 && (
+      <div className="kbi-sd-note" data-tone="bad">
+        <p>{check.short.map((s) => `Stok kurang: ${s.name} perlu ${s.needed}, ada ${s.stock}.`).join(' ')}</p>
+      </div>
+    )}
+  </ActionWindow>
+);
