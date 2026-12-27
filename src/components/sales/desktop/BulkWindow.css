@@ -9,44 +9,83 @@
   box-shadow: 0 22px 60px rgba(28, 24, 14, .28);
 }
 .kbi-sd-bulk:focus { outline: none; }
-.kbi-sd-bulk .kbi-sd-bulk__head { flex: none; display: flex; align-items: center; gap: 12px; padding: 18px 18px 18px 24px; border-bottom: 1px solid var(--sd-edge); }
+.kbi-sd-bulk .kbi-sd-bulk__head { flex: none; display: flex; align-items: flex-start; gap: 12px; padding: 18px 18px 14px 26px; }
 .kbi-sd-bulk .kbi-sd-bulk__head > div { flex: 1; min-width: 0; }
-.kbi-sd-bulk .kbi-sd-bulk__head h2 { font-size: 18px; font-weight: 700; letter-spacing: -.01em; }
+.kbi-sd-bulk .kbi-sd-bulk__head h2 { font-size: 21px; line-height: 1.25; font-weight: 700; letter-spacing: -.015em; }
 .kbi-sd-bulk .kbi-sd-bulk__head p { margin-top: 2px; color: var(--sd-soft); font-size: 13.5px; }
 .kbi-sd-theme .kbi-sd-bulk__x { flex: none; width: 40px; height: 40px; border-color: transparent; color: var(--sd-ink-2); }
 
-.kbi-sd-bulk .kbi-sd-bulk__tools { flex: none; display: flex; align-items: center; gap: 8px; padding: 12px 24px; border-bottom: 1px solid var(--sd-edge); background: var(--sd-row); }
-.kbi-sd-bulk .kbi-sd-bulk__tools .kbi-sd-btn { height: 38px; border-radius: 9px; }
+.kbi-sd-bulk .kbi-sd-bulk__head .kbi-sd-bulk__x { border-radius: 12px; background: var(--sd-row); }
+.kbi-sd-bulk .kbi-sd-bulk__head .kbi-sd-bulk__x:not(:disabled):hover { background: var(--sd-hover); }
+
+.kbi-sd-bulk .kbi-sd-bulk__tools { flex: none; display: flex; align-items: center; gap: 8px; padding: 0 26px 16px; border-bottom: 1px solid var(--sd-edge); }
+.kbi-sd-bulk .kbi-sd-bulk__tools .kbi-sd-btn { height: 38px; border-radius: 10px; }
 .kbi-sd-bulk .kbi-sd-bulk__tools .kbi-sd-menu { width: 264px; }
 .kbi-sd-theme .kbi-sd-bulk__gap { flex: 1; }
 /* kbi-sd-btn--tint (ActionWindows.css) kalah urutan dari kbi-sd-btn di bundel, jadi warnanya ditulis ulang di sini */
 .kbi-sd-bulk .kbi-sd-btn--tint { border-color: var(--sd-tint-line); background: var(--sd-tint); color: var(--sd-tint-ink); }
 .kbi-sd-bulk .kbi-sd-btn--tint:not(:disabled):hover { border-color: var(--sd-solid); background: var(--sd-solid); color: #fff; }
 
-.kbi-sd-bulk .kbi-sd-bulk__scroll { flex: 1; min-height: 0; overflow: auto; }
-.kbi-sd-bulk .kbi-sd-bulk__table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 13.5px; }
+.kbi-sd-bulk .kbi-sd-bulk__scroll { flex: 1; min-height: 0; overflow: auto; padding: 0 20px 10px; background: var(--sd-row); }
+/* Tiap order satu kartu: jarak antar baris dari border-spacing, garisnya di sel */
+.kbi-sd-bulk .kbi-sd-bulk__table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0 5px; font-size: 14px; }
 .kbi-sd-bulk .kbi-sd-bulk__table th {
-  position: sticky; top: 0; z-index: 2; padding: 10px 10px; background: var(--sd-card);
-  border-bottom: 1px solid var(--sd-edge); color: var(--sd-soft); font-size: 12.5px; font-weight: 600; text-align: left; white-space: nowrap;
+  position: sticky; top: 0; z-index: 2; height: 34px; padding: 3px 11px 0; background: var(--sd-row);
+  color: var(--sd-soft); font-size: 12.5px; font-weight: 600; text-align: left; white-space: nowrap;
 }
-.kbi-sd-bulk .kbi-sd-bulk__table td { padding: 9px 10px; border-bottom: 1px solid var(--sd-rule); vertical-align: middle; min-width: 0; }
-.kbi-sd-bulk .kbi-sd-bulk__table :is(th, td):first-child { padding-left: 24px; padding-right: 0; }
-.kbi-sd-bulk .kbi-sd-bulk__table :is(th, td):last-child { padding-right: 20px; }
-.kbi-sd-bulk .kbi-sd-bulk__table input[type='checkbox'] { width: 17px; height: 17px; accent-color: var(--sd-solid); cursor: pointer; }
+.kbi-sd-bulk .kbi-sd-bulk__table td {
+  min-width: 0; padding: 4px 11px; vertical-align: middle;
+  border: solid var(--sd-edge); border-width: 1px 0; background: var(--sd-card);
+}
+.kbi-sd-bulk .kbi-sd-bulk__table :is(th, td):first-child { padding-left: 16px; padding-right: 0; }
+.kbi-sd-bulk .kbi-sd-bulk__table td:first-child { border-left-width: 1px; border-radius: 12px 0 0 12px; }
+.kbi-sd-bulk .kbi-sd-bulk__table td:last-child { border-right-width: 1px; border-radius: 0 12px 12px 0; }
+.kbi-sd-bulk .kbi-sd-bulk__table tbody tr:hover td { border-color: var(--sd-pile); }
+.kbi-sd-bulk .kbi-sd-bulk__table input[type='checkbox'] { display: block; width: 18px; height: 18px; accent-color: var(--sd-solid); cursor: pointer; }
 .kbi-sd-bulk .kbi-sd-bulk__table input[type='checkbox']:disabled { opacity: .35; cursor: default; }
+.dark .kbi-sd-bulk .kbi-sd-bulk__table input[type='checkbox'] { color-scheme: dark; }
 .kbi-sd-bulk .kbi-sd-bulk__table td > :is(b, span) { display: block; }
 .kbi-sd-bulk .kbi-sd-bulk__table b { font-weight: 600; }
 .kbi-sd-bulk .kbi-sd-bulk__soft { color: var(--sd-soft); font-size: 12.5px; }
-.kbi-sd-bulk tr[data-state='on'] td { background: var(--sd-tint); }
-.kbi-sd-bulk tr[data-state='success'] td { background: #f1f9f4; }
-.kbi-sd-bulk tr[data-state='error'] td { background: #fdf3f1; }
-.dark .kbi-sd-bulk tr[data-state='success'] td { background: rgba(111, 207, 159, .08); }
-.dark .kbi-sd-bulk tr[data-state='error'] td { background: rgba(247, 141, 131, .08); }
-.kbi-sd-bulk .kbi-sd-bulk__empty { padding: 48px 24px; text-align: center; color: var(--sd-soft); }
+.kbi-sd-bulk .kbi-sd-bulk__table tr[data-state='on'] td { border-color: #a9c3e4; background: var(--sd-tint); }
+.kbi-sd-bulk .kbi-sd-bulk__table tr[data-state='success'] td { border-color: #cfe8d9; background: #f1f9f4; }
+.kbi-sd-bulk .kbi-sd-bulk__table tr[data-state='error'] td { border-color: #f1c9c4; background: #fdf3f1; }
+.dark .kbi-sd-bulk .kbi-sd-bulk__table tr[data-state='on'] td { border-color: #3d5f8c; }
+.dark .kbi-sd-bulk .kbi-sd-bulk__table tr[data-state='success'] td { border-color: #24523b; background: #17241d; }
+.dark .kbi-sd-bulk .kbi-sd-bulk__table tr[data-state='error'] td { border-color: #5a2f2b; background: #271a19; }
+.kbi-sd-bulk .kbi-sd-bulk__table .kbi-sd-bulk__empty { padding: 48px 24px; border: 1px solid var(--sd-edge); border-radius: 12px; text-align: center; color: var(--sd-soft); }
 
-.kbi-sd-bulk .kbi-sd-bulk__book { display: flex; align-items: center; gap: 10px; min-width: 0; }
+/* Kirim lewat: ikon berwarna per kurir */
+.kbi-sd-bulk .kbi-sd-bulk__via { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.kbi-sd-bulk .kbi-sd-bulk__via > i { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--sd-hover); color: var(--sd-soft); }
+.kbi-sd-bulk .kbi-sd-bulk__via > i[data-courier='shopee'] { background: #fdeee9; color: #b83a1b; }
+.kbi-sd-bulk .kbi-sd-bulk__via > i[data-courier='seven'] { background: #e6f4ec; color: #0c6845; }
+.kbi-sd-bulk .kbi-sd-bulk__via > i[data-courier='fami'] { background: #e6f1fa; color: #175f96; }
+.dark .kbi-sd-bulk .kbi-sd-bulk__via > i[data-courier='shopee'] { background: #3a2019; color: #f7a58d; }
+.dark .kbi-sd-bulk .kbi-sd-bulk__via > i[data-courier='seven'] { background: #17301f; color: #6fcf9f; }
+.dark .kbi-sd-bulk .kbi-sd-bulk__via > i[data-courier='fami'] { background: #172c3d; color: #86c2ee; }
+.kbi-sd-bulk .kbi-sd-bulk__via > div { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.kbi-sd-bulk .kbi-sd-bulk__via > div > :first-child { font-weight: 500; }
+
+.kbi-sd-bulk :is(.kbi-sd-bulk__c-resi, .kbi-sd-bulk__c-state) { width: 206px; }
+/* Laptop kecil: ikon kurir disembunyikan supaya nama kurir dan resi tidak terpotong */
+@media (max-width: 1180px) {
+  .kbi-sd-bulk .kbi-sd-bulk__via > i { display: none; }
+  .kbi-sd-bulk .kbi-sd-bulk__c-resi { width: 164px; }
+  .kbi-sd-bulk .kbi-sd-bulk__c-state { width: 200px; }
+  .kbi-sd-bulk .kbi-sd-bulk__table :is(th, td) { padding-left: 8px; padding-right: 8px; }
+}
+
+/* Semua judul tampil, tiap buku satu baris; totalnya di samping, atau di bawah kalau sempit */
+.kbi-sd-bulk .kbi-sd-bulk__books { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 12px; min-width: 0; }
+.kbi-sd-bulk .kbi-sd-bulk__books > div { flex: 1 1 190px; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.kbi-sd-bulk .kbi-sd-bulk__book { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .kbi-sd-bulk .kbi-sd-bulk__book > div { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.kbi-sd-bulk .kbi-sd-bulk__book .kbi-sd-cover { width: 26px; height: 37px; }
+.kbi-sd-bulk .kbi-sd-bulk__book b { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 14.5px; line-height: 1.25; overflow-wrap: anywhere; }
+.kbi-sd-bulk .kbi-sd-bulk__book .kbi-sd-cover { width: 33px; height: 46px; box-shadow: 0 2px 5px rgba(40, 32, 12, .24); }
+.kbi-sd-bulk .kbi-sd-bulk__soft[data-more] { color: var(--sd-tint-ink); font-weight: 600; }
+.kbi-sd-bulk .kbi-sd-bulk__total { flex: none; padding: 4px 11px; border-radius: 999px; background: var(--sd-tint); color: var(--sd-tint-ink); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.kbi-sd-bulk .kbi-sd-bulk__note { align-self: flex-start; max-width: 100%; padding: 2px 10px; border-radius: 999px; background: var(--sd-warn-bg); color: var(--sd-amber); font-size: 12.5px; font-weight: 500; }
 /* Ikon "i" dan kartu data pembeli (BuyerInfo.tsx) */
 .kbi-sd-bulk .kbi-sd-bulk__who { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .kbi-sd-bulk .kbi-sd-bulk__who > b { min-width: 0; }
@@ -68,22 +107,21 @@
 .kbi-sd-buyer .kbi-sd-facts dd.is-soft { color: var(--sd-soft); font-weight: 400; }
 .kbi-sd-buyer .kbi-sd-facts dd small { display: block; color: var(--sd-soft); font-size: 12.5px; font-weight: 400; }
 
-/* Order 2 judul atau lebih: tiap buku satu baris, kolom lain sejajar dengan buku pertama */
-.kbi-sd-bulk .kbi-sd-bulk__book + .kbi-sd-bulk__book { margin-top: 8px; }
-.kbi-sd-bulk .kbi-sd-bulk__soft[data-more] { color: var(--sd-tint-ink); font-weight: 600; }
-.kbi-sd-bulk .kbi-sd-bulk__table .kbi-sd-bulk__total { margin: 8px 0 0 36px; padding-top: 6px; border-top: 1px solid var(--sd-rule); }
-.kbi-sd-bulk .kbi-sd-bulk__total b { color: var(--sd-ink); }
-.kbi-sd-bulk .kbi-sd-bulk__table tr[data-many] td { vertical-align: top; }
-.kbi-sd-bulk .kbi-sd-bulk__table tr[data-many] input[type='checkbox'] { margin-top: 11px; }
-.kbi-sd-bulk .kbi-sd-bulk__table tr[data-many] .kbi-sd-bulk__resi { margin-top: 2px; }
-.kbi-sd-bulk .kbi-sd-bulk__table tr[data-many] .kbi-sd-bulk__state { min-height: 30px; margin-top: 5px; }
-.kbi-sd-bulk .kbi-sd-bulk__resi { box-sizing: border-box; width: 100%; height: 36px; padding: 0 10px; font-variant-numeric: tabular-nums; }
-.kbi-sd-bulk .kbi-sd-bulk__resi:focus { outline: 2px solid var(--sd-brand); outline-offset: -1px; border-color: var(--sd-brand); }
+/* Resi kosong bergaris kuning supaya mudah ditemukan */
+.kbi-sd-bulk .kbi-sd-bulk__resi { box-sizing: border-box; width: 100%; height: 38px; padding: 0 12px; border-color: var(--sd-edge); border-radius: 10px; background: var(--sd-row); font-weight: 500; font-variant-numeric: tabular-nums; }
+.kbi-sd-bulk .kbi-sd-bulk__resi:placeholder-shown { border-color: #e0b268; background: var(--sd-card); font-weight: 400; }
+.dark .kbi-sd-bulk .kbi-sd-bulk__resi:placeholder-shown { border-color: #8a6428; }
+.kbi-sd-bulk .kbi-sd-bulk__resi:disabled { background: transparent; }
+.kbi-sd-bulk .kbi-sd-bulk__resi:focus { outline: 2px solid var(--sd-brand); outline-offset: -1px; border-color: var(--sd-brand); background: var(--sd-card); }
 
-.kbi-sd-bulk .kbi-sd-bulk__state { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
-.kbi-sd-bulk .kbi-sd-bulk__badge { flex: none; padding: 3px 9px; border-radius: 999px; background: #e6f4ec; color: var(--sd-green); font-size: 12px; font-weight: 600; white-space: nowrap; }
-.dark .kbi-sd-bulk .kbi-sd-bulk__badge { background: rgba(111, 207, 159, .14); }
-.kbi-sd-bulk .kbi-sd-bulk__small { height: 30px; padding: 0 10px; gap: 5px; border-radius: 8px; font-size: 12.5px; }
+.kbi-sd-bulk .kbi-sd-bulk__state { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 6px; min-width: 0; }
+.kbi-sd-bulk .kbi-sd-bulk__dot { flex: none; display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.kbi-sd-bulk .kbi-sd-bulk__dot > i { width: 8px; height: 8px; border-radius: 50%; background: #1f9d63; }
+.kbi-sd-bulk .kbi-sd-bulk__dot[data-tone='amber'] > i { background: #d9820f; }
+.kbi-sd-bulk .kbi-sd-bulk__done { padding: 0 10px; font-size: 13.5px; }
+.kbi-sd-bulk .kbi-sd-bulk__small { height: 34px; padding: 0 13px; gap: 5px; border-radius: 10px; font-size: 13px; }
+/* Di baris biru (dipilih), tombol dan total memakai warna kartu supaya tetap terlihat */
+.kbi-sd-bulk tr[data-state='on'] :is(.kbi-sd-bulk__small:not(:hover), .kbi-sd-bulk__total) { background: var(--sd-card); }
 .kbi-sd-bulk .kbi-sd-bulk__msg {
   display: block; max-width: 100%; min-width: 0;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 600; color: var(--sd-soft);
@@ -91,9 +129,12 @@
 .kbi-sd-bulk small.kbi-sd-bulk__msg { flex-basis: 100%; font-weight: 500; }
 .kbi-sd-bulk .kbi-sd-bulk__msg svg { display: inline; vertical-align: -2px; margin-right: 4px; }
 
-.kbi-sd-bulk .kbi-sd-bulk__foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 14px 24px; border-top: 1px solid var(--sd-edge); background: var(--sd-row); }
-.kbi-sd-bulk .kbi-sd-bulk__foot > .kbi-sd-btn { height: 40px; padding: 0 16px; border-radius: 10px; font-size: 14px; }
+.kbi-sd-bulk .kbi-sd-bulk__foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 14px 26px; border-top: 1px solid var(--sd-edge); }
+.kbi-sd-bulk .kbi-sd-bulk__foot > .kbi-sd-btn { height: 42px; padding: 0 20px; border-radius: 10px; font-size: 14px; }
 .kbi-sd-bulk .kbi-sd-bulk__info { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; color: var(--sd-soft); font-size: 13.5px; }
+.kbi-sd-bulk .kbi-sd-bulk__foot > .kbi-sd-bulk__idle { border-color: var(--sd-edge); background: var(--sd-rule); color: var(--sd-soft); opacity: 1; }
+.kbi-sd-bulk .kbi-sd-bulk__bar { flex: none; width: 120px; height: 8px; overflow: hidden; border-radius: 999px; background: var(--sd-edge); }
+.kbi-sd-bulk .kbi-sd-bulk__bar > i { display: block; height: 100%; border-radius: inherit; background: #1f9d63; transition: width .25s ease; }
 .kbi-sd-bulk .kbi-sd-bulk__info b { color: var(--sd-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
 .kbi-sd-bulk .kbi-sd-bulk__sum { display: inline-flex; gap: 12px; font-weight: 600; }
 .kbi-sd-bulk .kbi-sd-bulk__print { max-width: 460px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }

@@ -1,6 +1,6 @@
 // Jendela Proses Massal desktop: isi atau ambil resi, cetak, lalu kirim sekaligus. Semua tindakan tetap fungsi BulkProcessModal.
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowUpDown, Library, Loader2, Printer, Zap, X } from 'lucide-react';
+import { ArrowUpDown, Check, ChevronDown, Library, Loader2, Printer, Truck, Zap, X } from 'lucide-react';
 import type { SalesOrder, SalesOrderItem } from '../../../types';
 import type { PrintSection } from '../../../lib/auto-ship';
 import { getAutoShipPlatform } from '../../../lib/auto-ship';
@@ -71,7 +71,14 @@ const payText = (o: SalesOrder): string => {
   return isUnpaidTransferOrder(o) ? 'Transfer belum lunas' : 'Transfer lunas';
 };
 
-/** Lencana, tombol, atau teks di kolom Keadaan. */
+/** Warna ikon Kirim lewat, supaya paket per kurir mudah dipisah. */
+const courierTone = (name: string): string | undefined =>
+  /shopee|spx|蝦皮/i.test(name) ? 'shopee'
+    : /7.?(eleven|11)|seven/i.test(name) ? 'seven'
+    : /fami|全家/i.test(name) ? 'fami'
+    : undefined;
+
+/** Titik berwarna, teks, dan tombol di kolom Keadaan. */
 const State: React.FC<{ row: BulkRow; index: number; busyAuto: boolean; locked: boolean } & Pick<BulkWindowProps, 'onRowProcess' | 'onAutoShip'>> = ({
   row, index, busyAuto, locked, onRowProcess, onAutoShip,
 }) => {
@@ -85,7 +92,7 @@ const State: React.FC<{ row: BulkRow; index: number; busyAuto: boolean; locked: 
   let main: React.ReactNode;
   if (row.status === 'success') {
     // Tanpa tombol balik: handleRowRevert tidak membalik stok dan jurnal; balik kirim lewat layar Sales utama
-    main = <span className="kbi-sd-bulk__badge">Terkirim</span>;
+    main = <span className="kbi-sd-bulk__dot" data-tone="green"><Check size={14} aria-hidden="true" />Terkirim</span>;
   } else if (row.status === 'error') {
     main = <span className="kbi-sd-bulk__msg" data-tone="red" title={row.deskripsi}>{row.deskripsi || 'Gagal memproses'}</span>;
   } else if (row.resi.trim() && !row.orderNo.trim()) {
@@ -94,20 +101,26 @@ const State: React.FC<{ row: BulkRow; index: number; busyAuto: boolean; locked: 
   } else if (row.resi.trim()) {
     main = (
       <>
-        <span className="kbi-sd-bulk__badge">Siap dikirim</span>
-        <button type="button" className="kbi-sd-btn kbi-sd-bulk__small" onClick={() => onRowProcess(index)} disabled={locked}>Kirim</button>
+        <span className="kbi-sd-bulk__dot" data-tone="green"><i aria-hidden="true" />Siap dikirim</span>
+        <button type="button" className="kbi-sd-btn kbi-sd-btn--tint kbi-sd-bulk__small" onClick={() => onRowProcess(index)} disabled={locked}>Kirim</button>
       </>
     );
   } else if (getAutoShipPlatform(row.orderNo)) {
     main = (
       <button type="button" className="kbi-sd-btn kbi-sd-btn--tint kbi-sd-bulk__small" onClick={() => onAutoShip(row)} disabled={busyAuto || !row.orderNo.trim()}>
-        {busyAuto ? <Loader2 size={14} className="kbi-sd-spin" aria-hidden="true" /> : <Zap size={14} aria-hidden="true" />}Ambil resi
+        {busyAuto ? <Loader2 size={14} className="kbi-sd-spin" aria-hidden="true" /> : <Zap size={14} aria-hidden="true" />}Ambil<span className="sr-only"> resi</span>
       </button>
     );
   } else {
-    main = <span className="kbi-sd-bulk__msg" data-tone="amber">Isi resi manual</span>;
+    main = <span className="kbi-sd-bulk__msg">Isi manual</span>;
   }
-  return <div className="kbi-sd-bulk__state">{main}{note}</div>;
+  const noResi = row.status === 'idle' && !row.resi.trim();
+  return (
+    <div className="kbi-sd-bulk__state">
+      {noResi && <span className="kbi-sd-bulk__dot" data-tone="amber"><i aria-hidden="true" />Belum resi</span>}
+      {main}{note}
+    </div>
+  );
 };
 
 export const BulkWindow: React.FC<BulkWindowProps> = (p) => {
@@ -127,8 +140,14 @@ export const BulkWindow: React.FC<BulkWindowProps> = (p) => {
   const filledCount = rows.filter((r) => r.resi.trim()).length;
   // Saringan sama dengan handleProcess, jadi angkanya tepat jumlah order yang dikirim
   const processableCount = rows.filter((r) => selectedIds.has(r.orderId) && r.orderNo.trim() && r.resi.trim() && r.status !== 'success').length;
+  const allFilled = rows.length > 0 && filledCount === rows.length && !autoShipAllProgress;
   const printing = printingScope !== null;
   const busy = isProcessing || isSavingAll;
+  // Tulisan tombol kirim selama belum ada yang bisa dikirim, menggantikan "Kirim 0 order"
+  const sendIdle = isProcessing || processableCount > 0 ? ''
+    : rows.length > 0 && open.length === 0 ? 'Semua sudah terkirim'
+    : selectedCount > 0 ? 'Belum ada yang bisa dikirim'
+    : 'Pilih order untuk dikirim';
 
   const printItems = [
     { key: 'all', label: `Cetak semua (${printCounts.all})`, run: () => p.onPrint() },
@@ -153,7 +172,8 @@ export const BulkWindow: React.FC<BulkWindowProps> = (p) => {
           <ArrowUpDown size={16} aria-hidden="true" />Urutkan per kurir
         </button>
         <span className="kbi-sd-bulk__gap" />
-        <button
+        {allFilled && <span className="kbi-sd-bulk__dot kbi-sd-bulk__done" data-tone="green"><Check size={16} aria-hidden="true" />Semua resi sudah terisi</span>}
+        <button hidden={allFilled}
           type="button" className="kbi-sd-btn kbi-sd-btn--tint" onClick={p.onAutoShipAll} disabled={!!autoShipAllProgress || p.autoShipCount === 0}
           title="Ambil resi otomatis (Shopee 安排出貨 / iOPEN Mall 取寄件編號) untuk semua order yang resinya masih kosong"
         >
@@ -167,7 +187,8 @@ export const BulkWindow: React.FC<BulkWindowProps> = (p) => {
             title="Cetak label untuk order yang resinya sudah terisi. Tekan Print/Enter di setiap dialog cetak."
           >
             {printing ? <Loader2 size={16} className="kbi-sd-spin" aria-hidden="true" /> : <Printer size={16} aria-hidden="true" />}
-            {printing ? 'Mencetak...' : `Cetak resi (${printCounts.all}) ▾`}
+            {printing ? 'Mencetak...' : `Cetak resi (${printCounts.all})`}
+            {!printing && <ChevronDown size={15} aria-hidden="true" />}
           </button>
           {printMenu && <Menu items={printItems.map((m) => ({ ...m, run: () => { setPrintMenu(false); m.run(); } }))} />}
         </div>
@@ -176,12 +197,12 @@ export const BulkWindow: React.FC<BulkWindowProps> = (p) => {
       <div className="kbi-sd-bulk__scroll" onPaste={p.onPaste}>
         <table className="kbi-sd-bulk__table">
           <colgroup>
-            <col style={{ width: 44 }} />
+            <col style={{ width: 46 }} />
             <col style={{ width: '18%' }} />
-            <col style={{ width: '14%' }} />
-            <col style={{ width: '26%' }} />
-            <col style={{ width: '22%' }} />
-            <col style={{ width: 150 }} />
+            <col style={{ width: '15%' }} />
+            <col />
+            <col className="kbi-sd-bulk__c-resi" />
+            <col className="kbi-sd-bulk__c-state" />
           </colgroup>
           <thead>
             <tr>
@@ -208,13 +229,11 @@ export const BulkWindow: React.FC<BulkWindowProps> = (p) => {
               const pcs = list.reduce((n, it) => n + (Number(it.qty) || 0), 0);
               const many = list.length > 1;
               const note = row.customerNote && row.customerNote !== '-' ? row.customerNote : '';
-              const bookSub = [`${pcs} buku`, note].filter(Boolean).join(' · ');
-              const totalText = [`Total ${pcs} buku`, note].filter(Boolean).join(' · ');
               const code = `${displayCode(o)} · ${payText(o)}`;
               const courier = p.courierOf(row);
               const channel = p.channelOf(o);
               return (
-                <tr key={row.orderId || i} data-many={many || undefined} data-state={row.status !== 'idle' ? row.status : selectedIds.has(row.orderId) ? 'on' : undefined}>
+                <tr key={row.orderId || i} data-state={row.status !== 'idle' ? row.status : selectedIds.has(row.orderId) ? 'on' : undefined}>
                   <td>
                     <input
                       type="checkbox" aria-label={`Pilih order ${displayName(o)}`} data-checkbox-index={i}
@@ -230,33 +249,32 @@ export const BulkWindow: React.FC<BulkWindowProps> = (p) => {
                     <span className="kbi-sd-cut kbi-sd-bulk__soft" title={row.orderNo ? `${code} (${row.orderNo})` : code}>{code}</span>
                   </td>
                   <td>
-                    <span className="kbi-sd-cut" title={courier}>{courier || '-'}</span>
-                    {channel && <span className="kbi-sd-cut kbi-sd-bulk__soft" title={channel}>{channel}</span>}
+                    <div className="kbi-sd-bulk__via">
+                      <i data-courier={courierTone(courier)} aria-hidden="true"><Truck size={17} /></i>
+                      <div>
+                        <span className="kbi-sd-cut" title={courier}>{courier || '-'}</span>
+                        {channel && <span className="kbi-sd-cut kbi-sd-bulk__soft" title={channel}>{channel}</span>}
+                      </div>
+                    </div>
                   </td>
                   <td>
                     {/* Semua judul tampil, tidak diringkas jadi "+1 judul" */}
-                    {many ? (
-                      <>
+                    <div className="kbi-sd-bulk__books">
+                      <div>
                         {list.map((it, k) => (
                           <div className="kbi-sd-bulk__book" key={k}>
                             <Cover src={p.coverOf(it)} small />
                             <div>
-                              <b className="kbi-sd-cut" title={it.bookName}>{it.bookName || '-'}</b>
+                              <b title={it.bookName}>{it.bookName || '-'}</b>
                               <span className="kbi-sd-bulk__soft" data-more={Number(it.qty) > 1 || undefined}>{Number(it.qty) || 0} buku</span>
                             </div>
                           </div>
                         ))}
-                        <span className="kbi-sd-cut kbi-sd-bulk__soft kbi-sd-bulk__total" title={totalText}>Total <b>{pcs} buku</b>{note && ` · ${note}`}</span>
-                      </>
-                    ) : (
-                      <div className="kbi-sd-bulk__book">
-                        <Cover src={list[0] && p.coverOf(list[0])} small />
-                        <div>
-                          <b className="kbi-sd-cut" title={list[0]?.bookName}>{list[0]?.bookName || '-'}</b>
-                          <span className="kbi-sd-cut kbi-sd-bulk__soft" title={bookSub}>{bookSub}</span>
-                        </div>
+                        {list.length === 0 && <span className="kbi-sd-bulk__soft">-</span>}
+                        {note && <span className="kbi-sd-cut kbi-sd-bulk__note" title={note}>{note}</span>}
                       </div>
-                    )}
+                      {many && <span className="kbi-sd-bulk__total">Total {pcs} buku</span>}
+                    </div>
                   </td>
                   <td>
                     <input
@@ -280,7 +298,9 @@ export const BulkWindow: React.FC<BulkWindowProps> = (p) => {
 
       <div className="kbi-sd-bulk__foot">
         <div className="kbi-sd-bulk__info">
-          <span><b>{filledCount} dari {rows.length}</b> resi terisi · <b>{selectedCount}</b> dipilih</span>
+          <span className="kbi-sd-bulk__bar" aria-hidden="true"><i style={{ width: `${rows.length ? (filledCount / rows.length) * 100 : 0}%` }} /></span>
+          <span><b>{filledCount} dari {rows.length}</b> resi terisi</span>
+          <span><b>{selectedCount}</b> dipilih</span>
           {summary && (
             <span className="kbi-sd-bulk__sum">
               {summary.success > 0 && <span data-tone="green">✓ {summary.success} terkirim</span>}
@@ -294,11 +314,11 @@ export const BulkWindow: React.FC<BulkWindowProps> = (p) => {
           {isSavingAll && <Loader2 size={15} className="kbi-sd-spin" aria-hidden="true" />}{isSavingAll ? 'Menyimpan...' : 'Simpan resi'}
         </button>
         <button
-          type="button" className="kbi-sd-btn kbi-sd-btn--solid" onClick={p.onProcess} disabled={busy || processableCount === 0}
+          type="button" className={`kbi-sd-btn ${sendIdle ? 'kbi-sd-bulk__idle' : 'kbi-sd-btn--solid'}`} onClick={p.onProcess} disabled={busy || processableCount === 0}
           title={processableCount === 0 ? 'Centang order yang resinya sudah terisi' : selectedCount > processableCount ? `${selectedCount - processableCount} order dipilih belum punya resi` : undefined}
         >
           {isProcessing && <Loader2 size={15} className="kbi-sd-spin" aria-hidden="true" />}
-          {isProcessing ? `Mengirim ${processProgress?.current ?? 0}/${processProgress?.total ?? processableCount}` : `Kirim ${processableCount} order`}
+          {isProcessing ? `Mengirim ${processProgress?.current ?? 0}/${processProgress?.total ?? processableCount}` : sendIdle || `Kirim ${processableCount} order`}
         </button>
       </div>
     </BigWindow>
