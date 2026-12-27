@@ -114,6 +114,9 @@ export const displayName = (o: SalesOrder): string => {
   return name.toLowerCase().replace(/(^|[\s.(/-])(\p{L})/gu, (_, before, letter) => before + letter.toUpperCase());
 };
 
+/** Judul panel rincian: nama akun pembeli, atau nama pembelinya kalau akunnya kosong. */
+export const accountName = (o: SalesOrder): string => (o.customerPlatformName || '').trim() || displayName(o);
+
 export const displayCode = (o: SalesOrder): string => `#${String(o.orderCode || '').replace(/^#+/, '')}`;
 
 /** Buku yang ditampilkan: yang akan dikemas, atau semuanya kalau semua sudah ditandai tertinggal. */
@@ -349,23 +352,45 @@ export interface Fact {
   /** Teks yang disalin tombol Salin; kosong = tanpa tombol */
   copy?: string;
   strong?: boolean;
+  /** Bisa diubah langsung dengan klik dua kali; barisnya tampil walau masih kosong */
+  edit?: FactField;
 }
 
+export type FactField = 'resi' | 'orderNumber';
+
+/**
+ * Nomor yang boleh diubah langsung di panel: selama Pending, Dikemas, dan Dikirim. Batasnya sama dengan jendela lain:
+ * resi diisi owner atau staff sampai Dikemas, data order yang sudah diproses hanya diubah owner.
+ */
+export const editableFacts = ({ order: o, group }: Row, { canEdit, isOwner }: { canEdit: boolean; isOwner: boolean }): FactField[] => {
+  if (!canEdit) return [];
+  switch (group) {
+    case 'draft': case 'ready': case 'lengkapi': case 'transfer': case 'hold': case 'wait': return ['resi', 'orderNumber'];
+    case 'resi': case 'noresi': return isOwner ? ['resi', 'orderNumber'] : ['resi'];
+    case 'shipped': return isOwner ? ['resi', 'orderNumber'] : [];
+    default: return []; // Menunggu resi return punya jendelanya sendiri; sisanya sudah selesai
+  }
+};
+
 /** Data order yang sering dibutuhkan, untuk panel rincian. */
-export const orderFacts = ({ order: o, group, entry }: Row, courier: string, now?: number): Fact[] => {
+export const orderFacts = ({ order: o, group, entry }: Row, courier: string, now?: number, editable: FactField[] = []): Fact[] => {
   const resi = getOrderResi(o);
   const store = (o.pickupDetails || '').trim();
-  const account = (o.customerPlatformName || '').trim();
-  return [
-    { label: 'Nomor resi', value: resi, copy: resi, strong: true },
-    { label: 'Kirim lewat', value: [courier, store].filter(Boolean).join(', '), copy: store },
+  const buyer = (o.customerName || '').trim() ? displayName(o) : '';
+  const edit = (field: FactField) => (editable.includes(field) ? field : undefined);
+  const resiFact: Fact = { label: 'Nomor resi', value: resi, copy: resi, strong: true, edit: edit('resi') };
+  const facts: Fact[] = [
+    ...(resi ? [resiFact] : []),
+    { label: 'Nama pembeli', value: buyer, copy: buyer },
     { label: 'Telepon', value: o.phoneNumber || '', copy: o.phoneNumber },
-    { label: 'Nomor order', value: o.orderNumber || '', copy: o.orderNumber },
-    { label: 'Nama akun', value: (o.customerName || '').trim() ? account : '', copy: account },
+    { label: 'Kirim lewat', value: [courier, store].filter(Boolean).join(', '), copy: store },
+    { label: 'Nomor order', value: o.orderNumber || '', copy: o.orderNumber, edit: edit('orderNumber') },
+    ...(resi ? [] : [resiFact]), // masih kosong: tidak mendahului data pembeli
     { label: 'Tertahan', value: group === 'hold' ? holdText(o, entry, now) : '' },
     { label: 'Minta dikirim', value: group === 'hold' && entry?.hold === 'date' ? '' : askedDate(o, now) },
     { label: 'Catatan', value: (o.customerNote || '').trim() },
-  ].filter((f) => f.value);
+  ];
+  return facts.filter((f) => f.value || f.edit);
 };
 
 export interface ActionOptions {

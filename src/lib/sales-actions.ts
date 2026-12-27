@@ -24,6 +24,9 @@ export const setNeedsConfirmation = (o: SalesOrder, needed: boolean) => patchOrd
 /** date: YYYY-MM-DD, atau '' kalau pembeli tidak minta tanggal tertentu */
 export const setAskedDate = (o: SalesOrder, date: string) => patchOrder(o.id, { estimatedShippingDate: date });
 export const saveResi = (o: SalesOrder, resi: string) => patchOrder(o.id, { 'shipment.shippingNumber': sanitizeResiNumber(resi) });
+/** Nomor order juga tersimpan di dalam `shipment`, jadi keduanya diganti bersama */
+export const saveOrderNumber = (o: SalesOrder, orderNumber: string) =>
+  patchOrder(o.id, { orderNumber, ...(o.shipment ? { 'shipment.orderNumber': orderNumber } : {}) });
 
 /** Potong stok dan catat jurnal Dikirim, lalu simpan resinya. */
 export const shipOrder = async (o: SalesOrder, resi: string, shippingDate: Date, uid: string, confirmedResi?: string): Promise<void> => {

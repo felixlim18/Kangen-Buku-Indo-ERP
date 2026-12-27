@@ -358,6 +358,18 @@
 .kbi-sd-facts dt { flex: none; width: 92px; color: var(--sd-soft); font-size: 13px; }
 .kbi-sd-facts dd { flex: 1; min-width: 0; padding-block: 8px !important; font-variant-numeric: normal; overflow-wrap: anywhere; white-space: pre-line; }
 .kbi-sd-facts .is-strong { font-weight: 600; }
+.kbi-sd-panel .kbi-sd-facts dt { width: 98px; white-space: nowrap; }
+.kbi-sd-facts dd:has(.kbi-sd-factedit) { padding-block: 3px !important; }
+.kbi-sd-panel .kbi-sd-facts .is-soft { color: var(--sd-soft); }
+.kbi-sd-facts [data-edit] dd { cursor: text; }
+.kbi-sd-facts [data-edit]:hover dd { text-decoration: underline dotted var(--sd-pile); text-underline-offset: 4px; }
+.kbi-sd-factedit { display: flex; align-items: center; gap: 2px; }
+.kbi-sd-factedit input {
+  flex: 1; min-width: 0; height: 34px; padding: 0 8px; margin-left: -9px;
+  border: 1px solid var(--sd-brand); border-radius: 8px; background: var(--sd-card); color: var(--sd-ink);
+  font-family: 'Inter', system-ui, sans-serif; font-size: 14px; font-weight: 500;
+}
+.kbi-sd-factedit .kbi-sd-link { padding: 0 8px; }
 
 .kbi-sd-books { display: flex; flex-direction: column; gap: 10px; }
 .kbi-sd-books li { display: flex; align-items: center; gap: 12px; }
