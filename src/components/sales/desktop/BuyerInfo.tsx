@@ -6,7 +6,7 @@ import type { SalesOrder } from '../../../types';
 import { formatNTDShort } from '../../../lib/decimal-utils';
 import { isMarketplaceOrder } from '../../../lib/order-detail';
 import { displayName } from '../../../lib/sales-row-view';
-import { useModalEsc } from '../../../lib/use-modal-esc';
+import { useEscFirst } from '../../../lib/use-modal-esc';
 
 interface CardProps {
   order: SalesOrder;
@@ -17,7 +17,7 @@ interface CardProps {
 const Card: React.FC<CardProps & { anchor: HTMLElement; onClose: () => void }> = ({ order: o, canViewAmount, onPhoto, anchor, onClose }) => {
   const box = useRef<HTMLDivElement>(null);
   const [copied, setCopied] = useState('');
-  useModalEsc(true, onClose);
+  useEscFirst(true, onClose);
 
   // Di bawah ikon, atau di atasnya kalau di bawah tidak muat. Ditaruh di body supaya tidak terpotong daftar yang bergulir.
   useLayoutEffect(() => {
