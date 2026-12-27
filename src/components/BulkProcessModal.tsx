@@ -1278,11 +1278,13 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
                                     <span className="text-[11.5px] text-neutral-800 font-medium truncate">{getEffectiveOrderLogistics({ ...row.order, shipment: { ...row.order.shipment, shippingNumber: row.resi || row.order.shipment?.shippingNumber || '' } }, undefined, '-')}</span>
                                   </div>
 
-                                  {/* Total Belanja */}
-                                  <div className="flex flex-col">
-                                    <span className="text-[9px] font-bold text-neutral-400 uppercase tracking-widest mb-0.5">Total</span>
-                                    <span className="text-[11.5px] font-bold text-[#173a6b]">NT$ {((row.order.totalPrice || 0) / 100).toLocaleString()}</span>
-                                  </div>
+                                  {/* Total Belanja, hanya untuk akun yang boleh melihat nominal */}
+                                  {canViewAmount && (
+                                    <div className="flex flex-col">
+                                      <span className="text-[9px] font-bold text-neutral-400 uppercase tracking-widest mb-0.5">Total</span>
+                                      <span className="text-[11.5px] font-bold text-[#173a6b]">NT$ {((row.order.totalPrice || 0) / 100).toLocaleString()}</span>
+                                    </div>
+                                  )}
                                 </div>
 
                                 {/* Kode / Alamat */}
