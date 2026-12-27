@@ -22,6 +22,7 @@ import {
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './firebase';
 import { logSo, logSoWith, soSummary } from './so-activity';
+import { isIncomplete } from './order-data';
 import { planSplit, planUndoSplit, splitBase, splitCode, undoSplitBlock, type SplitPricing } from './split-order';
 import { EXTRA_PAY_REF, EXTRA_REFUND_REF, heldLines, isKu, isSk, isUnbilled, returnBlock, revertBlock, removeBlock, WRONG_SHIP_REF } from './wrong-ship';
 import { suppliesReverted, suppliesShipped } from './supplies-posting';
@@ -244,7 +245,7 @@ export async function packSalesOrderTransaction(
         throw new Error('Order is already packed or processed');
       }
 
-      if (order.needsData) {
+      if (isIncomplete(order)) {
         throw new Error(`Data order ${order.orderCode} belum dilengkapi. Lengkapi dan simpan dulu sebelum dikemas.`);
       }
 

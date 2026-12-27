@@ -2,6 +2,7 @@
 // Modul ini murni (tanpa Firebase dan React): scripts/test-order-form.ts.
 import type { BusinessPartner, SalesOrder } from '../types';
 import { isIopenOrderCandidate } from './iopen-order';
+import { isValidOrderPhone } from './order-data';
 import { parseShippingDate, shortDate } from './order-dates';
 import { commission, shareBasis } from './partner-commission';
 import { buildPendingQueue, isPendingOrder, type GroupKey, type MissingBook, type QueueDeps, type QueueEntry } from './sales-queue';
@@ -19,21 +20,13 @@ export interface Problem {
   draftOk?: boolean;
 }
 
-/** 0 + 9 angka, atau nomor luar negeri yang diawali + atau 886. */
-export const isValidOrderPhone = (raw: string): boolean => {
-  const phone = raw.trim();
-  const digits = phone.replace(/\D/g, '');
-  if (phone.startsWith('0')) return digits.length === 10;
-  return (phone.startsWith('+') || phone.startsWith('886')) && digits.length >= 7 && digits.length <= 15;
-};
-
 export interface FormValues {
   buyerType: BuyerType;
   customerName: string;
   customerPlatformName: string;
   phoneNumber: string;
   items: { bookId: string }[];
-  /** SO baru dari kirim sebagian: kurir dan tujuannya juga wajib, supaya keluar dari Perlu dilengkapi */
+  /** SO dari kirim sebagian atau salah kirim yang belum lengkap: kurir dan tujuannya juga wajib, supaya keluar dari Perlu dilengkapi */
   needsData?: boolean;
   courier?: string;
   store?: string;

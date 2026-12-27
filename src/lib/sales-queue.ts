@@ -6,12 +6,13 @@ import {
   ageDays, getCancelledDateMs, getCompletedDateMs, getOrderDateMs, getPackedDateMs, getReturnedDateMs, getShippedDateMs,
   isShippingDateFuture, parseShippingDate,
 } from './order-dates';
+import { isIncomplete } from './order-data';
 import { isWaitingReturn } from './wrong-ship';
 
 /**
  * Kelompok di daftar kerja. `draft` = draft dari Shopee/AI CS, `resi`/`noresi` = Dikemas sudah/belum ada resi.
  * `transfer` = Transfer belum lunas (dari `QueueEntry.unpaid`), hanya untuk tampilan.
- * `lengkapi` = SO baru dari kirim sebagian yang datanya belum diisi (`needsData`).
+ * `lengkapi` = SO dari kirim sebagian atau salah kirim yang datanya belum lengkap (`isIncomplete`).
  * `retur` = buku salah kirim yang resi returnnya belum diisi (-SK, disimpan sebagai Dikirim).
  */
 export type GroupKey = 'draft' | 'ready' | 'lengkapi' | 'transfer' | 'retur' | 'hold' | 'wait' | 'resi' | 'noresi' | 'shipped' | 'done' | 'back' | 'cancel';
@@ -181,7 +182,7 @@ export const buildPendingQueue = (orders: SalesOrder[], { stockOf, isUnpaidTrans
     if (missing.length > 0) return { order, group: 'wait', missing, ...unpaid };
 
     let hold: HoldKind | undefined;
-    if (order.needsData) hold = 'data';
+    if (isIncomplete(order)) hold = 'data';
     else if (order.isPinned) hold = 'pin';
     else if (isUnpaid) hold = 'transfer';
     else if (isShippingDateFuture(order.estimatedShippingDate)) hold = 'date';
@@ -254,7 +255,7 @@ const groupOf = (o: SalesOrder, entry?: QueueEntry): GroupKey => {
     case 'completed': return 'done';
     case 'returned': return 'back';
     case 'cancelled': return 'cancel';
-    default: return o.isDraft ? 'draft' : o.needsData ? 'lengkapi' : entry?.unpaid ? 'transfer' : entry?.group || 'wait';
+    default: return o.isDraft ? 'draft' : isIncomplete(o) ? 'lengkapi' : entry?.unpaid ? 'transfer' : entry?.group || 'wait';
   }
 };
 

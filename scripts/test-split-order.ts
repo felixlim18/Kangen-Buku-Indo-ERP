@@ -9,7 +9,8 @@ import { mainAction, menuActions, rowText, type Row } from '../src/lib/sales-row
 import { ongkirOpen } from '../src/lib/expense-list';
 import { fromSalesOrder, isOwing, isPaidOpen } from '../src/lib/transfer-income';
 import { relatedOrders, rootCode, unbilledText, wrongShipTag } from '../src/lib/wrong-ship';
-import { canUndoSplit, missingData, planSplit, planUndoSplit, splitCode, splitPair, splitRemoveBlock, undoSplitBlock, undoSplitText } from '../src/lib/split-order';
+import { missingData } from '../src/lib/order-data';
+import { canUndoSplit, planSplit, planUndoSplit, splitCode, splitPair, splitRemoveBlock, undoSplitBlock, undoSplitText } from '../src/lib/split-order';
 
 const book = (id: string, price: number, extra = {}) => ({ bookId: id, bookName: `Buku ${id.toUpperCase()}`, bookCover: '', qty: 1, unitPrice: price, lineTotal: price, cogsSnapshot: 0, ...extra });
 const so = (over: Partial<SalesOrder> = {}): SalesOrder => ({

@@ -2,8 +2,9 @@
 // Murni: tanpa Firebase dan React. Aturannya di wrong-ship.ts. Tes: scripts/test-wrong-ship.ts.
 import type { SalesOrder, SalesOrderItem, WrongShip, WrongShipChoice } from '../types';
 import { formatNTDShort } from './decimal-utils';
+import { isIncomplete } from './order-data';
 import { buildPendingQueue, groupOrders, type GroupKey } from './sales-queue';
-import { freeCode, isSk, isWaitingReturn, joinNames, stockChange, suffixOf, tagCode, moveBetween, wrongShipTag, type PlannedOrder, type WrongShipInput, type WrongShipPlan } from './wrong-ship';
+import { copiedBuyer, freeCode, isSk, isWaitingReturn, joinNames, stockChange, suffixOf, tagCode, moveBetween, wrongShipTag, type PlannedOrder, type WrongShipInput, type WrongShipPlan } from './wrong-ship';
 
 const n2 = (cents: number) => formatNTDShort(cents).replace('NT$ ', '');
 export const bookName = (b: { bookName: string; qty: number }) => (b.qty > 1 ? `${b.bookName} × ${b.qty}` : b.bookName);
@@ -29,6 +30,7 @@ export interface PreviewPick { choice: WrongShipChoice; pay: 'COD' | 'Transfer';
 
 /** Ke grup Pending mana SO baru ini masuk, dihitung dengan stok sesudah disimpan */
 const placeOf = (o: SalesOrder, role: 'ku' | 'bl', p: PlannedOrder, pay: PreviewPick['pay'], stock: Map<string, number>, env: PreviewEnv): string => {
+  if (isIncomplete({ ...copiedBuyer(o), status: 'draft', wrongShipOf: { id: o.id, code: o.orderCode, role } } as SalesOrder)) return 'Pending, Perlu dilengkapi';
   if (role === 'bl' && pay === 'Transfer' && p.total > 0) return 'Pending, Menunggu transfer';
   if (!env.stockOf) return 'Pending';
   const fake = { id: 'baru', orderCode: `${o.orderCode}-~`, status: 'draft', items: p.items, orderDate: new Date(), createdAt: new Date(), paymentMethod: role === 'ku' ? 'Transfer' : pay, paymentStatus: role === 'ku' ? 'paid' : 'unpaid', totalPrice: p.total } as unknown as SalesOrder;

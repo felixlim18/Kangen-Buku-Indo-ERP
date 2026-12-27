@@ -2,6 +2,7 @@
 // di toko iOPEN Mall sendiri (mall.iopenmall.tw/050497) lewat extension KBI, lalu 訂單編號 diisi ke SO.
 // Modul ini murni (tanpa Firebase) supaya aturan data bisa diuji: scripts/test-iopen-order.ts.
 
+import { isIncomplete } from './order-data';
 import { billedOnParent, isUnbilled } from './wrong-ship';
 
 export interface IopenOrderStore {
@@ -51,7 +52,7 @@ const logisticsKey = (v: unknown) => {
 export const isIopenOrderCandidate = (o: any): boolean =>
   !!o &&
   !isUnbilled(o) &&
-  !o.needsData &&
+  !isIncomplete(o) &&
   !billedOnParent(o) &&
   o.buyerType === 'langsung' &&
   logisticsKey(o.pickupLogistics) === '7eleven' &&
@@ -72,7 +73,7 @@ export const iopenOrderBlockReason = (o: any): string | null => {
   if (o.paymentMethod !== 'COD') return 'Pembayaran bukan COD';
   if (o.status && o.status !== 'draft') return 'Status SO bukan Pending';
   if (o.isDraft) return 'SO masih Draft, simpan dulu jadi Pending';
-  if (o.needsData) return 'Lengkapi datanya dulu';
+  if (isIncomplete(o)) return 'Lengkapi datanya dulu';
   return null;
 };
 

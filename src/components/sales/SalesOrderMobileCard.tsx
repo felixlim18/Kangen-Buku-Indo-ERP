@@ -21,7 +21,8 @@ import {
 import { SalesOrder, Book } from '../../types';
 import { formatDiscount, formatNTD } from '../../lib/decimal-utils';
 import { getEffectiveOrderLogistics } from '../../lib/sales-logistics-utils';
-import { canUndoSplit, missingData, listText } from '../../lib/split-order';
+import { isIncomplete, missingData } from '../../lib/order-data';
+import { canUndoSplit, listText } from '../../lib/split-order';
 import { isSk, isWaitingReturn, startBlock, unbilledText } from '../../lib/wrong-ship';
 import { WrongTag } from './wrong-ship/WrongShipPart';
 
@@ -130,7 +131,7 @@ export const SalesOrderMobileCard: React.FC<SalesOrderMobileCardProps> = React.m
     pillBg = '#f1f2f4';
     pillBorder = '#e2e8f0';
     pillLabel = 'Cancel';
-  } else if (order.needsData && !order.isDraft) {
+  } else if (isIncomplete(order) && !order.isDraft) {
     pillLabel = 'Perlu dilengkapi';
   }
 
@@ -349,7 +350,7 @@ export const SalesOrderMobileCard: React.FC<SalesOrderMobileCardProps> = React.m
             )}
           </div>
 
-          {order.needsData && isDraftLike && !order.isDraft && (
+          {isIncomplete(order) && isDraftLike && !order.isDraft && (
             <p className="text-xs font-semibold text-amber-700 dark:text-amber-400">
               {missingData(order).length ? `Belum ada ${listText(missingData(order))}` : 'Periksa datanya, lalu simpan'}
             </p>
@@ -361,7 +362,7 @@ export const SalesOrderMobileCard: React.FC<SalesOrderMobileCardProps> = React.m
             onClick={(e) => e.stopPropagation()}
           >
             {/* Primary Action Button */}
-            {isDraftLike && order.needsData && isStaffValue && onEditOrder ? (
+            {isDraftLike && isIncomplete(order) && isStaffValue && onEditOrder ? (
               <button type="button" onClick={() => onEditOrder(order)} className="flex-1 h-10 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold text-xs flex items-center justify-center active:scale-98 transition cursor-pointer">
                 <span>Lengkapi data</span>
               </button>

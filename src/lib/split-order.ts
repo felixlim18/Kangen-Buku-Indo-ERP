@@ -1,7 +1,6 @@
 // Kirim sebagian: buku yang belum bisa dikirim pindah ke SO baru, dan pembagiannya bisa dibatalkan.
 // Modul ini murni (tanpa Firebase dan React): scripts/test-split-order.ts. Yang menulis ke database ada di db-helpers.ts.
 import type { SalesOrder, SalesOrderItem } from '../types';
-import { isValidOrderPhone } from './order-form';
 import { getKemasItems, isMarketplaceOrder, isResellerOrder } from './sales-queue';
 
 export type SplitPricing = 'separate' | 'zero';
@@ -10,30 +9,6 @@ const code = (raw?: string): string => `#${String(raw || '').replace(/^#+/, '')}
 const isPending = (o: SalesOrder): boolean => !o.status || o.status === 'draft';
 const sum = (items: SalesOrderItem[]): number => items.reduce((n, it) => n + (it.lineTotal || 0), 0);
 export const listText = (words: string[]): string => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} dan ${words[words.length - 1]}`);
-
-// ===================================================================== Perlu dilengkapi
-export interface OrderData {
-  buyerType?: SalesOrder['buyerType'];
-  customerName?: string;
-  customerPlatformName?: string;
-  phoneNumber?: string;
-  pickupLogistics?: string;
-  pickupDetails?: string;
-  addressPhotoUrl?: string;
-}
-/** Data yang masih kosong di SO hasil kirim sebagian, urut seperti di form. */
-export const missingData = (o: OrderData): string[] => {
-  const no = (v?: string) => !(v || '').trim();
-  const market = o.buyerType === 'marketplace';
-  return [
-    !market && no(o.customerName) && 'nama pembeli',
-    no(o.customerPlatformName) && 'nama akun',
-    !market && !isValidOrderPhone(o.phoneNumber || '') && 'telepon',
-    !market && no(o.pickupLogistics) && 'kurir',
-    // Alamatnya boleh hanya ada di foto
-    !market && no(o.pickupDetails) && !o.addressPhotoUrl && 'toko tujuan',
-  ].filter((v): v is string => !!v);
-};
 
 /** Buku yang tidak ikut dikirim dari order ini, atau '' */
 export const leftOutText = (it: SalesOrderItem, o: SalesOrder): string =>

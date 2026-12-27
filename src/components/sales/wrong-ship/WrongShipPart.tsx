@@ -7,6 +7,7 @@ import { getTimestampMs, shortDate } from '../../../lib/order-dates';
 import { isPendingOrder } from '../../../lib/sales-queue';
 import { displayCode } from '../../../lib/sales-row-view';
 import { eventsOf, eventText, relatedOrders, wrongShipTag } from '../../../lib/wrong-ship';
+import { isIncomplete } from '../../../lib/order-data';
 import { namesOf, statusWord } from '../../../lib/wrong-ship-view';
 import type { WrongOpen } from './WrongShipSmall';
 import './WrongShip.css';
@@ -59,7 +60,7 @@ export const WrongShipPart: React.FC<WrongShipPartProps> = (props) => {
         <div className="kbi-ws-links">
           <h3>SO terkait</h3>
           {related.map((x) => (
-            <button key={x.id} type="button" onClick={() => onOpenOrder(x)}><b className="kbi-sd-num">{displayCode(x)}</b><span>{[x.id === o.parentOrderId ? 'SO induk' : x.parentOrderId === o.id ? 'Sisa kirim' : '', x.needsData && isPendingOrder(x) ? 'Perlu dilengkapi' : statusWord(x)].filter(Boolean).join(', ')}</span></button>
+            <button key={x.id} type="button" onClick={() => onOpenOrder(x)}><b className="kbi-sd-num">{displayCode(x)}</b><span>{[x.id === o.parentOrderId ? 'SO induk' : x.parentOrderId === o.id ? 'Sisa kirim' : '', isIncomplete(x) && isPendingOrder(x) ? 'Perlu dilengkapi' : statusWord(x)].filter(Boolean).join(', ')}</span></button>
           ))}
         </div>
       )}

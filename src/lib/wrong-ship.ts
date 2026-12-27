@@ -14,6 +14,16 @@ export const roleOf = (o: Maybe): Role | '' => o?.wrongShipOf?.role || '';
 export const isSk = (o: Maybe): boolean => roleOf(o) === 'sk';
 /** Buku yang benar, dikirim ulang gratis */
 export const isKu = (o: Maybe): boolean => roleOf(o) === 'ku';
+/** Data pembeli yang disalin ke SO baru. Kiriman ulang untuk pembeli Shopee tidak lewat Shopee: telepon dan alamatnya harus bisa diisi di form. */
+export const copiedBuyer = (from: SalesOrder) => {
+  const shopee = from.buyerType === 'marketplace' || (!from.buyerType && from.platformChannel === 'Shopee' && !from.phoneNumber);
+  return {
+    customerName: from.customerName || '', customerPlatformName: from.customerPlatformName || '', phoneNumber: from.phoneNumber || '',
+    pickupLogistics: from.pickupLogistics || '', pickupDetails: from.pickupDetails || '', addressPhotoUrl: from.addressPhotoUrl || '',
+    platformChannel: from.platformChannel || '', platformOrder: shopee ? '' : from.platformOrder || '', orderType: shopee ? '' : from.orderType || '',
+    buyerType: shopee ? 'langsung' as const : from.buyerType,
+  };
+};
 /** SO yang tidak pernah ditagih ke pembeli dan bukan order baru */
 export const isUnbilled = (o: Maybe): boolean => isSk(o) || isKu(o);
 /** Sisa kirim sebagian NT$ 0: uangnya sudah termasuk di SO induk */
