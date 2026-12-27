@@ -3,6 +3,7 @@
 // kbiShipOrder = urutan nomor order modal, kbiShipBooks = { nomorOrder: ['Judul', 'Judul ×2', ...] },
 // kbiShipResi = { NOMORRESI: nomorOrder }. kbiAllBooks / kbiAllResi = sama, untuk semua order yang belum selesai
 // (SHIP_BOOKS dari Sales Orders); dipakai untuk label di luar modal.
+// kbiFamiResi = { NOMORRESI: nomorOrder } dari kartu order 好賣+ sendiri (famistore.js), mengalahkan resi dari ERP.
 // Versi extension yang menata halaman ini (untuk cek apakah extension sudah di-reload): <html data-kbi-ext-version>
 document.documentElement.dataset.kbiExtVersion = chrome.runtime.getManifest().version;
 
@@ -32,11 +33,11 @@ globalThis.kbiLabels = (() => {
   async function shipData() {
     try {
       await refreshBooks();
-      const r = await chrome.storage.local.get(['kbiShipOrder', 'kbiShipBooks', 'kbiShipResi', 'kbiAllBooks', 'kbiAllResi']);
+      const r = await chrome.storage.local.get(['kbiShipOrder', 'kbiShipBooks', 'kbiShipResi', 'kbiAllBooks', 'kbiAllResi', 'kbiFamiResi']);
       return {
         order: r.kbiShipOrder || [],
         books: { ...r.kbiAllBooks, ...r.kbiShipBooks },
-        resi: { ...r.kbiAllResi, ...r.kbiShipResi },
+        resi: { ...r.kbiAllResi, ...r.kbiShipResi, ...r.kbiFamiResi },
       };
     } catch {
       return { order: [], books: {}, resi: {} };

@@ -16,16 +16,27 @@ async function waitFor(fn, timeoutMs, intervalMs = 300) {
   return null;
 }
 
-// Kartu order di halaman ini: [{ orderNo, id }]. Nomor order dibaca dari baris kepala kartu (elemen terdekat
+// Checkbox order: value = ID internal 24 heksa
+const orderBoxes = (root) => [...root.querySelectorAll('input[type=checkbox]')].filter((cb) => /^[0-9a-f]{24}$/.test(cb.value));
+
+// Nomor resi (寄件編號) di kartu order: naik dari kepala kartu selama masih di kartu yang sama (satu checkbox order)
+function resiOf(head) {
+  for (let el = head; el && orderBoxes(el).length === 1; el = el.parentElement) {
+    const resi = (text(el).match(/寄件編號\s*([A-Z0-9]+)/) || [])[1];
+    if (resi) return resi;
+  }
+  return null;
+}
+
+// Kartu order di halaman ini: [{ orderNo, id, resi }]. Nomor order dibaca dari baris kepala kartu (elemen terdekat
 // di atas checkbox yang memuat "訂單編號").
 function cards() {
-  return [...document.querySelectorAll('input[type=checkbox]')]
-    .filter((cb) => /^[0-9a-f]{24}$/.test(cb.value))
+  return orderBoxes(document)
     .map((cb) => {
       let el = cb.parentElement;
       while (el && !/訂單編號/.test(el.textContent || '')) el = el.parentElement;
       const orderNo = (text(el).match(/訂單編號\s*([A-Z0-9]+)/) || [])[1];
-      return orderNo ? { orderNo, id: cb.value } : null;
+      return orderNo ? { orderNo, id: cb.value, resi: resiOf(el) } : null;
     })
     .filter(Boolean);
 }
@@ -59,7 +70,7 @@ async function chooseOrderNoSearch() {
 
 // Cari satu order lewat 訂單編號 (isi kolom + Enter), tunggu kartunya muncul. Daftar awal sempat tampil kosong
 // ("沒有符合條件的訂單") sebelum data dimuat, jadi yang ditunggu kartu order itu sendiri; dicoba 2x.
-async function findOrderId(orderNo) {
+async function findOrder(orderNo) {
   for (let attempt = 0; attempt < 2; attempt++) {
     const input = searchInput();
     input.focus();
@@ -69,7 +80,7 @@ async function findOrderId(orderNo) {
       input.dispatchEvent(new KeyboardEvent(type, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
     }
     const card = await waitFor(() => cards().find((c) => c.orderNo === orderNo), 12000);
-    if (card) return card.id;
+    if (card) return card;
   }
   return null;
 }
@@ -82,9 +93,11 @@ async function printLabels(step) {
   await chooseAllTab();
   await chooseOrderNoSearch();
   const ids = new Map(); // nomor order -> ID internal
+  const resi = {}; // nomor resi -> nomor order
   for (const orderNo of step.orders) {
-    const id = await findOrderId(orderNo);
-    if (id) ids.set(orderNo, id);
+    const card = await findOrder(orderNo);
+    if (card) ids.set(orderNo, card.id);
+    if (card?.resi) resi[card.resi] = orderNo;
     // Kabari background tiap order (timer langkah diperpanjang, banyak order bisa makan waktu)
     chrome.runtime.sendMessage({ type: 'STEP_PROGRESS', selectedOrders: [...ids.keys()] });
   }
@@ -92,6 +105,9 @@ async function printLabels(step) {
   const found = step.orders.filter((o) => ids.has(o));
   if (found.length === 0) return 0;
   chrome.runtime.sendMessage({ type: 'STEP_PROGRESS', selectedOrders: found });
+  // QR label 好賣+ hanya memuat nomor resi, dan resi di ERP bisa salah ketik: judul buku dicocokkan lewat pasangan
+  // resi -> order dari 好賣+ sendiri (label-books.js)
+  await chrome.storage.local.set({ kbiFamiResi: resi });
   // URL yang sama dengan 更多 → 列印寄件標籤, tapi semua order sekaligus (orderIds berulang)
   const params = new URLSearchParams();
   for (const o of found) params.append('orderIds', ids.get(o));
