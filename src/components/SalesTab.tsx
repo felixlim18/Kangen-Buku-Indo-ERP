@@ -7938,6 +7938,7 @@ createPortal(
           salesOrders={orders}
           damagedRecords={damagedRecords}
           books={books}
+          canViewAmount={canViewAmount}
         />
       )}
 
