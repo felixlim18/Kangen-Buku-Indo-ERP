@@ -51,6 +51,15 @@ export interface QueueEntry {
   missing: MissingBook[];
   /** Transfer belum lunas: tampil di grup Menunggu transfer. `group` tetap hasil stoknya (jatah stok tidak berubah). */
   unpaid?: true;
+  /** Hanya di kelompok `ready`: order lebih awal yang kehabisan buku kalau order ini dikemas (lihat overtakenBy) */
+  ahead?: Overtaken[];
+}
+
+/** Order lebih awal yang bukunya terpakai oleh order yang mau dikemas. */
+export interface Overtaken {
+  order: SalesOrder;
+  /** Buku yang jadi tidak cukup untuk order itu */
+  bookIds: string[];
 }
 
 export interface QueueDeps {
@@ -95,13 +104,50 @@ export const shippedAge = (o: SalesOrder, now: number = Date.now()): number => a
 export const isLateShipped = (o: SalesOrder, now: number = Date.now()): boolean =>
   (o.status === 'shipped' || o.status === 'confirmed') && !isWaitingReturn(o) && shippedAge(o, now) > LATE_SHIPPED_DAYS;
 
+/** Jumlah per buku yang ikut dikemas. Buku yang belum cocok dengan katalog tidak dihitung. */
+const needOf = (o: SalesOrder): Map<string, number> => {
+  const need = new Map<string, number>();
+  for (const it of getKemasItems(o)) if (it.bookId !== 'unknown') need.set(it.bookId, (need.get(it.bookId) || 0) + (it.qty || 1));
+  return need;
+};
+
+/**
+ * Order Pending lebih awal yang bukunya jadi tidak cukup kalau `order` dikemas sekarang, dari yang paling lama.
+ *
+ * Contoh: 12 Des pesan A dan C, 20 Des pesan A dan B. A tinggal 1 dan C kosong, jadi order 12 Des tidak dijatah apa-apa
+ * dan order 20 Des siap dikemas. Mengemasnya menghabiskan A milik order 12 Des. Kalau A ada 2, tidak ada yang dirugikan.
+ *
+ * `queue` = hasil buildPendingQueue dari SEMUA order. Order yang sudah dijatah stok dihitung lebih dulu, sisanya untuk
+ * yang masih menunggu.
+ */
+export const overtakenBy = (order: SalesOrder, queue: QueueEntry[], stockOf: (bookId: string) => number): Overtaken[] => {
+  const at = queue.findIndex((e) => e.order.id === order.id);
+  const mine = needOf(order);
+  if (at <= 0 || !mine.size) return [];
+  const left = new Map([...mine].map(([id, qty]) => [id, stockOf(id) - qty]));
+  const hasShare = (e: QueueEntry) => e.group !== 'wait' && e.hold !== 'match';
+  const lost = new Map<string, string[]>();
+  const older = queue.slice(0, at);
+  for (const { order: o } of [...older.filter(hasShare), ...older.filter((e) => !hasShare(e))]) {
+    const short: string[] = [];
+    for (const [id, qty] of needOf(o)) {
+      if (!left.has(id)) continue;
+      if (left.get(id)! < qty) short.push(id);
+      else left.set(id, left.get(id)! - qty);
+    }
+    if (short.length) lost.set(o.id, short);
+  }
+  return older.flatMap(({ order: o }) => (lost.has(o.id) ? [{ order: o, bookIds: lost.get(o.id)! }] : []));
+};
+
 /**
  * Bagi order Pending jadi siap / tertahan / menunggu stok, dari yang paling lama.
  *
  * Penentunya stok: stok 5 dan dua order masing-masing 1 buku berarti dua-duanya siap. Stok dihitung berjalan, jadi
  * order yang siap mengurangi stok untuk order sesudahnya. Order yang tertahan (di-pin, Transfer belum lunas, tanggal
  * kirim nanti, perlu konfirmasi) tetap dijatahi stok supaya pembeli yang pesan duluan tidak kehabisan buku.
- * Order yang stoknya kurang tidak menjatah apa-apa.
+ * Order yang stoknya kurang tidak menjatah apa-apa; kalau bukunya terpakai order yang lebih baru, order baru itu mendapat
+ * `ahead` supaya bisa diperingatkan sebelum dikemas.
  *
  * Selalu panggil dengan SEMUA order, bukan hasil filter: kalau tidak, jatah order lama yang tersembunyi hilang.
  */
@@ -115,7 +161,7 @@ export const buildPendingQueue = (orders: SalesOrder[], { stockOf, isUnpaidTrans
   };
   const leftOf = (bookId: string) => left.get(bookId) ?? physicalOf(bookId);
 
-  return orders.filter(isPendingOrder).sort(byOldest).map((order): QueueEntry => {
+  const queue = orders.filter(isPendingOrder).sort(byOldest).map((order): QueueEntry => {
     const items = getKemasItems(order);
     if (items.length === 0) return { order, group: 'hold', hold: 'empty', missing: [] };
     if (hasUnmatchedBook(order)) return { order, group: 'hold', hold: 'match', missing: [] };
@@ -147,6 +193,12 @@ export const buildPendingQueue = (orders: SalesOrder[], { stockOf, isUnpaidTrans
     });
     return { order, group: hold ? 'hold' : 'ready', hold, missing: [], ...unpaid };
   });
+  for (const entry of queue) {
+    if (entry.group !== 'ready') continue;
+    const ahead = overtakenBy(entry.order, queue, physicalOf);
+    if (ahead.length) entry.ahead = ahead;
+  }
+  return queue;
 };
 
 export interface ShipBlockers {

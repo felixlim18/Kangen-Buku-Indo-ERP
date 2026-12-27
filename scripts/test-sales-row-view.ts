@@ -45,6 +45,12 @@ test('nama: huruf besar jadi biasa, akun dan Mandarin dibiarkan', () => {
   assert.equal(displayName(so({ customerName: '', customerPlatformName: 'AKUN_toko' })), 'AKUN_toko');
   assert.equal(displayCode(so()), '#S261205011');
 });
+test('siap dikemas tapi bukunya ditunggu order lebih awal', () => {
+  const old = (date: string) => ({ order: so({ id: date, orderDate: at(date) }), bookIds: ['a'] });
+  const row = (...dates: string[]): Row => ({ order: so(), group: 'ready', entry: { order: so(), group: 'ready', missing: [], ahead: dates.map(old) } });
+  assert.deepEqual([text(row('2026-12-02')).qty, text(row('2026-12-02')).qtyTone], ['1 buku, 1 ditunggu order 2 Des', 'amber']);
+  assert.equal(text(row('2026-12-02', '2026-12-03')).qty, '1 buku, 1 ditunggu 2 order lebih awal');
+});
 test('siap dikemas: tanggal, umur, judul, jumlah', () => {
   const t = text({ order: so({ items: [{ bookId: 'a', bookName: 'Laut Bercerita', qty: 2 }, { bookId: 'b', bookName: 'Pulang', qty: 1 }, { bookId: 'c', bookName: 'Hujan', qty: 1, markedTertinggal: true }] }), group: 'ready' });
   assert.deepEqual([t.title, t.more, t.qty, t.info, t.sub, t.who], ['Laut Bercerita', ' +1 judul', '3 buku', '', '', 'Pembeli Contoh, dipesan 5 Des']);

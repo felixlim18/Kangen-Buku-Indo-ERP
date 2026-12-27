@@ -16,7 +16,7 @@ import {
 import { getEffectiveOrderLogistics, sanitizeResiNumber } from '../../../lib/sales-logistics-utils';
 import {
   ALL_GROUPS, STAGE_GROUPS, buildPendingQueue, canShipNow, countStage, getKemasItems, getOrderResi, getResiSource, groupOrders,
-  hasUnmatchedBook, isLateShipped, isPendingOrder, LATE_SHIPPED_DAYS, matchesSearch, placeAfterPayment, type GroupKey, type QueueEntry, type StageKey,
+  hasUnmatchedBook, isLateShipped, isPendingOrder, LATE_SHIPPED_DAYS, matchesSearch, overtakenBy, placeAfterPayment, type GroupKey, type QueueEntry, type StageKey,
 } from '../../../lib/sales-queue';
 import { displayCode, displayName, shownItems, type ActionKey, type Row } from '../../../lib/sales-row-view';
 import { getResolvedPlatform } from '../../../lib/shipping-order';
@@ -33,6 +33,7 @@ import { SalesMoney, type SalesMoneyKind } from '../../income/SalesMoney';
 import { splitPair, splitRemoveBlock, undoSplitBlock, undoSplitText } from '../../../lib/split-order';
 import { removeBlock, returnBlock, revertBlock, tagCode } from '../../../lib/wrong-ship';
 import { WrongShipHost, type WrongOpen } from '../wrong-ship/WrongShipSmall';
+import { OvertakeAllWindow, OvertakeWindow, type OvertakeEnv, type OvertakeItem } from '../OvertakeWindow';
 
 /** Tindakan yang membuka jendela lama di SalesTab. `ship` = order yang harus dicek dulu sebelum dikirim. */
 export type OrderWindow =
@@ -131,6 +132,8 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
     const g = placeAfterPayment(o, orders, { stockOf, isUnpaidTransfer: isUnpaidTransferOrder });
     return `Order lunas, pindah ke ${GROUPS[g].title}.`;
   };
+  // Order yang mau dikemas memakai buku milik order lebih awal: satu order (Kemas) atau beberapa (Kemas semua)
+  const [overtake, setOvertake] = useState<{ items: OvertakeItem[]; safe: SalesOrder[]; all: boolean } | null>(null);
   // Jendela Salah Kirim (salah kirim, ganti, batalkan, resi return, uang selisih)
   const [wrong, setWrong] = useState<WrongOpen | null>(null);
   const [job, setJob] = useState(''); // kemajuan pekerjaan massal: "Mengemas 3/12"
@@ -261,12 +264,30 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
     if (total > 1) setJob(`${verb} ${r.done.length + r.failed.length}/${total}`);
   };
 
+  const packing = useRef<SalesOrder[]>([]); // sedang dikemas atau menunggu giliran, stoknya belum dikurangi
   const pack = (list: SalesOrder[]) => track(list, async (mine) => {
-    progress('Mengemas', mine.length)({ done: [], failed: [] });
-    const result = await inLine(() => packOrders(mine, uid, stockNow, progress('Mengemas', mine.length)));
-    justPacked.current.push(...stillPending(result.done));
-    report(result, 'dikemas', unpack);
+    packing.current.push(...mine);
+    try {
+      progress('Mengemas', mine.length)({ done: [], failed: [] });
+      const result = await inLine(() => packOrders(mine, uid, stockNow, progress('Mengemas', mine.length)));
+      justPacked.current.push(...stillPending(result.done));
+      report(result, 'dikemas', unpack);
+    } finally {
+      packing.current = packing.current.filter((o) => !mine.includes(o));
+    }
   });
+  /** Kemas, tapi tanya dulu kalau ada order lebih awal yang kehabisan buku karenanya. */
+  const askPack = (list: SalesOrder[], all = false) => {
+    // Klik cepat berturut-turut: order yang baru atau sedang dikemas sudah tidak antre, dan bukunya sudah terpakai
+    const taken = new Map<string, SalesOrder>(stillPending([...justPacked.current, ...packing.current]).map((o): [string, SalesOrder] => [o.id, o]));
+    const used = [...taken.values()].flatMap(getKemasItems);
+    const left = (bookId: string) => used.reduce((n, it) => (it.bookId === bookId ? n - it.qty : n), latest.current.stockOf(bookId));
+    const line = buildPendingQueue(latest.current.orders.filter((o) => !taken.has(o.id)), { stockOf: left, isUnpaidTransfer: isUnpaidTransferOrder });
+    const items = list.map((order) => ({ order, ahead: overtakenBy(order, line, left) })).filter((i) => i.ahead.length);
+    if (!items.length) return pack(list);
+    setToast(null);
+    setOvertake({ items, safe: list.filter((o) => !items.some((i) => i.order.id === o.id)), all });
+  };
   const unpack = (list: SalesOrder[]) => track(list, async (mine) => {
     const result = await inLine(() => undoPack(mine, uid));
     const back = new Set(result.done.map((o) => o.id));
@@ -370,7 +391,7 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
           }),
         });
       }
-      case 'pack': return pack([o]);
+      case 'pack': return askPack([o]);
       case 'getResi': return getResi([o]);
       case 'copyResi': return copy(getOrderResi(o), 'Resi');
       case 'confirm': return change(o, `Order ${name} masuk antrian`, () => setDraft(o, false), () => setDraft(o, true));
@@ -410,6 +431,7 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
   const actRef = useRef(act);
   actRef.current = act;
   const covers = useMemo(() => new Map<string, string>(books.map((b) => [b.id, b.cover || ''])), [books]);
+  const overtakeEnv: OvertakeEnv = { stockOf, purchaseOrders: props.purchaseOrders, isUnpaidTransfer: isUnpaidTransferOrder, coverOf: (id) => covers.get(id) || '' };
   const view = useMemo((): RowView => ({
     courierOf, channelColor, canEdit, canIncome, canViewAmount,
     coverOf: (o) => { const it = shownItems(o)[0]; return it?.bookCover || covers.get(it?.bookId || '') || ''; },
@@ -418,6 +440,7 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
     menu: setMenu,
   }), [courierOf, channelColor, canEdit, canIncome, canViewAmount, covers]);
 
+  const queueIndex = (o: SalesOrder) => queue.findIndex((e) => e.order.id === o.id);
   const openWrong = (next: WrongOpen) => { if (quiet()) { setToast(null); setWrong(next); } };
   /** Buka order lain dari SO terkait: di panel, atau di rincian lengkap kalau itu yang sedang terbuka atau ordernya tersaring Filter */
   const openOther = (o: SalesOrder) => {
@@ -495,7 +518,7 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
       return !find && canIncome && open ? [{ label: 'Buka Penerimaan Transfer', run: () => open('income') }] : [];
     }
     if (!canEdit || find) return [];
-    if (key === 'ready') return groups.ready.length ? [{ label: `Kemas semua (${groups.ready.length})`, run: () => pack([...groups.ready].reverse()), solid: true }] : [];
+    if (key === 'ready') return groups.ready.length ? [{ label: `Kemas semua (${groups.ready.length})`, run: () => askPack([...groups.ready].reverse(), true), solid: true }] : [];
     if (key === 'resi') {
       const list = groups.resi.filter((o) => canShipNow(o, stockOf));
       const labels = printable(groups.resi).length;
@@ -699,6 +722,19 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
         open={wrong} setOpen={setWrong} onDone={(text) => setToast({ text })} onOpenOrder={openOther}
         env={{ orders, books, stockOf: stock === 'ready' ? stockNow : null, uid, canViewAmount, canIncome }}
       />
+      {overtake && (overtake.all ? (
+        <OvertakeAllWindow
+          items={overtake.items} safe={overtake.safe} env={overtakeEnv} onClose={() => setOvertake(null)}
+          // Dari yang paling lama, sama seperti Kemas semua tanpa peringatan
+          onConfirm={(list) => { setOvertake(null); void pack([...list].sort((a, b) => queueIndex(a) - queueIndex(b))); }}
+        />
+      ) : (
+        <OvertakeWindow
+          {...overtake.items[0]} env={overtakeEnv} onClose={() => setOvertake(null)}
+          onConfirm={() => { setOvertake(null); void pack([overtake.items[0].order]); }}
+          onSplit={(older) => { if (quiet()) { setOvertake(null); props.onWindow('split', older); } }}
+        />
+      ))}
       {ask && <AskDialog key={ask.title} ask={ask} onClose={() => setAsk(null)} />}
       {toast && <Toast toast={toast} above={!!detailRow || props.windowOpen} onClose={() => setToast(null)} />}
     </div>

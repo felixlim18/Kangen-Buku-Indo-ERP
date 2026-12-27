@@ -1,0 +1,52 @@
+/* Peringatan order lebih awal: jendela Kemas, Kemas semua, dan bagian di Auto Kemas. Warna dan tombol dari SalesDesktop.css. */
+.kbi-ahead .kbi-sd-act__head p { color: var(--sd-ink-2); }
+.kbi-ahead .kbi-sd-act__head strong { color: var(--sd-ink); font-weight: 600; }
+.kbi-ahead__split { margin-right: auto; }
+
+.kbi-ahead__cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.kbi-ahead__cols > div { display: flex; flex-direction: column; gap: 12px; }
+.kbi-ahead__cols > div > :only-child { flex: 1; }
+.kbi-ahead__card { padding: 14px; border: 1px solid var(--sd-edge); border-radius: 12px; background: var(--sd-row); color: var(--sd-ink); font-size: 14px; }
+.kbi-ahead__card[data-early] { border-color: var(--sd-warn-line); background: var(--sd-warn-bg); }
+.kbi-ahead__card > h3 { margin: 0 0 8px; color: var(--sd-soft); font-size: 13px; font-weight: 600; }
+.kbi-ahead__card[data-early] > h3 { color: var(--sd-amber); }
+.kbi-ahead__who, .kbi-ahead__code { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.kbi-ahead__who { font-size: 16px; }
+.kbi-ahead__who b { font-weight: 600; overflow-wrap: anywhere; }
+.kbi-ahead__code { color: var(--sd-soft); font-size: 13px; }
+.kbi-ahead__code > :first-child { min-width: 0; overflow-wrap: anywhere; }
+:is(.kbi-ahead__who, .kbi-ahead__code) > :last-child { flex: none; }
+
+.kbi-ahead__books { display: flex; flex-direction: column; gap: 6px; }
+.kbi-ahead__card > .kbi-ahead__books { margin-top: 10px; }
+.kbi-ahead__books li { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 10px; }
+.kbi-ahead__books li[data-hit] { background: var(--sd-card); box-shadow: 0 0 0 1.5px var(--sd-amber); }
+.kbi-ahead__books li > :last-child { flex: 1; min-width: 0; }
+.kbi-ahead__books :is(b, em, small) { display: block; overflow-wrap: anywhere; }
+.kbi-ahead__books b { font-weight: 600; }
+.kbi-ahead__books em { font-size: 13px; font-style: normal; font-weight: 600; }
+.kbi-ahead__books small { color: var(--sd-soft); font-size: 13px; }
+
+.kbi-ahead__pick { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
+.kbi-ahead__pick input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--sd-amber); }
+.kbi-ahead__pick > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.kbi-ahead__pick b { display: block; font-weight: 600; }
+.kbi-ahead__pick small { display: block; color: var(--sd-ink-2); font-size: 13px; }
+.kbi-ahead__from { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--sd-warn-line); }
+.kbi-ahead__from > p { margin-bottom: 8px; color: var(--sd-amber); font-weight: 600; overflow-wrap: anywhere; }
+.kbi-ahead__safe { margin-top: 6px; }
+.kbi-ahead__safe h3 { margin: 0 0 4px; font-size: 14px; font-weight: 600; }
+.kbi-ahead__safe li { padding-inline: 0; }
+/* Di dalam jendela Auto Kemas (HP dan tablet) */
+.kbi-ahead-list { display: flex; flex-direction: column; gap: 8px; }
+
+@media (max-width: 767px) {
+  /* HP: naik dari bawah, order lebih awal di atas */
+  .kbi-sd-scrim:has(> .kbi-ahead) { padding: 0; place-items: end stretch; }
+  .kbi-sd-scrim > .kbi-sd-act.kbi-ahead { width: 100% !important; max-width: none; max-height: calc(100dvh - 24px); border-radius: 20px 20px 0 0; }
+  .kbi-ahead .kbi-sd-act__head { padding: 18px 16px 0; }
+  .kbi-ahead .kbi-sd-act__body { padding: 12px 16px; }
+  .kbi-ahead__cols { grid-template-columns: minmax(0, 1fr); }
+  .kbi-sd-scrim > .kbi-ahead .kbi-sd-act__foot { flex-wrap: wrap; padding: 12px 16px calc(16px + env(safe-area-inset-bottom, 0px)); }
+  .kbi-sd-scrim > .kbi-ahead .kbi-sd-act__foot .kbi-ahead__split { flex: 1 0 100%; }
+}

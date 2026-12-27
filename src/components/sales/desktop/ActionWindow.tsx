@@ -12,7 +12,8 @@ export interface ActionWindowProps {
   tone: WindowTone;
   icon: React.ReactNode;
   title: string;
-  sub?: string;
+  sub?: React.ReactNode;
+  className?: string;
   /** Kartu order di bawah judul */
   order?: SalesOrder;
   /** Teks kanan kartu order, mis. NT$ 320 */
@@ -40,7 +41,7 @@ export const OrderCard: React.FC<{ order: SalesOrder; line: string; amount?: str
 );
 
 export const ActionWindow: React.FC<ActionWindowProps> = ({
-  tone, icon, title, sub, order, amount, line, coverOf, width = 440, busy, onClose, foot, children,
+  tone, icon, title, sub, className = '', order, amount, line, coverOf, width = 440, busy, onClose, foot, children,
 }) => {
   useModalEsc(true, () => { if (!busy) onClose(); });
   return createPortal(
@@ -48,7 +49,7 @@ export const ActionWindow: React.FC<ActionWindowProps> = ({
       className="kbi-sd-theme kbi-sd-scrim"
       onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}
     >
-      <section className="kbi-sd-act" role="dialog" aria-modal="true" aria-labelledby="kbi-sd-act-title" style={{ width }}>
+      <section className={`kbi-sd-act ${className}`} role="dialog" aria-modal="true" aria-labelledby="kbi-sd-act-title" style={{ width }}>
         <div className="kbi-sd-act__head">
           <span className="kbi-sd-act__icon" data-tone={tone} aria-hidden="true">{icon}</span>
           <div>

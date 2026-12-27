@@ -49,7 +49,7 @@ import { confirmSalesOrderTransaction, isUnpaidTransferOrder, generateOrderCode,
 import { abandonedIds, isKu, isSk, isWaitingReturn, itemNote, leaves, removeBlock, returnBlock, revertBlock, startBlock, tagCode, billedOnParent, unbilledText } from '../lib/wrong-ship';
 import { markReturned } from '../lib/wrong-ship-posting';
 import { markOrderReturned, packOrders, revertOrder, setPinned, shipOrder, type BatchResult } from '../lib/sales-actions';
-import { autoKemasSkipReason, buildPendingQueue, getKemasItems, getOrderResi, getShipBlockers, hasUnmatchedBook, isPendingOrder, matchesSearch } from '../lib/sales-queue';
+import { autoKemasSkipReason, buildPendingQueue, getKemasItems, getOrderResi, getShipBlockers, hasUnmatchedBook, isPendingOrder, matchesSearch, overtakenBy } from '../lib/sales-queue';
 import { canUndoSplit, listText, missingData, splitPair, splitRemoveBlock, undoSplitBlock, undoSplitText, splitCode } from '../lib/split-order';
 import { revertTarget } from '../lib/sales-row-view';
 import { formatNTD, formatDiscount, formatInputWithCommas, cleanCommas } from '../lib/decimal-utils';
@@ -70,6 +70,7 @@ import { phoneDigits } from '../lib/order-buyers';
 import { displayCode } from '../lib/sales-row-view';
 import { partnerCommission } from '../lib/order-form';
 import { ShipWindow, SplitWindow } from './sales/desktop/ShipWindows';
+import { OvertakeCheck, OvertakeWindow, type OvertakeEnv, type OvertakeItem } from './sales/OvertakeWindow';
 import { InvoiceFrame, ImportWindow } from './sales/desktop/SmallWindows';
 import { CompleteWindow, DeleteWindow, KemasWindow, PickedUpWindow, PreKemasWindow, RevertWindow, ReturnWindow } from './sales/desktop/ConfirmWindows';
 import type { KemasCheck } from './sales/desktop/ConfirmWindows';
@@ -619,7 +620,9 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
   const [printingResiOrderId, setPrintingResiOrderId] = useState<string | null>(null);
   const [isAutoKemasRunning, setIsAutoKemasRunning] = useState(false);
   // Pop-up Auto Kemas: rencana (yang akan dikemas & yang dilewati), lalu hasilnya
-  const [autoKemasPlan, setAutoKemasPlan] = useState<{ toPack: SalesOrder[]; skipped: { order: SalesOrder; reason: string }[] } | null>(null);
+  const [autoKemasPlan, setAutoKemasPlan] = useState<{ toPack: SalesOrder[]; overtaking: OvertakeItem[]; skipped: { order: SalesOrder; reason: string }[] } | null>(null);
+  // Order yang mendahului order lebih awal: hanya ikut Auto Kemas kalau dicentang
+  const [autoKemasPicked, setAutoKemasPicked] = useState<string[]>([]);
   const [autoKemasResult, setAutoKemasResult] = useState<{ packed: string[]; failed: string[] } | null>(null);
 
   // Esc key listeners for modals
@@ -3022,13 +3025,15 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
   const planAutoKemas = () => {
     const queue = buildPendingQueue(orders, { stockOf, isUnpaidTransfer: isUnpaidTransferOrder });
     return {
-      toPack: queue.filter(e => e.group === 'ready').map(e => e.order),
+      toPack: queue.filter(e => e.group === 'ready' && !e.ahead).map(e => e.order),
+      overtaking: queue.flatMap(e => (e.group === 'ready' && e.ahead ? [{ order: e.order, ahead: e.ahead }] : [])),
       skipped: queue.filter(e => e.group !== 'ready').map(e => ({ order: e.order, reason: autoKemasSkipReason(e) })),
     };
   };
 
   const handleAutoKemas = () => {
     setAutoKemasResult(null);
+    setAutoKemasPicked([]);
     setAutoKemasPlan(planAutoKemas());
   };
 
@@ -3039,13 +3044,20 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
   };
 
   const runAutoKemas = async () => {
-    if (!autoKemasPlan || autoKemasPlan.toPack.length === 0) return;
+    if (!autoKemasPlan) return;
+    // Yang dicentang pindah ke "Akan dikemas", tetap dari yang terlama
+    const picked = autoKemasPlan.overtaking.filter(i => autoKemasPicked.includes(i.order.id));
+    const toPack = [...autoKemasPlan.toPack, ...picked.map(i => i.order)]
+      .sort((a, b) => getOrderDateMs(a) - getOrderDateMs(b) || (a.orderCode || '').localeCompare(b.orderCode || ''));
+    if (toPack.length === 0) return;
+    setAutoKemasPlan({ ...autoKemasPlan, toPack, overtaking: autoKemasPlan.overtaking.filter(i => !picked.includes(i)) });
+    setAutoKemasPicked([]);
     setIsAutoKemasRunning(true);
     const show = ({ done, failed }: BatchResult) => setAutoKemasResult({
       packed: done.map(o => o.orderCode),
       failed: failed.map(f => `${f.order.orderCode}: ${f.reason}`),
     });
-    show(await packOrders(autoKemasPlan.toPack, user?.uid || 'anonymous', stockOf, show));
+    show(await packOrders(toPack, user?.uid || 'anonymous', stockOf, show));
     setIsAutoKemasRunning(false);
   };
 
@@ -5521,6 +5533,19 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
     return { kemasItems, kemasBookIds, stockByBook, insufficientKemasItems, hasStockError, kemasOrderMs, olderPendingOrders };
   };
 
+  // Isi peringatan order lebih awal, dipakai jendela Kemas dan Auto Kemas
+  const overtakeEnv: OvertakeEnv = {
+    stockOf, purchaseOrders, isUnpaidTransfer: isUnpaidTransferOrder, coverOf: (id) => books.find(b => b.id === id)?.cover || '',
+  };
+  // Dihitung sekali saat jendela Kemas dibuka, supaya isinya tidak berganti selagi order sedang disimpan.
+  // Stok kurang tidak bisa dikemas sama sekali: jendela Kemas biasa yang menjelaskannya.
+  const kemasOvertake = useMemo(() => {
+    const ord = confirmingKemasOrder;
+    if (!ord) return null;
+    const queue = buildPendingQueue(orders, { stockOf, isUnpaidTransfer: isUnpaidTransferOrder });
+    return { ahead: kemasCheckOf(ord).hasStockError ? [] : overtakenBy(ord, queue, stockOf), env: overtakeEnv };
+  }, [confirmingKemasOrder]);
+
   // Hasil mentah kemasCheckOf diubah ke bentuk yang dibaca jendela Kemas desktop
   const toKemasCheck = (raw: ReturnType<typeof kemasCheckOf>): KemasCheck => ({
     items: [...raw.stockByBook.entries()].map(([bookId, b]) => {
@@ -5528,12 +5553,6 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
       return { bookId, name: b.name, cover: first?.bookCover || books.find(bk => bk.id === bookId)?.cover || '', needed: b.needed, stock: b.stock };
     }),
     short: raw.insufficientKemasItems.map(b => ({ name: b.name, needed: b.needed, stock: b.stock })),
-    older: raw.olderPendingOrders.map(o => ({
-      id: o.id,
-      code: displayCode(o),
-      buyer: o.customerName || 'Tanpa Nama',
-      books: (o.items || []).filter(it => raw.kemasBookIds.has(it.bookId) && !it.markedTertinggal && !it.markedRefund).map(it => it.bookName),
-    })),
   });
 
   // Isi tombol lanjut jendela pra-kemas, dipakai jendela lama dan desktop
@@ -8053,6 +8072,23 @@ createPortal(
                 })}
               </div>
 
+              {autoKemasPlan.overtaking.length > 0 && (
+                <div className="space-y-2">
+                  <div className="text-[11px] font-semibold text-neutral-500 dark:text-neutral-400">
+                    Mendahului order lebih awal ({autoKemasPlan.overtaking.length}). {isAutoKemasRunning || autoKemasResult ? 'Tidak ikut dikemas.' : 'Hanya ikut dikemas kalau dicentang.'}
+                  </div>
+                  <div className="kbi-sd-theme kbi-ahead-list">
+                    {autoKemasPlan.overtaking.map(item => (
+                      <OvertakeCheck
+                        key={item.order.id} item={item} env={overtakeEnv} checked={autoKemasPicked.includes(item.order.id)}
+                        disabled={isAutoKemasRunning || !!autoKemasResult}
+                        onChange={(on) => setAutoKemasPicked(prev => (on ? [...prev, item.order.id] : prev.filter(id => id !== item.order.id)))}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {autoKemasPlan.skipped.length > 0 && (
                 <details className="group">
                   <summary className="text-[11px] font-semibold text-neutral-500 dark:text-neutral-400 cursor-pointer select-none">
@@ -8084,13 +8120,13 @@ createPortal(
                 <button
                   type="button"
                   onClick={runAutoKemas}
-                  disabled={isAutoKemasRunning || autoKemasPlan.toPack.length === 0}
+                  disabled={isAutoKemasRunning || autoKemasPlan.toPack.length + autoKemasPicked.length === 0}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#6366f1] hover:bg-[#4f46e5] text-white text-[13px] font-semibold transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {isAutoKemasRunning ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Package className="h-3.5 w-3.5" />}
                   {isAutoKemasRunning
                     ? `Mengemas ${autoKemasResult ? autoKemasResult.packed.length + autoKemasResult.failed.length : 0}/${autoKemasPlan.toPack.length}...`
-                    : `Kemas ${autoKemasPlan.toPack.length} Order`}
+                    : `Kemas ${autoKemasPlan.toPack.length + autoKemasPicked.length} Order`}
                 </button>
               )}
             </div>
@@ -8100,7 +8136,13 @@ createPortal(
       )}
 
       {/* ================= MODAL: Konfirmasi Kemas Orderan ================= */}
-      {confirmingKemasOrder && (isDesktopTier ? (
+      {confirmingKemasOrder && (kemasOvertake?.ahead.length ? (
+        <OvertakeWindow
+          order={confirmingKemasOrder} ahead={kemasOvertake.ahead} env={kemasOvertake.env} busy={isKemasSubmitting}
+          onClose={() => setConfirmingKemasOrder(null)} onConfirm={handleConfirmKemas}
+          onSplit={(older) => { setConfirmingKemasOrder(null); handleOpenSplitOrderModal(older); }}
+        />
+      ) : isDesktopTier ? (
         <KemasWindow
           order={confirmingKemasOrder} cover={coverOfOrder(confirmingKemasOrder)} courier={orderCourier(confirmingKemasOrder)}
           check={toKemasCheck(kemasCheckOf(confirmingKemasOrder))} busy={isKemasSubmitting}
