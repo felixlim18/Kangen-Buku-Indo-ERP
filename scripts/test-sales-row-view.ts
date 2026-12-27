@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { formatDiscount, formatNTDShort } from '../src/lib/decimal-utils';
 import { ageDays, shortDate } from '../src/lib/order-dates';
-import { displayCode, displayName, draftIssue, mainAction, menuActions, missingText, orderFacts, orderSteps, rowText, type Row } from '../src/lib/sales-row-view';
+import { accountName, displayCode, displayName, draftIssue, editableFacts, mainAction, menuActions, missingText, orderFacts, orderSteps, rowText, type Row } from '../src/lib/sales-row-view';
 
 let failed = 0;
 const test = (name: string, fn: () => void) => {
@@ -131,10 +131,21 @@ test('panel: langkah status dan data order', () => {
   assert.deepEqual(steps(so({ status: 'cancelled', cancelledAt: at('2026-12-06') })), ['Pending 5 Des done', 'Cancel 6 Des now']);
   const order = so({ phoneNumber: '0900-000-100', pickupDetails: 'toko 870110' });
   assert.deepEqual(orderFacts({ order, group: 'ready' }, '7-Eleven', now).map((f) => [f.label, f.value, f.copy]), [
-    ['Kirim lewat', '7-Eleven, toko 870110', 'toko 870110'],
+    ['Nama pembeli', 'Pembeli Contoh', 'Pembeli Contoh'],
     ['Telepon', '0900-000-100', '0900-000-100'],
-    ['Nama akun', 'contoh.akun', 'contoh.akun'],
+    ['Kirim lewat', '7-Eleven, toko 870110', 'toko 870110'],
   ]);
+  assert.equal(accountName(order), 'contoh.akun');
+  assert.equal(accountName(so({ customerPlatformName: '' })), 'Pembeli Contoh');
+});
+test('panel: nomor yang bisa diubah langsung', () => {
+  const can = (group: Row['group'], isOwner = true, canEdit = true) => editableFacts({ order: so(), group }, { canEdit, isOwner });
+  for (const g of ['ready', 'transfer', 'hold', 'wait', 'resi', 'noresi', 'shipped'] as const) assert.deepEqual(can(g), ['resi', 'orderNumber'], g);
+  for (const g of ['retur', 'done', 'back', 'cancel'] as const) assert.deepEqual(can(g), [], g);
+  assert.deepEqual([can('wait', false), can('noresi', false), can('shipped', false), can('wait', true, false)], [['resi', 'orderNumber'], ['resi'], [], []]);
+  // Yang masih kosong tetap tampil supaya bisa diisi
+  const facts = orderFacts({ order: so({ customerPlatformName: '' }), group: 'wait' }, '', now, ['resi', 'orderNumber']);
+  assert.deepEqual(facts.map((f) => [f.label, f.value, f.edit]), [['Nama pembeli', 'Pembeli Contoh', undefined], ['Nomor order', '', 'orderNumber'], ['Nomor resi', '', 'resi']]);
 });
 test('menu ⋯ per status, dan tanpa izin edit', () => {
   const two = [{ bookId: 'a', bookName: 'A', qty: 1 }, { bookId: 'b', bookName: 'B', qty: 1 }];
