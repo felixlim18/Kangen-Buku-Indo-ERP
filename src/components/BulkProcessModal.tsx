@@ -8,7 +8,7 @@ import { db } from '../lib/firebase';
 import { useAuth } from '../lib/auth-context';
 import { useSidebar } from '../lib/sidebar-context';
 import { ImagePreviewModal } from './ui/ImagePreviewModal';
-import { useModalEsc } from '../lib/use-modal-esc';
+import { useEscFirst, useModalEsc } from '../lib/use-modal-esc';
 import { getEffectiveOrderLogistics, sanitizeResiNumber } from '../lib/sales-logistics-utils';
 import { getDefaultPlatformScore, getResolvedPlatform, getShippingPriorityScore } from '../lib/shipping-order';
 import { isPicked, lastTouch } from '../lib/packing-progress';
@@ -154,6 +154,9 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
   const latestResiRef = useRef<{ [orderId: string]: string }>({});
 
   useModalEsc(isOpen, onClose, isProcessing || isSavingAll || isReverting);
+  // Esc saat foto terbuka hanya menutup fotonya
+  const closePreview = useCallback(() => setPreviewImage(null), []);
+  useEscFirst(!!previewImage, closePreview);
 
   // Esc saat popup "Ambil dari Rak" terbuka hanya menutup popup itu. Ditangkap di
   // fase capture supaya handler Esc global (SalesTab, modal-stack) tidak ikut
@@ -880,7 +883,7 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
       {previewImage && (
         <ImagePreviewModal
           isOpen={!!previewImage}
-          onClose={() => setPreviewImage(null)}
+          onClose={closePreview}
           imageUrl={previewImage}
           title="Pratinjau"
         />

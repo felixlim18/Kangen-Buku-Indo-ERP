@@ -20,6 +20,23 @@ export function useModalEsc(isOpen: boolean, onClose: () => void, isLoading: boo
   }, [isOpen, id, isLoading]);
 }
 
+/**
+ * Esc hanya menutup lapisan ini, tidak jendela di bawahnya. Ditangkap di fase capture supaya
+ * pendengar Esc lain (SalesTab, modal-stack) tidak ikut. `onEsc` harus tetap sama antar render.
+ */
+export function useEscFirst(isOpen: boolean, onEsc: () => void) {
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' && e.key !== 'Esc') return;
+      e.stopImmediatePropagation();
+      onEsc();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [isOpen, onEsc]);
+}
+
 export const MODAL_TIERS = {
   BASE: 'z-40',
   DRAWER: 'z-[10000]',
