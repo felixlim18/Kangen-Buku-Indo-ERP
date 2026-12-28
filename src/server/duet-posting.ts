@@ -6,8 +6,9 @@
 // oleh scripts/emulator/test-duet.ts.
 import crypto from 'node:crypto';
 import type { Transaction } from 'firebase-admin/firestore';
-import { getDb, getNextJournalId, Timestamp } from './firestore-admin';
-import { adSources, all, openOngkir } from './duet-check';
+import { getNextJournalId, Timestamp } from './firestore-admin';
+import { adSources, openOngkir } from './duet-check';
+import { all, db } from './duet-data';
 import type { Kas } from '../lib/bank-kas';
 import { toLocalDateStr } from '../lib/date-utils';
 import { findAccountByRole } from '../lib/decimal-utils';
@@ -15,7 +16,6 @@ import { adBuy, BEBAN_KIND, beban, isDay, ntExact, rpText, type Monthly } from '
 import { bookDay, records, sameName, staffList, yearMonths, type Staff } from '../lib/payroll';
 import { monthName } from '../lib/report';
 
-export const db = () => getDb();
 type Acc = { code: string; name: string };
 // Sama dengan AUTO_ACCOUNTS di src/lib/journalAuto.ts
 export const ACC = { beban: { code: '5500', name: 'Beban Lain-lain' }, iklan: { code: '5300', name: 'Beban Iklan' }, ongkir: { code: '5230', name: 'Beban Ongkos Kirim' }, gaji: { code: '5120', name: 'Beban Gaji' } };
@@ -39,7 +39,7 @@ export const payLines = (acc: Acc, p: Paid) => {
 };
 
 /** Rp per NT$ 1: kurs bulan transaksinya, lalu kurs bulan ini, lalu kurs hari ini. Tidak pernah menebak. */
-async function rateFor(day: string, today: string): Promise<number> {
+export async function rateFor(day: string, today: string): Promise<number> {
   for (const ym of new Set([day.slice(0, 7), today.slice(0, 7)])) {
     const rate = Number((await db().doc(`fxRates/${ym}`).get()).data()?.rateIdrPerNtd);
     if (rate > 0) return rate;

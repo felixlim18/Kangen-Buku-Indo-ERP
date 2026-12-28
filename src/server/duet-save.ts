@@ -1,7 +1,8 @@
 // Claude Duet: menyimpan draft yang sudah disetujui, satu transaksi per draft.
+import { db } from './duet-data';
 import { Timestamp } from './firestore-admin';
 import { cancelJob, editJob, type CancelDraft, type EditDraft } from './duet-change';
-import { adJob, bebanJob, closedText, db, isClosed, journalRef, ongkirJob, salaryJob, type AdDraft, type BebanDraft, type Job, type OngkirDraft, type SalaryDraft } from './duet-posting';
+import { adJob, bebanJob, closedText, isClosed, journalRef, ongkirJob, salaryJob, type AdDraft, type BebanDraft, type Job, type OngkirDraft, type SalaryDraft } from './duet-posting';
 
 const DRAFT_HOURS = 24;
 const again = (stored: any) => `Draft ini sudah pernah disimpan, jadi tidak diulang. ${stored.hasil || `Jurnal ${stored.journalId}.`}`;

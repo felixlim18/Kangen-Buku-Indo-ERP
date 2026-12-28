@@ -7,8 +7,9 @@
 // Tanda buatan Duet dibaca dari jurnalnya (createdVia), bukan dari catatan ongkir: catatan itu tetap ada sesudah pembayarannya
 // dibatalkan, dan bisa dibayar lagi dari layar ERP.
 import { FieldValue, type DocumentSnapshot } from 'firebase-admin/firestore';
+import { db } from './duet-data';
 import { Timestamp } from './firestore-admin';
-import { ACC, ACC_KAS, assertOpen, at, checkBeban, db, journalRef, keepDraft, money, paidLine, payLines, readDay, readPaid, readSource, VIA, type Job, type Paid } from './duet-posting';
+import { ACC, ACC_KAS, assertOpen, at, checkBeban, journalRef, keepDraft, money, paidLine, payLines, readDay, readPaid, readSource, VIA, type Job, type Paid } from './duet-posting';
 import { dateOf } from '../lib/bank-kas';
 import { toLocalDateStr } from '../lib/date-utils';
 import { adBuy, BEBAN_KIND, beban, ntExact } from '../lib/expense-list';

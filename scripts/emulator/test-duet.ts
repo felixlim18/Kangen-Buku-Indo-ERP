@@ -78,7 +78,7 @@ await test('protokol: initialize, daftar alat, notifikasi, permintaan rusak', as
   assert.equal((await rpc('initialize', { protocolVersion: '1999-01-01' })).result.protocolVersion, '2025-11-25');
   const { tools } = (await rpc('tools/list')).result;
   const draft = [false, false, false], read = [true, undefined, false];
-  assert.deepEqual(tools.map((t: any) => [t.name, t.annotations.readOnlyHint, t.annotations.destructiveHint, 'run' in t]), [['cek_belum_diisi', ...read], ['daftar_ongkir', ...read], ['siapkan_beban', ...draft], ['siapkan_iklan', ...draft], ['siapkan_gaji', ...draft], ['siapkan_ongkir', ...draft], ['daftar_catatan', ...read], ['siapkan_ubah', ...draft], ['siapkan_batal', ...draft], ['simpan_draft', false, true, false]]);
+  assert.deepEqual(tools.map((t: any) => [t.name, t.annotations.readOnlyHint, t.annotations.destructiveHint, 'run' in t]), [['lihat_erp', ...read], ['cek_belum_diisi', ...read], ['daftar_ongkir', ...read], ['siapkan_beban', ...draft], ['siapkan_iklan', ...draft], ['siapkan_gaji', ...draft], ['siapkan_ongkir', ...draft], ['daftar_catatan', ...read], ['siapkan_ubah', ...draft], ['siapkan_batal', ...draft], ['simpan_draft', false, true, false]]);
   assert.equal((await post({ jsonrpc: '2.0', method: 'notifications/initialized' })).status, 202);
   assert.equal((await rpc('tools/call', { name: 'hapus_semua' })).error.code, -32602);
   assert.equal((await rpc('resources/list')).error.code, -32601);
