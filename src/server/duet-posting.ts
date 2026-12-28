@@ -1,11 +1,11 @@
-// Claude Duet, bagian mencatat: Beban Lainnya, iklan, gaji, dan ongkir.
+// Claude Duet, bagian mencatat: Beban Lainnya, iklan, gaji, dan ongkir. Mengubah dan membatalkan ada di duet-change.ts.
 //
-// Selalu dua langkah. siapkan_* hanya membuat draft (duetDrafts/{id}, tidak masuk pembukuan); simpan_draft menulis catatannya
-// beserta jurnal dalam satu transaksi. Bentuk dokumennya sama dengan saveBeban, saveAd, payOngkir (src/lib/expense-posting.ts) dan
+// Selalu dua langkah. siapkan_* hanya membuat draft (duetDrafts/{id}, tidak masuk pembukuan); simpan_draft (duet-save.ts) menulis
+// catatannya beserta jurnal dalam satu transaksi. Bentuk dokumennya sama dengan saveBeban, saveAd, payOngkir (src/lib/expense-posting.ts) dan
 // paySalary (src/lib/accounting-posting.ts). Modul itu memakai SDK klien, jadi tidak bisa dipakai di sini; kesamaannya dijaga
 // oleh scripts/emulator/test-duet.ts.
 import crypto from 'node:crypto';
-import type { DocumentReference, Transaction } from 'firebase-admin/firestore';
+import type { Transaction } from 'firebase-admin/firestore';
 import { getDb, getNextJournalId, Timestamp } from './firestore-admin';
 import { adSources, all, openOngkir } from './duet-check';
 import type { Kas } from '../lib/bank-kas';
@@ -15,22 +15,22 @@ import { adBuy, BEBAN_KIND, beban, isDay, ntExact, rpText, type Monthly } from '
 import { bookDay, records, sameName, staffList, yearMonths, type Staff } from '../lib/payroll';
 import { monthName } from '../lib/report';
 
-const db = () => getDb();
+export const db = () => getDb();
 type Acc = { code: string; name: string };
 // Sama dengan AUTO_ACCOUNTS di src/lib/journalAuto.ts
-const ACC = { beban: { code: '5500', name: 'Beban Lain-lain' }, iklan: { code: '5300', name: 'Beban Iklan' }, ongkir: { code: '5230', name: 'Beban Ongkos Kirim' }, gaji: { code: '5120', name: 'Beban Gaji' } };
-const ACC_KAS: Record<Kas, Acc> = { ntd: { code: '1101', name: 'Cash: NTD' }, idr: { code: '1102', name: 'Cash: Rupiah' } };
+export const ACC = { beban: { code: '5500', name: 'Beban Lain-lain' }, iklan: { code: '5300', name: 'Beban Iklan' }, ongkir: { code: '5230', name: 'Beban Ongkos Kirim' }, gaji: { code: '5120', name: 'Beban Gaji' } };
+export const ACC_KAS: Record<Kas, Acc> = { ntd: { code: '1101', name: 'Cash: NTD' }, idr: { code: '1102', name: 'Cash: Rupiah' } };
 // Piutang tak tertagih dicatat dari Piutang Usaha, bukan dari sini
 export const KINDS = Object.keys(BEBAN_KIND).filter((k) => k !== 'piutang');
-const DRAFT_HOURS = 24, MAX_ORDERS = 100;
+const MAX_ORDERS = 100;
 
 // ===================================================================== Uang, tanggal, kurs
 /** Jumlah yang keluar: dolar NT$ atau Rupiah utuh. kurs = Rp per NT$ 1, 0 kalau tidak dipakai. */
-interface Paid { kas: Kas; jumlah: number; kurs: number; cents: number }
-const money = (kas: Kas, n: number) => (kas === 'idr' ? rpText(n) : ntExact(Math.round(n * 100)));
-const paidLine = (p: Paid) => `Jumlah: ${money(p.kas, p.jumlah)}${p.kas === 'idr' ? `, dicatat ${ntExact(p.cents)} (kurs Rp ${p.kurs.toLocaleString('en-US', { maximumFractionDigits: 2 })})` : ''}`;
-const at = (day: string) => Timestamp.fromDate(new Date(`${day}T12:00:00`));
-const payLines = (acc: Acc, p: Paid) => {
+export interface Paid { kas: Kas; jumlah: number; kurs: number; cents: number }
+export const money = (kas: Kas, n: number) => (kas === 'idr' ? rpText(n) : ntExact(Math.round(n * 100)));
+export const paidLine = (p: Paid) => `Jumlah: ${money(p.kas, p.jumlah)}${p.kas === 'idr' ? `, dicatat ${ntExact(p.cents)} (kurs Rp ${p.kurs.toLocaleString('en-US', { maximumFractionDigits: 2 })})` : ''}`;
+export const at = (day: string) => Timestamp.fromDate(new Date(`${day}T12:00:00`));
+export const payLines = (acc: Acc, p: Paid) => {
   const cash = ACC_KAS[p.kas];
   return [
     { account: acc.name, accountCode: acc.code, debit: p.cents, credit: 0 },
@@ -50,11 +50,11 @@ async function rateFor(day: string, today: string): Promise<number> {
   } catch (e) { console.warn('Kurs tidak terbaca:', e); }
   throw new Error('Kurs belum terbaca. Coba lagi sebentar, atau catat di ERP.');
 }
-const closedText = (day: string) => `Buku ${monthName(day.slice(0, 7))} sudah ditutup, jadi tidak bisa dicatat di bulan itu.`;
-const isClosed = (data: any) => data?.status === 'Ditutup';
-const assertOpen = async (day: string) => { if (isClosed((await db().doc(`periodClosings/${day.slice(0, 7)}`).get()).data())) throw new Error(closedText(day)); };
+export const closedText = (day: string) => `Buku ${monthName(day.slice(0, 7))} sudah ditutup, jadi tidak bisa dicatat di bulan itu.`;
+export const isClosed = (data: any) => data?.status === 'Ditutup';
+export const assertOpen = async (day: string) => { if (isClosed((await db().doc(`periodClosings/${day.slice(0, 7)}`).get()).data())) throw new Error(closedText(day)); };
 
-async function readDay(v: any, today: string): Promise<string> {
+export async function readDay(v: any, today: string): Promise<string> {
   const day = String(v || today);
   if (!isDay(day) || toLocalDateStr(new Date(`${day}T12:00:00`)) !== day) throw new Error('Tanggal tidak benar. Tulis YYYY-MM-DD.');
   if (day > today) throw new Error(`Tanggal ${day} belum lewat. Hari ini ${today}.`);
@@ -66,7 +66,7 @@ const readKas = (v: any): Kas => {
   return v === 'IDR' ? 'idr' : 'ntd';
 };
 const tooFine = (n: number, unit: number) => Math.abs(n * unit - Math.round(n * unit)) > 1e-6;
-async function readPaid(a: any, day: string, today: string): Promise<Paid> {
+export async function readPaid(a: any, day: string, today: string): Promise<Paid> {
   const kas = readKas(a.mata_uang), jumlah = Number(a.jumlah);
   if (!Number.isFinite(jumlah) || jumlah <= 0) throw new Error('Jumlah harus angka lebih dari 0.');
   if (tooFine(jumlah, kas === 'idr' ? 1 : 100)) throw new Error(kas === 'idr' ? 'Rupiah harus angka bulat.' : 'NT$ paling banyak dua angka di belakang koma.');
@@ -78,19 +78,18 @@ async function readPaid(a: any, day: string, today: string): Promise<Paid> {
 }
 
 // ===================================================================== Draft
-interface BebanDraft extends Paid { jenis: 'beban'; tanggal: string; keterangan: string; kategori: string; monthlyId: string }
-interface AdDraft extends Paid { jenis: 'iklan'; tanggal: string; sumber: string; catatan: string }
+export interface BebanDraft extends Paid { jenis: 'beban'; tanggal: string; keterangan: string; kategori: string; monthlyId: string }
+export interface AdDraft extends Paid { jenis: 'iklan'; tanggal: string; sumber: string; catatan: string }
 interface SalaryRow { staff: Staff; tanggal: string; paid: Paid }
-interface SalaryDraft { jenis: 'gaji'; ym: string; kas: Kas; rows: SalaryRow[] }
-interface OngkirDraft extends Paid { jenis: 'ongkir'; tanggal: string; rows: { id: string; docNo: string; soId: string; code: string; kurir: string; cents: number }[] }
-type Draft = BebanDraft | AdDraft | SalaryDraft | OngkirDraft;
+export interface SalaryDraft { jenis: 'gaji'; ym: string; kas: Kas; rows: SalaryRow[] }
+export interface OngkirDraft extends Paid { jenis: 'ongkir'; tanggal: string; rows: { id: string; docNo: string; soId: string; code: string; kurir: string; cents: number }[] }
 
 const same = (x: string, y: string) => x.trim().toLowerCase() === y.trim().toLowerCase();
 const twinText = (list: string[]) => (list.length ? [`PERINGATAN, mungkin sudah pernah dicatat: ${list.slice(0, 3).join('; ')}. Tanyakan dulu.`] : []);
-async function keepDraft(draft: Draft, lines: string[]): Promise<string> {
+export async function keepDraft<T extends { jenis: string }>(draft: T, lines: string[], head = 'DRAFT, belum masuk pembukuan.'): Promise<string> {
   const id = crypto.randomUUID();
   await db().doc(`duetDrafts/${id}`).set({ status: 'pending', draft, createdAt: Timestamp.now() });
-  return ['DRAFT, belum masuk pembukuan. Tunjukkan ke pengguna dan tunggu persetujuannya sebelum memanggil simpan_draft.', `draft_id: ${id}`, ...lines].join('\n');
+  return [`${head} Tunjukkan ke pengguna dan tunggu persetujuannya sebelum memanggil simpan_draft.`, `draft_id: ${id}`, ...lines].join('\n');
 }
 const monthOf = (col: string, field: string, day: string) => db().collection(col).where(field, '>=', `${day.slice(0, 7)}-01`).where(field, '<=', `${day.slice(0, 7)}-31`).get();
 
@@ -100,28 +99,35 @@ const ELSEWHERE: [RegExp, string][] = [
   ...([[/\b(freight|forwarder|kargo|cargo)\b/i, 'Freight In'], [/\bkomisi\b/i, 'Partner'], [/\b(cicilan|pinjaman|utang|hutang)\b/i, 'Accounting, Utang'], [/\b(prive|setoran modal)\b/i, 'Accounting, Modal']] as [RegExp, string][])
     .map(([re, menu]): [RegExp, string] => [re, `Tempatnya di menu ${menu}, dan sambungan ini belum bisa mencatat ke sana. Minta pengguna mengisinya di ERP.`]),
 ];
-export async function prepareBeban(a: any): Promise<string> {
-  const today = toLocalDateStr(), keterangan = String(a.keterangan || '').trim().slice(0, 200), kategori = String(a.kategori || '');
+export const checkBeban = (keterangan: string, kategori: string): void => {
   if (!keterangan) throw new Error('Tulis untuk apa pengeluarannya.');
   if (!KINDS.includes(kategori)) throw new Error(`Kategori harus salah satu dari: ${KINDS.join(', ')}.`);
   const other = ELSEWHERE.find(([re]) => re.test(keterangan));
   if (other) throw new Error(`"${keterangan}" bukan Beban Lainnya. ${other[1]}`);
+};
+export async function prepareBeban(a: any): Promise<string> {
+  const today = toLocalDateStr(), keterangan = String(a.keterangan || '').trim().slice(0, 200), kategori = String(a.kategori || '');
+  checkBeban(keterangan, kategori);
   const tanggal = await readDay(a.tanggal, today), paid = await readPaid(a, tanggal, today);
   const [settings, month] = await Promise.all([db().doc('settings/expenses').get(), monthOf('bebanLainnya', 'tanggal', tanggal)]);
   const reminder = ((settings.data()?.monthly || []) as Monthly[]).find((m) => same(m.what, keterangan));
   const twins = month.docs.map((d) => beban({ ...d.data(), id: d.id })).filter((b) => same(b.what, keterangan) || (b.date === tanggal && b.kas === paid.kas && b.amount === paid.jumlah));
-  return keepDraft({ jenis: 'beban', tanggal, keterangan, kategori, monthlyId: reminder?.id || '', ...paid }, [
+  return keepDraft<BebanDraft>({ jenis: 'beban', tanggal, keterangan, kategori, monthlyId: reminder?.id || '', ...paid }, [
     'Masuk ke: Beban Lainnya', `Tanggal: ${tanggal}`, `Untuk: ${keterangan}`, `Kategori: ${BEBAN_KIND[kategori]}`, paidLine(paid), `Dibayar dari: ${ACC_KAS[paid.kas].name}`,
     ...twinText(twins.map((b) => `${b.date} ${b.what} ${money(b.kas, b.amount)}`)),
   ]);
 }
 
+export async function readSource(v: any): Promise<string> {
+  const sources = adSources(await all('categories')), hit = sources.find((s) => same(s, String(v || '')));
+  if (!hit) throw new Error(`Sumber iklan harus salah satu dari: ${sources.join(', ') || '(belum ada di Pengaturan)'}. Tanyakan kalau tidak jelas.`);
+  return hit;
+}
 export async function prepareAd(a: any): Promise<string> {
-  const today = toLocalDateStr(), sources = adSources(await all('categories')), sumber = sources.find((s) => same(s, String(a.sumber || '')));
-  if (!sumber) throw new Error(`Sumber iklan harus salah satu dari: ${sources.join(', ') || '(belum ada di Pengaturan)'}. Tanyakan kalau tidak jelas.`);
+  const today = toLocalDateStr(), sumber = await readSource(a.sumber);
   const tanggal = await readDay(a.tanggal, today), paid = await readPaid(a, tanggal, today), catatan = String(a.catatan || '').trim().slice(0, 200);
   const twins = (await monthOf('adsPurchases', 'date', tanggal)).docs.map((d) => adBuy({ ...d.data(), id: d.id })).filter((b) => same(b.platform, sumber) && b.kas === paid.kas && b.amount === paid.jumlah);
-  return keepDraft({ jenis: 'iklan', tanggal, sumber, catatan, ...paid }, [
+  return keepDraft<AdDraft>({ jenis: 'iklan', tanggal, sumber, catatan, ...paid }, [
     'Masuk ke: Iklan', `Tanggal: ${tanggal}`, `Sumber: ${sumber}`, paidLine(paid), `Dibayar dari: ${ACC_KAS[paid.kas].name}`, ...(catatan ? [`Catatan: ${catatan}`] : []),
     ...twinText(twins.map((b) => `${b.date} ${b.platform} ${money(b.kas, b.amount)}`)),
   ]);
@@ -146,7 +152,7 @@ export async function prepareSalary(a: any): Promise<string> {
   const rate = kas === 'idr' || open.some((s) => s.cur === 'idr') ? await rateFor(tanggal, today) : 0, rows = open.map((s): SalaryRow => ({ staff: s, tanggal, paid: salaryPaid(s, kas, rate) }));
   if (rows.some((r) => !(r.paid.cents > 0))) throw new Error('Ada karyawan yang nominal gajinya belum diisi di menu Gaji.');
   // Nominal gaji sengaja tidak dikirim keluar; yang dipakai angka di menu Gaji
-  return keepDraft({ jenis: 'gaji', ym, kas, rows }, [
+  return keepDraft<SalaryDraft>({ jenis: 'gaji', ym, kas, rows }, [
     'Masuk ke: Gaji', `Bulan gaji: ${monthName(ym)}`, `Untuk: ${names.length ? open.map((s) => s.name).join(', ') : `semua yang belum dicatat, ${open.length} karyawan`}`, 'Nominal: sesuai daftar di menu Gaji ERP (tidak ditampilkan di sini)',
     `Tanggal pembukuan: ${tanggal}`, `Dibayar dari: ${ACC_KAS[kas].name}`,
   ]);
@@ -168,7 +174,7 @@ export async function prepareOngkir(a: any): Promise<string> {
     rows.push({ id, docNo, soId, code: shown, kurir, cents: Math.round(n * 100) });
   }
   const cents = rows.reduce((n, r) => n + r.cents, 0), kurs = kas === 'idr' ? await rateFor(tanggal, today) : 0, paid: Paid = { kas, kurs, cents, jumlah: kas === 'idr' ? Math.round((cents / 100) * kurs) : cents / 100 };
-  return keepDraft({ jenis: 'ongkir', tanggal, rows, ...paid }, [
+  return keepDraft<OngkirDraft>({ jenis: 'ongkir', tanggal, rows, ...paid }, [
     'Masuk ke: Ongkir Transfer', `Tanggal: ${tanggal}`, ...rows.map((r) => `${r.code}: ${r.cents ? ntExact(r.cents) : 'tanpa ongkir'}`), `Total ${rows.length} order. ${paidLine(paid)}`, `Dibayar dari: ${ACC_KAS[kas].name}`,
   ]);
 }
@@ -180,17 +186,22 @@ const nextCode = async (prefix: string, day: string, width: number): Promise<str
   return `${prefix}${ymd}${String(n).padStart(width, '0')}`;
 };
 const journalId = (day: string) => getNextJournalId(`${day}T12:00:00`);
-const source = { createdVia: 'claude_duet' };
+export const VIA = 'claude_duet';
+const source = { createdVia: VIA };
 
-interface Job {
-  days: string[]; journals: string[]; accounts: string[]; text: string;
-  log: { entityType: string; entityId: string; code?: string; details: string };
+export interface Job {
+  /** Tanggal yang bukunya harus masih terbuka, nomor jurnal baru, dan akun yang harus ada */
+  days: string[]; journals: string[]; accounts: string[];
+  head?: string; text: string;
+  log: { action?: 'UPDATE' | 'DELETE'; entityType: string; entityId: string; code?: string; details: string; sensitive?: true };
+  /** Nomor pembayaran ongkir, supaya pembayaran tanpa jurnal tetap dikenali sebagai buatan Duet */
+  payId?: string;
   /** Membaca yang perlu dibaca di dalam transaksi, lalu mengembalikan penulisnya */
   run: (tx: Transaction) => Promise<(now: Timestamp) => void>;
 }
-const journalRef = (id: string) => db().doc(`journalEntries/${id}`);
+export const journalRef = (id: string) => db().doc(`journalEntries/${id}`);
 
-async function bebanJob(d: BebanDraft): Promise<Job> {
+export async function bebanJob(d: BebanDraft): Promise<Job> {
   const id = await journalId(d.tanggal), ref = db().collection('bebanLainnya').doc(), cash = ACC_KAS[d.kas];
   return {
     days: [d.tanggal], journals: [id], accounts: [ACC.beban.code, cash.code], text: `${d.keterangan}, ${money(d.kas, d.jumlah)}, ${d.tanggal}. Jurnal ${id}. Kalau salah, hapus di menu Expenses, Beban Lainnya.`,
@@ -204,7 +215,7 @@ async function bebanJob(d: BebanDraft): Promise<Job> {
     },
   };
 }
-async function adJob(d: AdDraft, draftId: string): Promise<Job> {
+export async function adJob(d: AdDraft, draftId: string): Promise<Job> {
   const id = await journalId(d.tanggal), docNo = await nextCode('AD', d.tanggal, 2), ref = db().doc(`adsPurchases/ad_${draftId}`);
   return {
     days: [d.tanggal], journals: [id], accounts: [ACC.iklan.code, ACC_KAS[d.kas].code], text: `Iklan ${d.sumber}, ${money(d.kas, d.jumlah)}, ${d.tanggal}. Nomor ${docNo}, jurnal ${id}. Kalau salah, ubah atau hapus di menu Expenses, Iklan.`,
@@ -216,7 +227,7 @@ async function adJob(d: AdDraft, draftId: string): Promise<Job> {
   };
 }
 const slug = (name: string) => name.trim().toLowerCase().replace(/[/\s.]+/g, '-');
-async function salaryJob(d: SalaryDraft): Promise<Job> {
+export async function salaryJob(d: SalaryDraft): Promise<Job> {
   const [docs, coa] = await Promise.all([all('payroll'), all('coa')]), staff = staffList(docs), had = records(docs), found = findAccountByRole(coa, 'beban_gaji'), acc = found ? { code: found.code, name: found.name } : ACC.gaji;
   const CHANGED = 'Daftar gaji berubah sejak draft dibuat. Panggil siapkan_gaji lagi.';
   for (const r of d.rows) {
@@ -239,10 +250,10 @@ async function salaryJob(d: SalaryDraft): Promise<Job> {
     },
   };
 }
-async function ongkirJob(d: OngkirDraft): Promise<Job> {
+export async function ongkirJob(d: OngkirDraft): Promise<Job> {
   const id = d.cents ? await journalId(d.tanggal) : '', payId = await nextCode('OKB', d.tanggal, 2), acc = ACC_KAS[d.kas], ymd = d.tanggal.slice(2).replace(/-/g, ''), refs = d.rows.map((r) => db().doc(`ongkosKirim/${r.id}`));
   return {
-    days: [d.tanggal], journals: id ? [id] : [], accounts: id ? [ACC.ongkir.code, acc.code] : [], text: `Ongkir ${d.rows.length} order, ${ntExact(d.cents)}, ${d.tanggal}. Nomor ${payId}${id ? `, jurnal ${id}` : ''}. Kalau salah, batalkan di menu Expenses, Ongkir Transfer.`,
+    payId, days: [d.tanggal], journals: id ? [id] : [], accounts: id ? [ACC.ongkir.code, acc.code] : [], text: `Ongkir ${d.rows.length} order, ${ntExact(d.cents)}, ${d.tanggal}. Nomor ${payId}${id ? `, jurnal ${id}` : ''}. Kalau salah, batalkan di menu Expenses, Ongkir Transfer.`,
     log: { entityType: 'BIAYA', entityId: payId, code: payId, details: `Ongkir ${d.rows.length} order, ${ntExact(d.cents)}` },
     run: async (tx) => {
       const snaps = await tx.getAll(...refs), paid = snaps.findIndex((s) => s.data()?.status === 'Dibayar');
@@ -260,34 +271,4 @@ async function ongkirJob(d: OngkirDraft): Promise<Job> {
       };
     },
   };
-}
-
-const again = (stored: any) => `Draft ini sudah pernah disimpan, jadi tidak dicatat dua kali. ${stored.hasil || `Jurnal ${stored.journalId}.`}`;
-async function commit(draftRef: DocumentReference, job: Job): Promise<string> {
-  const codes = job.accounts.length ? (await db().collection('coa').where('code', 'in', job.accounts).get()).docs.map((x) => String(x.data().code)) : [], lost = job.accounts.find((c) => !codes.includes(c));
-  if (lost) throw new Error(`Akun ${lost} belum ada di Bagan Akun ERP.`);
-  const months = [...new Set(job.days.map((d) => d.slice(0, 7)))];
-  return db().runTransaction(async (tx) => {
-    const stored = (await tx.get(draftRef)).data();
-    if (stored?.status === 'posted') return again(stored);
-    for (const ym of months) if (isClosed((await tx.get(db().doc(`periodClosings/${ym}`))).data())) throw new Error(closedText(ym));
-    for (const id of job.journals) if ((await tx.get(journalRef(id))).exists) throw new Error(`Nomor jurnal ${id} sudah dipakai. Coba simpan sekali lagi.`);
-    const write = await job.run(tx), now = Timestamp.now();
-    write(now);
-    tx.set(db().collection('userActivities').doc(), { timestamp: now, userEmail: 'claude-duet', userDisplayName: 'Claude Duet', userRole: 'staff', action: 'CREATE', ...job.log });
-    tx.update(draftRef, { status: 'posted', postedAt: now, hasil: job.text });
-    return `Tersimpan: ${job.text}`;
-  });
-}
-
-export async function saveDraft(a: any): Promise<string> {
-  const id = String(a.draft_id || '');
-  if (!/^[0-9a-f-]{36}$/.test(id)) throw new Error('draft_id tidak benar. Buat draftnya dulu.');
-  const draftRef = db().doc(`duetDrafts/${id}`), stored = (await draftRef.get()).data();
-  if (!stored) throw new Error('Draft tidak ditemukan. Buat draftnya lagi.');
-  if (stored.status === 'posted') return again(stored);
-  if (Date.now() - stored.createdAt.toMillis() > DRAFT_HOURS * 3_600_000) throw new Error(`Draft ini lebih dari ${DRAFT_HOURS} jam. Buat draftnya lagi.`);
-  const d = stored.draft as Draft;
-  // Draft dari versi pertama tidak punya jenis; semuanya Beban Lainnya
-  return commit(draftRef, d.jenis === 'iklan' ? await adJob(d, id) : d.jenis === 'gaji' ? await salaryJob(d) : d.jenis === 'ongkir' ? await ongkirJob(d) : await bebanJob(d));
 }
