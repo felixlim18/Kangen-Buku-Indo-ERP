@@ -116,6 +116,13 @@ test('belum ada resi: Shopee dan iOPEN bisa diisi manual dari menu', () => {
   assert.equal(fill(packed('260922PH3B4R6P'), { canEdit: false, canIncome: false }), false);
   assert.equal(fill(packed(''), { canEdit: false, canIncome: false }), false);
 });
+test('belum ada resi: transfer 7-ELEVEN dan FamilyMart bisa diambil tanpa nomor order', () => {
+  const packed = (o: object): Row => ({ order: so({ status: 'packed', packedAt: at('2026-12-18'), orderNumber: '', buyerType: 'langsung', ...o }), group: 'noresi' });
+  const family = packed({ paymentMethod: 'Transfer', pickupLogistics: 'FamilyMart' });
+  assert.deepEqual([text(family).info, mainAction(family, edit)?.key], ['Dari FamilyMart', 'getResi']);
+  assert.equal(mainAction(packed({ paymentMethod: 'Transfer', pickupLogistics: '7-Eleven' }), edit)?.key, 'getResi');
+  assert.equal(mainAction(packed({ paymentMethod: 'COD', pickupLogistics: '7-Eleven' }), edit)?.key, 'fillResi');
+});
 test('hasil cari: order terkirim menawarkan Salin resi', () => {
   const row: Row = { order: so({ status: 'shipped', shippedAt: at('2026-12-15'), shipment: { shippingNumber: 'E80120031092' } }), group: 'shipped' };
   assert.equal(mainAction(row, edit)?.label, 'Selesai');

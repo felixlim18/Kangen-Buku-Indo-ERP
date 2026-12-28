@@ -57,6 +57,20 @@ Cek pelunasan tetap satu per satu per platform, di tab kerja yang sama dengan Ac
 2. Klik 取寄件編號 → halaman 已成功產生寄件編號 → ambil nomor resinya.
 3. Kalau order sudah tidak ada di 待出貨 (nomor sudah pernah diambil), nomor resi dibaca dari tab 出貨中.
 
+## Resi 7-ELEVEN & FamilyMart untuk order yang bukan COD
+Tombol **Ambil** juga muncul di order 7-ELEVEN dan FamilyMart yang tidak ditagih di toko: transfer, kirim ulang (-KU), dan sisa kirim NT$ 0.
+Nomor order tetap kosong; hanya nomor resi yang diisi.
+
+1. Isi **Pengaturan > Pengirim resi** sekali (nama, HP, email, nomor toko retur).
+2. FamilyMart: login akun FamiPort di Chrome yang sama. 7-ELEVEN tidak perlu login.
+3. Klik **Ambil**. Extension membuka situs kirim di tab baru, mencari toko tujuan dan toko retur, mengisi data dari SO, mencentang
+   syarat situsnya, lalu membuat resi. Order dikerjakan satu per satu.
+4. Setelah semua selesai, tab label ditampilkan bergiliran dan dialog cetaknya terbuka, dengan judul buku di bawah label.
+
+Data dibandingkan lagi dengan SO sebelum tombol terakhir. Toko harus cocok persis; kalau tidak, resi tidak dibuat dan alasannya tampil di baris order.
+Kalau ada gangguan setelah tombol terakhir, hasilnya "mungkin sudah terbuat": cek dulu di situsnya, karena menekan Ambil dua kali membuat resi baru.
+File: `transfer-resi-bg.js` (urutan kerja), `transfer-resi.js` (langkah per halaman).
+
 ## Print Resi (tombol di header modal)
 Mencetak label untuk order di modal yang Nomor Resi-nya sudah terisi. Dialog cetak Chrome tetap muncul:
 tekan **Print / Enter** di setiap dialog (extension tidak bisa menekan tombol itu).

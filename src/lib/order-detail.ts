@@ -5,6 +5,7 @@ import { AUTO_SHIP_LABELS } from './auto-ship';
 import { isIopenManualCandidate } from './iopen-order';
 import { ageDays, getOrderDateMs, getShippedDateMs, getTimestampMs, isShippingDateFuture, shortDate } from './order-dates';
 import { getKemasItems, getOrderResi, getResiSource, isMarketplaceOrder, isPendingOrder, isResellerOrder, type MissingBook } from './sales-queue';
+import { transferResiError } from './transfer-resi';
 import { missingData } from './order-data';
 import { listText as list } from './split-order';
 import { isKu, isSk, isUnbilled, tagCode, unbilledText } from './wrong-ship';
@@ -195,7 +196,9 @@ export const detailFacts = (o: SalesOrder, { courier, unpaidTransfer, bankAccoun
   const account = text(o.customerPlatformName);
   const copyable = (label: string, value: string, num = true): DetailFact => ({ label, value, copy: value, num });
   const waitingResi = isPendingOrder(o) || o.status === 'packed';
+  const failedResi = transferResiError(o);
   const resiFact: DetailFact = resi ? copyable('Nomor resi', resi)
+    : failedResi ? { label: 'Nomor resi', value: failedResi, tone: 'red' }
     : { label: 'Nomor resi', value: waitingResi && source ? `Diambil dari ${AUTO_SHIP_LABELS[source].site} setelah dikemas` : '', soft: true };
   const links: DetailFact[] = [
   ];

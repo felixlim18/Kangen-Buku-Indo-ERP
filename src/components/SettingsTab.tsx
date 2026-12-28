@@ -14,16 +14,19 @@ import { AskDialog, Toast, type Ask, type ToastState } from './sales/desktop/par
 import { changedKeys, Identity, type BrandEdits } from './settings/Identity';
 import { LinePage, lineProblem } from './settings/LinePage';
 import { ListPage, type Usage } from './settings/ListPage';
+import { SenderPage } from './settings/SenderPage';
+import { saveSender } from '../lib/transfer-resi-run';
 import { Segments, Switch, type Run } from './settings/parts';
 import './sales/desktop/SalesDesktop.css';
 import './settings/Settings.css';
 
 export type ThemePref = 'light' | 'dark' | 'system';
-type Section = 'usaha' | ListId | 'auto' | 'line' | 'akun';
+type Section = 'usaha' | ListId | 'auto' | 'pengirim' | 'line' | 'akun';
 
 const PAGES: Record<Exclude<Section, ListId>, { title: string; words: string }> = {
   usaha: { title: 'Identitas usaha', words: 'logo ikon nama alamat kontak rekening bank post office invoice laporan branding' },
   auto: { title: 'Otomatisasi', words: 'auto order iopen cs ai' },
+  pengirim: { title: 'Pengirim resi', words: '7-eleven familymart transfer kirim ulang toko retur nama hp email label' },
   line: { title: 'Notifikasi LINE', words: 'owner reseller token webhook laporan pagi return siap dikirim' },
   akun: { title: 'Akun saya', words: 'nama email peran tema gelap terang keluar logout' },
 };
@@ -108,7 +111,7 @@ export const SettingsTab: React.FC<{ setTab: (tab: string) => void; theme: Theme
       ...(owner ? [{ title: 'Usaha', items: [item('usaha', dirty ? { meta: 'Diubah', tone: 'amber' } : {})] }] : []),
       { title: 'Pilihan di Sales Order', items: LIST_IDS.filter((l) => l !== 'belanja').map(list) },
       { title: 'Pilihan di Purchase Order', items: [list('belanja')] },
-      ...(owner ? [{ title: 'Berjalan otomatis', items: [item('auto'), item('line', lineOff ? { meta: lineSettings.enabled ? 'Belum siap' : 'Mati', tone: 'amber' } : { meta: 'Aktif', tone: 'green' })] }] : []),
+      ...(owner ? [{ title: 'Berjalan otomatis', items: [item('auto'), item('pengirim'), item('line', lineOff ? { meta: lineSettings.enabled ? 'Belum siap' : 'Mati', tone: 'amber' } : { meta: 'Aktif', tone: 'green' })] }] : []),
       { title: 'Akun', items: [item('akun')] },
     ];
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -157,6 +160,8 @@ export const SettingsTab: React.FC<{ setTab: (tab: string) => void; theme: Theme
               <div className="kbi-set-set"><div><b>Notifikasi LINE</b><p className="kbi-set-soft">Order baru, siap dikirim, return, dan laporan pagi.</p></div><button type="button" className="kbi-sd-btn kbi-sd-btn--big" onClick={() => go('line')}>Atur notifikasi</button></div>
             </section>
           )}
+
+          {section === 'pengirim' && allowed('pengirim') && <SenderPage save={(s) => { requireOnline(); return saveSender(s, user?.uid || ''); }} run={run} warn={warn} />}
 
           {section === 'line' && allowed('line') && <LinePage settings={lineSettings} save={saveLineSettings} run={run} />}
 
