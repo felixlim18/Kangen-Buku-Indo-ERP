@@ -5,6 +5,8 @@
 // Disusun begitu gambar selesai dimuat, jadi tampilan layar sama dengan hasil cetak; selesai -> data-kbi-label-layout.
 // Juga untuk 好賣+ (api-dot.fami.life 列印寄件標籤): gambar 寄件單 yang sama, tapi dipasang sebagai background-image
 // .div-img-print (seperempat gambar per div) dari domain tanpa CORS, jadi diambil lewat background.js dulu.
+// Juga untuk situs kirim 全家 (ecfme.fme.com.tw, iframe di fmec.famiport.com.tw): 列印寄件單 untuk order transfer, satu
+// gambar 寄件單 berisi satu label. Tanpa nomor order; judul dicocokkan lewat nomor resi yang ada di isi QR.
 (() => {
   const PAGE_W = '4in';
   const PAGE_H = '6in';
@@ -83,6 +85,8 @@
     }
     return frames
       .filter((f) => f.b - f.t > (f.r - f.l) * 0.5)
+      // Kotak di dalam label (mis. nama penerima) ikut ketemu kalau gambar hanya berisi satu label: bukan label sendiri
+      .filter((f, _, all) => !all.some((o) => o !== f && o.l <= f.l && o.r >= f.r && o.t <= f.t && o.b >= f.b))
       .sort((a, b) => (Math.abs(a.t - b.t) <= tol ? a.l - b.l : a.t - b.t));
   }
 
@@ -425,7 +429,54 @@
     await layout(images);
   }
 
-  if (location.hostname === 'api-dot.fami.life') {
+  // Situs kirim 全家: halaman label dikenali dari tombol 列印本頁 (form dan halaman hasil memakai alamat yang sama)
+  const c2cButton = () => [...document.querySelectorAll('input, button, a')]
+    .find((e) => (e.value || e.textContent || '').trim() === '列印本頁');
+
+  async function c2cSource() {
+    const width = (e) => e.naturalWidth || e.width;
+    const direct = [...document.querySelectorAll('img, canvas')].filter((e) => width(e) >= 300).sort((a, b) => width(b) - width(a))[0];
+    if (direct) return direct;
+    for (const el of document.querySelectorAll('body, body *')) {
+      const url = getComputedStyle(el).backgroundImage.match(/url\("?(.*?)"?\)/)?.[1];
+      if (!url) continue;
+      const img = new Image();
+      img.src = url;
+      await img.decode().catch(() => {});
+      if (img.naturalWidth < 300) continue;
+      el.style.backgroundImage = 'none';
+      return img;
+    }
+    return null;
+  }
+
+  async function applyC2C() {
+    if (!c2cButton()) return;
+    let source = null;
+    for (let i = 0; i < 20 && !source; i++) {
+      source = await c2cSource();
+      if (!source) await new Promise((r) => setTimeout(r, 500));
+    }
+    try {
+      if (!source) throw new Error('gambar label tidak ketemu');
+      started = true;
+      await layout([source]);
+      // Tombol halaman dibuat mencetak susunan baru ini, apa pun cara mencetak aslinya
+      window.addEventListener('click', (e) => {
+        if (!c2cButton()?.contains(e.target)) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        window.print();
+      }, true);
+    } catch (err) {
+      console.warn('[KBI] Label 全家 tidak ditata:', err);
+      document.documentElement.dataset.kbiLabelLayout ||= '0'; // halaman asli tetap dicetak
+    }
+  }
+
+  if (location.hostname === 'ecfme.fme.com.tw') {
+    window.addEventListener('load', applyC2C, { once: true });
+  } else if (location.hostname === 'api-dot.fami.life') {
     const run = () => applyFamiLife().catch(() => {});
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run, { once: true });
     else run();

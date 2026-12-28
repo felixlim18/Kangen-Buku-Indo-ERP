@@ -115,6 +115,10 @@ Halaman 全家店到店寄件單 berisi satu gambar per lembar A4 (sampai 4 labe
 - halaman diurutkan mengikuti modal ERP: nomor order Shopee dibaca dari isi QR. Label yang tidak ada di modal ke belakang.
 - judul buku dari ERP di bawah label (lihat di atas).
 
+Label tunggal dari situs kirim 全家 (order FamilyMart yang dibayar transfer; fmec.famiport.com.tw 單筆寄件 → tombol 列印寄件單,
+iframe `ecfme.fme.com.tw`) ditata sama, lalu dialog cetak terbuka sendiri. Halaman label dikenali dari tombol 列印本頁, dan judul
+buku dicocokkan lewat nomor resi (店到店編號, 11 angka) di isi QR, jadi resi harus sudah disimpan di SO **sebelum** 列印寄件單 ditekan.
+
 Dibuka manual dari 下載所選文件 di Shopee: dialog cetak terbuka sendiri setelah penataan selesai, tekan **Print**.
 
 ### Label 萊爾富 (Hi-Life): susunan seperti kertas mesin toko

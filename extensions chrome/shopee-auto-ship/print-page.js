@@ -13,9 +13,12 @@ const isFamilyMart = location.hostname === 'api.sls.shopee.tw';
 const is711 = location.hostname === 'epayment.7-11.com.tw';
 const isIopen = location.hostname === 'sales.iopenmall.tw';
 const isFamiStore = location.hostname === 'api-dot.fami.life'; // label FamiStore (好賣+) 列印寄件標籤
+// Situs kirim 全家 (order transfer): form, hasil dan label ada di alamat yang sama, di dalam iframe fmec.famiport.com.tw.
+// Hanya halaman labelnya yang ditandai familymart-label-layout.js, jadi hanya itu yang dicetak.
+const isFamiC2C = location.hostname === 'ecfme.fme.com.tw';
 // Label 全家 / 7-11 / iOPEN ditata ulang (1 per halaman + judul buku) oleh *-label-layout.js; tunggu selesai sebelum mencetak
 const isHilife = location.protocol === 'chrome-extension:'; // Shopee 萊爾富: hilife-label.html
-const layoutReady = () => !(isHilife || isFamilyMart || is711 || isIopen || isFamiStore) || !!document.documentElement.dataset.kbiLabelLayout;
+const layoutReady = () => !(isHilife || isFamilyMart || is711 || isIopen || isFamiStore || isFamiC2C) || !!document.documentElement.dataset.kbiLabelLayout;
 
 async function waitFor(fn, timeoutMs, intervalMs = 300) {
   const end = Date.now() + timeoutMs;
@@ -96,12 +99,13 @@ if (document.readyState === 'loading') {
   chrome.runtime.sendMessage({ type: 'READY' });
 }
 
-// 7-11 / 全家 / 萊爾富 dibuka manual dari tombol 下載所選文件 (bukan Print Resi ERP): tidak ada PRINT_STEP, buka dialog cetak sendiri
-if (is711 || isFamilyMart || isHilife) {
+// 7-11 / 全家 / 萊爾富 dibuka manual dari tombol 下載所選文件, 顯示交貨便服務單 atau 列印寄件單 (bukan Print Resi ERP): tidak ada PRINT_STEP, buka dialog cetak sendiri
+if (is711 || isFamilyMart || isHilife || isFamiC2C) {
   window.addEventListener('load', () => {
     setTimeout(async () => {
-      await waitFor(layoutReady, isHilife ? 60000 : 15000);
+      await waitFor(layoutReady, isHilife ? 60000 : isFamiC2C ? 30000 : 15000);
       if (isHilife && !(Number(document.documentElement.dataset.kbiLabelLayout) > 0)) return;
+      if (isFamiC2C && !document.documentElement.dataset.kbiLabelLayout) return;
       if (!stepReceived && !printStarted) window.print();
     }, 2500);
   }, { once: true });
