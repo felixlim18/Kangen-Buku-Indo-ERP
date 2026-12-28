@@ -1,12 +1,15 @@
 // Sambungan ERP untuk Claude Duet: server MCP kecil (Streamable HTTP, tanpa sesi) di POST /api/duet/mcp.
 //
-// Membaca: duet-check.ts. Mencatat: duet-posting.ts, selalu dua langkah (draft, lalu simpan sesudah pengguna setuju).
+// Membaca: duet-check.ts. Mencatat: duet-posting.ts. Mengubah dan membatalkan catatan buatan Duet: duet-change.ts.
+// Yang menulis selalu dua langkah: draft, lalu simpan (duet-save.ts) sesudah pengguna setuju.
 // Kuncinya DUET_API_KEY, dikirim Claude sebagai "Authorization: Bearer ...". Pembuatannya: npm run duet:setup.
 import crypto from 'node:crypto';
 import express from 'express';
 import { BEBAN_KIND } from '../lib/expense-list';
 import { ongkirText, pendingText } from './duet-check';
-import { KINDS, prepareAd, prepareBeban, prepareOngkir, prepareSalary, saveDraft } from './duet-posting';
+import { madeText, prepareCancel, prepareEdit } from './duet-change';
+import { KINDS, prepareAd, prepareBeban, prepareOngkir, prepareSalary } from './duet-posting';
+import { saveDraft } from './duet-save';
 
 const text = (description: string) => ({ type: 'string', description }), object = (required: string[], properties: Record<string, unknown>) => ({ type: 'object', additionalProperties: false, required, properties });
 const DAY = text('Tanggal dibayar, YYYY-MM-DD. Kosong = hari ini di Taiwan.');
@@ -16,6 +19,8 @@ const MONEY = {
 };
 const FROM = { type: 'string', enum: ['NTD', 'IDR'], description: 'Kas yang dipakai: NTD = Cash NT$, IDR = Cash Rupiah. Tanyakan kalau tidak disebut.' };
 const READ = { readOnlyHint: true, openWorldHint: false }, DRAFT = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
+const NOMOR = text('Nomor dari daftar_catatan: JU... (jurnal), AD... (iklan), atau OKB... (ongkir).');
+const KATEGORI = { type: 'string', enum: KINDS, description: KINDS.map((k) => `${k} = ${BEBAN_KIND[k]}`).join(', ') };
 const NOT_YET = 'BELUM masuk pembukuan. Jangan mengarang angka: tanyakan yang tidak disebut.';
 
 const TOOLS = [
@@ -32,7 +37,7 @@ const TOOLS = [
     name: 'siapkan_beban', title: 'Siapkan draft beban', annotations: DRAFT, run: prepareBeban,
     description: `Siapkan draft satu pengeluaran kecil untuk Beban Lainnya, misalnya internet, listrik, sewa, admin bank, pajak, atau sumbangan. ${NOT_YET} JANGAN dipakai untuk iklan, gaji, ongkir, Freight In, komisi, cicilan, atau stok buku.`,
     inputSchema: object(['keterangan', 'kategori', 'mata_uang', 'jumlah'], {
-      tanggal: DAY, keterangan: text('Untuk apa, singkat. Untuk beban rutin pakai nama yang persis sama dengan di cek_belum_diisi.'), kategori: { type: 'string', enum: KINDS, description: KINDS.map((k) => `${k} = ${BEBAN_KIND[k]}`).join(', ') }, ...MONEY,
+      tanggal: DAY, keterangan: text('Untuk apa, singkat. Untuk beban rutin pakai nama yang persis sama dengan di cek_belum_diisi.'), kategori: KATEGORI, ...MONEY,
     }),
   },
   {
@@ -53,8 +58,23 @@ const TOOLS = [
     }),
   },
   {
+    name: 'daftar_catatan', title: 'Lihat catatan buatan Duet', annotations: READ, run: madeText,
+    description: 'Daftar catatan yang dibuat lewat Duet dalam satu bulan, dengan nomornya. Hanya catatan ini yang bisa diubah atau dibatalkan. Hanya membaca.',
+    inputSchema: object([], { bulan: text('YYYY-MM. Kosong = bulan ini.'), karyawan: text('Nama, hanya untuk mencari gaji satu orang.') }),
+  },
+  {
+    name: 'siapkan_ubah', title: 'Siapkan draft perubahan', annotations: DRAFT, run: prepareEdit,
+    description: 'Siapkan perubahan satu catatan Beban Lainnya atau iklan buatan Duet yang sudah tersimpan. Isi hanya bagian yang diubah. Tunjukkan SEBELUM dan SESUDAH ke pengguna. BELUM mengubah pembukuan. Gaji dan ongkir tidak bisa diubah: batalkan lalu catat ulang.',
+    inputSchema: object(['nomor'], { nomor: NOMOR, tanggal: text('Tanggal dibayar yang baru, YYYY-MM-DD.'), keterangan: text('Hanya beban.'), kategori: { ...KATEGORI, description: `Hanya beban. ${KATEGORI.description}` }, sumber: text('Hanya iklan.'), catatan: text('Hanya iklan. Teks kosong = hapus catatannya.'), ...MONEY }),
+  },
+  {
+    name: 'siapkan_batal', title: 'Siapkan draft pembatalan', annotations: DRAFT, run: prepareCancel,
+    description: 'Siapkan pembatalan satu catatan buatan Duet: beban, iklan, gaji, atau pembayaran ongkir. BELUM membatalkan apa pun. Kalau pengguna tidak menyebut catatan yang mana dengan jelas, tanyakan dulu.',
+    inputSchema: object(['nomor'], { nomor: NOMOR }),
+  },
+  {
     name: 'simpan_draft', title: 'Simpan draft ke pembukuan', annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false }, run: saveDraft,
-    description: 'Simpan satu draft dari siapkan_beban, siapkan_iklan, siapkan_gaji, atau siapkan_ongkir ke pembukuan dan potong kas. Panggil HANYA sesudah pengguna melihat draft itu dan menyetujuinya di percakapan ini. Draft yang sama tidak akan tercatat dua kali.',
+    description: 'Jalankan satu draft dari alat siapkan_*: mencatat, mengubah, atau membatalkan di pembukuan. Panggil HANYA sesudah pengguna melihat draft itu dan menyetujuinya di percakapan ini. Draft yang sama tidak akan dijalankan dua kali.',
     inputSchema: object(['draft_id'], { draft_id: text('Dari draft yang disetujui.') }),
   },
 ];
@@ -65,7 +85,7 @@ async function answer(m: any): Promise<any> {
   if (m.id === undefined || m.id === null) return null; // notifikasi: tidak dijawab
   const ok = (result: any) => ({ jsonrpc: '2.0', id: m.id, result }), bad = (code: number, message: string) => ({ jsonrpc: '2.0', id: m.id, error: { code, message } });
   if (m.method === 'initialize') return ok({
-    protocolVersion: VERSIONS.includes(m.params?.protocolVersion) ? m.params.protocolVersion : VERSIONS[0], capabilities: { tools: {} }, serverInfo: { name: 'kangenbukuindo-erp', title: 'ERP KangenBukuIndo', version: '0.2.0' },
+    protocolVersion: VERSIONS.includes(m.params?.protocolVersion) ? m.params.protocolVersion : VERSIONS[0], capabilities: { tools: {} }, serverInfo: { name: 'kangenbukuindo-erp', title: 'ERP KangenBukuIndo', version: '0.3.0' },
     instructions: 'Pembukuan toko buku KangenBukuIndo di Taiwan. Jawab dalam Bahasa Indonesia yang sederhana. Tampilkan draft dan tunggu persetujuan sebelum menyimpan apa pun.',
   });
   if (m.method === 'ping') return ok({});
