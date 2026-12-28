@@ -165,7 +165,10 @@
     const what = job.pick === 'return' ? 'Toko retur' : 'Toko tujuan';
     const same = (s) => (want.id ? s.id === want.id : want.names.some((n) => s.name === `全家${n}店` || s.name === `全家${n}`));
     if (/\/(default\.aspx?)?$/.test(page)) {
-      location.href = `storeList.aspx?searchType=${want.id ? 2 : 1}&searchWord=${encodeURIComponent(want.id || want.names[0])}`;
+      // Peta membawa sesinya (cvstemp) di alamat; tanpa itu tombol 確定店舖 tidak ditampilkan
+      const own = document.querySelector('a[href*="cvstemp="]');
+      const session = /cvstemp=/.test(location.search) || !own ? location.search : new URL(own.href).search;
+      location.href = `storeList.aspx${session ? `${session}&` : '?'}searchType=${want.id ? 2 : 1}&searchWord=${encodeURIComponent(want.id || want.names[0])}`;
       return;
     }
     if (page.endsWith('/storelist.aspx')) {
@@ -185,7 +188,7 @@
       const store = { id: text(document.querySelector('[id$="_pkeynew"]')), name: text(document.querySelector('[id$="_storeName"]')) };
       if (!same(store)) throw new Error(`Peta FamilyMart membuka toko lain: ${store.name} (${store.id})`);
       const ok = byText('確定店舖') || byText('確定店鋪');
-      if (!ok) throw new Error(`${what} ${store.name} (${store.id}) sedang tidak menerima paket`);
+      if (!ok) throw new Error(/無提供|暫停/.test(text(document.body)) ? `${what} ${store.name} (${store.id}) sedang tidak menerima paket` : 'Tombol 確定店舖 tidak muncul di peta FamilyMart');
       await send('RT_PICKED', { store });
       await click(ok);
     }
