@@ -1,4 +1,5 @@
-// Uji sambungan Claude Duet (src/server/duet.ts) lewat HTTP di Firestore Emulator, dan bandingkan hasil simpannya dengan saveBeban milik layar ERP.
+// Uji sambungan Claude Duet (src/server/duet*.ts) lewat HTTP di Firestore Emulator, dan bandingkan hasil simpannya dengan yang dibuat layar ERP
+// (saveBeban, saveAd, paySalary, payOngkir).
 //   firebase emulators:start --only firestore --project demo-kbi-test --config <config dengan port 8188>, lalu di terminal lain:
 //   FIRESTORE_EMULATOR_HOST=127.0.0.1:8188 FIRESTORE_TEST_PORT=8188 TZ=UTC node --import tsx --import ./scripts/emulator/stub/register.mjs scripts/emulator/test-duet.ts
 // TZ=UTC meniru server Google.
@@ -11,9 +12,12 @@ const KEY = crypto.randomBytes(32).toString('hex');
 process.env.DUET_API_KEY = KEY;
 
 const { default: express } = await import('express');
-const { collection, doc, getDoc, getDocs } = await import('firebase/firestore');
+const { collection, doc, getDoc, getDocs, setDoc } = await import('firebase/firestore');
 const { db: clientDb } = await import('../../src/lib/firebase');
-const { saveBeban } = await import('../../src/lib/expense-posting');
+const { payOngkir, saveAd, saveBeban } = await import('../../src/lib/expense-posting');
+const { paySalary } = await import('../../src/lib/accounting-posting');
+const { ongkirOpen } = await import('../../src/lib/expense-list');
+const { staffList } = await import('../../src/lib/payroll');
 const { duetApp } = await import('../../src/server/duet');
 const { getDb, Timestamp } = await import('../../src/server/firestore-admin');
 const db = getDb();
@@ -37,6 +41,16 @@ const rejects = async (name: string, args: any, re: RegExp) => { const r = await
 
 const taipei = (ms = Date.now()) => new Date(ms).toLocaleDateString('en-CA', { timeZone: 'Asia/Taipei' });
 const today = taipei(), ym = today.slice(0, 7), prev = taipei(Date.parse(`${ym}-01T12:00:00Z`) - 86_400_000 * 3), prevYm = prev.slice(0, 7);
+/** Tanpa nomor dan waktu simpan, yang memang selalu berbeda */
+const plain = (x: any) => {
+  const { createdAt: _c, updatedAt: _u, journalId: _j, id: _i, refId: _r, createdVia: _v, payId: _p, ...rest } = x;
+  return Object.fromEntries(Object.entries(rest).map(([k, v]: any) => [k, v?.toMillis ? v.toMillis() : v]));
+};
+const uiAll = async (name: string): Promise<any[]> => (await getDocs(collection(clientDb, name))).docs.map((d) => ({ ...(d.data() as any), id: d.id }));
+/** Data awal yang sama di ERP uji (Duet) dan di database milik layar */
+const both = async (path: string, make: (T: any) => any) => { const { Timestamp: UiTime } = await import('firebase/firestore'); await db.doc(path).set(make(Timestamp)); await setDoc(doc(clientDb, path), make(UiTime)); };
+const save = async (tool: string, args: any) => { const d = await call(tool, args); assert.ok(!d.error, d.text); const r = await call('simpan_draft', { draft_id: draftId(d.text) }); assert.ok(!r.error, r.text); assert.match(r.text, /^Tersimpan/); return { draft: d.text, saved: r.text }; };
+const balanced = async () => { for (const j of await all('journalEntries')) assert.equal((j.lines || []).reduce((n: number, l: any) => n + l.debit - l.credit, 0), 0, j.id); };
 const net = { keterangan: 'Internet kantor', kategori: 'admin', mata_uang: 'NTD', jumlah: 599 };
 
 await db.doc('coa/a').set({ code: '5500', name: 'Beban Lain-lain', systemKey: 'beban_kerugian_pembelian' });
@@ -44,7 +58,10 @@ await db.doc('coa/b').set({ code: '1101', name: 'Cash: NTD', systemKey: 'cash_nt
 await db.doc('coa/c').set({ code: '1102', name: 'Cash: Rupiah', systemKey: 'cash_idr' });
 await db.doc('settings/expenses').set({ monthly: [{ id: 'm1', what: 'Internet Kantor', kind: 'admin', kas: 'ntd', amount: 599, day: 1 }], noAds: [] });
 await db.doc('periodClosings/2025-01').set({ status: 'Ditutup' });
-await db.doc(`fxRates/${ym}`).set({ rateIdrPerNtd: 500 });
+for (const [k, code, name] of [['d', '5300', 'Beban Iklan'], ['e', '5230', 'Beban Ongkos Kirim'], ['f', '5120', 'Beban Gaji']]) await db.doc(`coa/${k}`).set({ code, name });
+await both(`fxRates/${ym}`, () => ({ rateIdrPerNtd: 500 }));
+await both('categories/config_type_meta', () => ({ name: 'Meta Ads' }));
+await both('categories/config_type_lama', () => ({ name: 'Lama', hidden: true }));
 
 await test('kunci: tanpa kunci, salah, dan kunci server kosong ditolak', async () => {
   const ping = { jsonrpc: '2.0', id: 1, method: 'ping' };
@@ -60,7 +77,8 @@ await test('protokol: initialize, daftar alat, notifikasi, permintaan rusak', as
   assert.equal((await rpc('initialize', { protocolVersion: '2025-06-18' })).result.protocolVersion, '2025-06-18');
   assert.equal((await rpc('initialize', { protocolVersion: '1999-01-01' })).result.protocolVersion, '2025-11-25');
   const { tools } = (await rpc('tools/list')).result;
-  assert.deepEqual(tools.map((t: any) => [t.name, t.annotations.readOnlyHint, t.annotations.destructiveHint, 'run' in t]), [['cek_belum_diisi', true, undefined, false], ['siapkan_beban', false, false, false], ['simpan_beban', false, true, false]]);
+  const draft = [false, false, false], read = [true, undefined, false];
+  assert.deepEqual(tools.map((t: any) => [t.name, t.annotations.readOnlyHint, t.annotations.destructiveHint, 'run' in t]), [['cek_belum_diisi', ...read], ['daftar_ongkir', ...read], ['siapkan_beban', ...draft], ['siapkan_iklan', ...draft], ['siapkan_gaji', ...draft], ['siapkan_ongkir', ...draft], ['simpan_draft', false, true, false]]);
   assert.equal((await post({ jsonrpc: '2.0', method: 'notifications/initialized' })).status, 202);
   assert.equal((await rpc('tools/call', { name: 'hapus_semua' })).error.code, -32602);
   assert.equal((await rpc('resources/list')).error.code, -32601);
@@ -80,13 +98,12 @@ await test('simpan NT$ dan Rupiah: dokumennya sama dengan yang dibuat layar ERP'
     [{ keterangan: 'Sumbangan panti', kategori: 'csr', mata_uang: 'IDR', jumlah: 333333 }, { what: 'Sumbangan panti', kind: 'csr', kas: 'idr', amount: 333333, rate: 500 }],
   ] as const;
   for (const [mine, theirs] of cases) {
-    const s = await call('simpan_beban', { draft_id: draftId((await call('siapkan_beban', mine)).text) });
+    const s = await call('simpan_draft', { draft_id: draftId((await call('siapkan_beban', mine)).text) });
     assert.ok(!s.error, s.text); assert.match(s.text, /^Tersimpan/);
     const refId = await saveBeban({ date: today, ...theirs } as any);
     const uiBeban = (await getDoc(doc(clientDb, 'bebanLainnya', refId))).data() as any, uiJournal = (await getDoc(doc(clientDb, 'journalEntries', uiBeban.journalId))).data() as any;
     const { id: _id, createdVia, ...b } = (await all('bebanLainnya')).find((x) => x.keterangan === theirs.what)!, j = (await db.doc(`journalEntries/${b.journalId}`).get()).data()!;
     assert.equal(createdVia, 'claude_duet'); assert.equal(j.refId, _id);
-    const plain = (x: any) => { const { createdAt: _c, updatedAt: _u, journalId: _j, id: _i, refId: _r, createdVia: _v, ...rest } = x; return { ...rest, ...(rest.date ? { date: rest.date.toMillis() } : {}) }; };
     assert.deepEqual(plain(b), plain(uiBeban)); assert.deepEqual(plain(j), plain(uiJournal));
     assert.match(b.journalId, /^JU\d{10}$/); assert.equal(b.journalId.slice(2, 8), today.slice(2).replace(/-/g, ''));
     assert.equal(j.lines.reduce((n: number, l: any) => n + l.debit - l.credit, 0), 0);
@@ -96,9 +113,9 @@ await test('simpan NT$ dan Rupiah: dokumennya sama dengan yang dibuat layar ERP'
 
 await test('disimpan berkali-kali sekaligus: hanya satu jurnal', async () => {
   const before = (await all('journalEntries')).length, id = draftId((await call('siapkan_beban', { ...net, keterangan: 'Air minum', jumlah: 77 })).text);
-  const rs = await Promise.all(Array.from({ length: 6 }, () => call('simpan_beban', { draft_id: id })));
+  const rs = await Promise.all(Array.from({ length: 6 }, () => call('simpan_draft', { draft_id: id })));
   assert.equal(rs.filter((r) => /^Tersimpan/.test(r.text)).length, 1, JSON.stringify(rs));
-  assert.match((await call('simpan_beban', { draft_id: id })).text, /sudah pernah disimpan/);
+  assert.match((await call('simpan_draft', { draft_id: id })).text, /sudah pernah disimpan/);
   assert.deepEqual([(await all('journalEntries')).length, (await all('bebanLainnya')).filter((b) => b.keterangan === 'Air minum').length], [before + 1, 1]);
 });
 
@@ -118,9 +135,9 @@ await test('yang harus ditolak', async () => {
   await rejects('siapkan_beban', { ...net, mata_uang: 'IDR', jumlah: 100.5 }, /bulat/);
   await rejects('siapkan_beban', { ...net, mata_uang: 'IDR', jumlah: 50000, kurs: 0.002 }, /Kurs tidak wajar/);
   await rejects('siapkan_beban', { ...net, kategori: 'piutang' }, /Kategori/);
-  for (const [keterangan, menu] of [['Iklan FB', /Iklan/], ['Gaji Desember', /Gaji/], ['ongkir order', /Ongkir/], ['Freight JNT', /Freight In/], ['Bayar cicilan', /Utang/]] as const) await rejects('siapkan_beban', { ...net, keterangan }, menu);
-  await rejects('simpan_beban', { draft_id: crypto.randomUUID() }, /tidak ditemukan/);
-  await rejects('simpan_beban', { draft_id: '../settings/line' }, /tidak benar/);
+  for (const [keterangan, menu] of [['Iklan FB', /siapkan_iklan/], ['Gaji Desember', /siapkan_gaji/], ['ongkir order', /siapkan_ongkir/], ['Freight JNT', /Freight In/], ['Bayar cicilan', /Utang/]] as const) await rejects('siapkan_beban', { ...net, keterangan }, menu);
+  await rejects('simpan_draft', { draft_id: crypto.randomUUID() }, /tidak ditemukan/);
+  await rejects('simpan_draft', { draft_id: '../settings/line' }, /tidak benar/);
   assert.equal((await all('journalEntries')).length, before);
 });
 
@@ -128,19 +145,110 @@ await test('draft basi, dan bulan yang ditutup sesudah draft dibuat', async () =
   const before = (await all('journalEntries')).length;
   const old = draftId((await call('siapkan_beban', { ...net, keterangan: 'Basi' })).text);
   await db.doc(`duetDrafts/${old}`).update({ createdAt: Timestamp.fromMillis(Date.now() - 25 * 3_600_000) });
-  await rejects('simpan_beban', { draft_id: old }, /24 jam/);
+  await rejects('simpan_draft', { draft_id: old }, /24 jam/);
   const late = draftId((await call('siapkan_beban', { ...net, keterangan: 'Bulan lalu', tanggal: prev })).text);
   await db.doc(`periodClosings/${prevYm}`).set({ status: 'Ditutup' });
-  await rejects('simpan_beban', { draft_id: late }, /sudah ditutup/);
+  await rejects('simpan_draft', { draft_id: late }, /sudah ditutup/);
   await db.doc(`periodClosings/${prevYm}`).delete();
   assert.equal((await all('journalEntries')).length, before);
 });
 
+await test('iklan: NT$ dan Rupiah sama dengan layar ERP, sumber harus terdaftar', async () => {
+  const cases = [[{ sumber: 'meta ads', mata_uang: 'NTD', jumlah: 3000.5, catatan: 'Top up' }, { note: 'Top up', kas: 'ntd', amount: 3000.5, rate: 0 }], [{ sumber: 'Meta Ads', mata_uang: 'IDR', jumlah: 777777 }, { note: '', kas: 'idr', amount: 777777, rate: 500 }]] as const;
+  for (const [mine, theirs] of cases) {
+    await save('siapkan_iklan', mine);
+    const ui = (await getDoc(doc(clientDb, 'adsPurchases', await saveAd({ date: today, platform: 'Meta Ads', ...theirs } as any)))).data() as any;
+    const a = (await all('adsPurchases')).find((x) => x.amount === theirs.amount)!, j = (await db.doc(`journalEntries/${a.journalId}`).get()).data()!, uj = (await getDoc(doc(clientDb, 'journalEntries', ui.journalId))).data();
+    assert.deepEqual(plain(a), plain(ui)); assert.deepEqual(plain(j), plain(uj)); assert.equal(j.refId, a.id); assert.match(a.docNo, /^AD\d{8}$/);
+  }
+  assert.match((await call('siapkan_iklan', cases[1][0])).text, /PERINGATAN/);
+  await rejects('siapkan_iklan', { sumber: 'TikTok', mata_uang: 'NTD', jumlah: 1 }, /salah satu dari: Meta Ads\./);
+  await rejects('siapkan_iklan', { sumber: 'Lama', mata_uang: 'NTD', jumlah: 1 }, /salah satu dari/);
+  await rejects('siapkan_iklan', { sumber: 'Meta Ads', mata_uang: 'NTD', jumlah: 1, tanggal: '2025-01-05' }, /sudah ditutup/);
+});
+
+await test('gaji: sama dengan layar ERP, nominal tidak keluar, tidak bisa dobel', async () => {
+  const karyawan = [{ name: 'Sari Dewi', cur: 'idr', amount: 4321000, from: prevYm, until: '' }, { name: 'Lin', cur: 'ntd', amount: 8765, from: prevYm, until: '' }];
+  await both('payroll/config_karyawan', () => ({ karyawan }));
+  const said: string[] = [], staff = staffList([{ id: 'config_karyawan', karyawan }]);
+  // Bulan lalu dari Rupiah, bulan ini dari NT$: keempat gabungan mata uang gaji dan kas
+  for (const [bulan, dibayar_dari, kas] of [[prevYm, 'IDR', 'idr'], [ym, 'NTD', 'ntd']] as const) {
+    const r = await save('siapkan_gaji', { bulan, dibayar_dari }); said.push(r.draft, r.saved);
+    await paySalary(staff.map((s) => ({ staff: s, ym: bulan })), kas, today);
+    for (const s of ['sari-dewi', 'lin']) {
+      const id = `gaji_${bulan}_${s}`, a = (await db.doc(`payroll/${id}`).get()).data()!, ui = (await getDoc(doc(clientDb, 'payroll', id))).data() as any;
+      assert.deepEqual(plain(a), plain(ui)); assert.equal(a.id, id);
+      const j = (await db.doc(`journalEntries/${a.journalId}`).get()).data()!, uj = (await getDoc(doc(clientDb, 'journalEntries', ui.journalId))).data();
+      assert.deepEqual(plain(j), plain(uj)); assert.equal(j.refId, id);
+    }
+    await rejects('siapkan_gaji', { bulan, dibayar_dari }, /Tidak ada gaji .* belum dicatat/);
+  }
+  assert.doesNotMatch(said.join('\n'), /4[.,]?321|8[.,]?765|8[.,]?642|17[.,]?53|Sari|\bLin\b/, 'nama dan nominal gaji tidak boleh keluar');
+  await rejects('siapkan_gaji', { bulan: ym, dibayar_dari: 'IDR', karyawan: ['Orang Lain'] }, /tidak ada di daftar karyawan/);
+  await rejects('siapkan_gaji', { dibayar_dari: 'IDR' }, /Isi bulan/); await rejects('siapkan_gaji', { bulan: '2099-01', dibayar_dari: 'IDR' }, /belum bisa/); await rejects('siapkan_gaji', { bulan: ym }, /Mata uang/);
+});
+
+await test('gaji: satu orang saja, dan draft gugur kalau gajinya diubah', async () => {
+  await db.doc('payroll/config_karyawan').update({ karyawan: [{ name: 'A', cur: 'ntd', amount: 100, from: ym, until: '' }, { name: 'B', cur: 'ntd', amount: 200, from: ym, until: '' }] });
+  const a = await save('siapkan_gaji', { bulan: ym, dibayar_dari: 'NTD', karyawan: ['a'] });
+  assert.match(a.draft, /Untuk: A\n/); assert.equal((await db.doc(`payroll/gaji_${ym}_b`).get()).exists, false);
+  const old = await call('siapkan_gaji', { bulan: ym, dibayar_dari: 'NTD' }), twice = await call('siapkan_gaji', { bulan: ym, dibayar_dari: 'NTD' });
+  await db.doc('payroll/config_karyawan').update({ karyawan: [{ name: 'B', cur: 'ntd', amount: 250, from: ym, until: '' }] });
+  await rejects('simpan_draft', { draft_id: draftId(old.text) }, /berubah/);
+  await db.doc('payroll/config_karyawan').update({ karyawan: [{ name: 'B', cur: 'ntd', amount: 200, from: ym, until: '' }] });
+  // Dua draft berbeda untuk gaji yang sama, disimpan bersamaan
+  const rs = await Promise.all([old, twice].map((d) => call('simpan_draft', { draft_id: draftId(d.text) })));
+  assert.deepEqual(rs.map((r) => r.error).sort(), [false, true], JSON.stringify(rs));
+  assert.equal((await all('journalEntries')).filter((j) => /^Gaji B /.test(j.description)).length, 1);
+});
+
+await test('ongkir: sama dengan layar ERP, order lain dan yang sudah dibayar ditolak', async () => {
+  const order = (id: string, x: any = {}) => both(`salesOrders/${id}`, (T) => ({ orderCode: `S2612280${id.slice(-2)}`, status: 'shipped', paymentMethod: 'Transfer', shippedAt: T.fromMillis(1_798_000_000_000), customerName: 'Rahasia Pembeli', pickupLogistics: 'FamilyMart', items: [], totalPrice: 100, ...x }));
+  await both('settings/ongkir_platform_config', () => ({ platforms: { x: { enabledAt: '2026-01-01T00:00:00.000Z' } } }));
+  await Promise.all([order('so01'), order('so02'), order('so03'), order('so04'), order('so05', { paymentMethod: 'COD' })]);
+  await both('ongkosKirim/ok_auto_so02', () => ({ id: 'ok_auto_so02', docNo: 'OKLAMA', soId: 'so02', status: 'Belum Dibayar', isAuto: true, nominal: 0 }));
+  const list = (await call('daftar_ongkir')).text;
+  assert.match(list, /^4 order/); assert.match(list, /#S261228001/); assert.doesNotMatch(list, /S261228005|Rahasia/);
+  const ui = async () => ongkirOpen(await uiAll('salesOrders') as any, await uiAll('ongkosKirim'), 0), pick = (rows: any[], code: string) => rows.find((r) => r.code === code)!;
+  // Dari NT$, satu tanpa ongkir
+  await save('siapkan_ongkir', { dibayar_dari: 'NTD', order: [{ kode: 'S261228001', jumlah_ntd: 60 }, { kode: '#s261228002', jumlah_ntd: 0 }] });
+  let rows = await ui(); await payOngkir([{ row: pick(rows, '#S261228001'), cents: 6000 }, { row: pick(rows, '#S261228002'), cents: 0 }], { date: today, kas: 'ntd', rate: 0 });
+  // Dari Rupiah
+  await save('siapkan_ongkir', { dibayar_dari: 'IDR', order: [{ kode: 'S261228003', jumlah_ntd: 65.5 }] });
+  rows = await ui(); await payOngkir([{ row: pick(rows, '#S261228003'), cents: 6550 }], { date: today, kas: 'idr', rate: 500 });
+  const theirs = await uiAll('ongkosKirim'), mine = await all('ongkosKirim');
+  assert.equal(mine.length, 3);
+  for (const a of mine) {
+    const b = theirs.find((x) => x.id === a.id)!; assert.deepEqual(plain(a), plain(b)); assert.equal(a.payId, b.payId);
+    const j = (await db.doc(`journalEntries/${a.journalId}`).get()).data()!, uj = (await getDoc(doc(clientDb, 'journalEntries', b.journalId))).data();
+    assert.deepEqual(plain(j), plain(uj)); assert.equal(j.refId, a.payId);
+  }
+  assert.match((await call('daftar_ongkir')).text, /^1 order/);
+  // Semua tanpa ongkir: ditandai selesai tanpa jurnal
+  const before = (await all('journalEntries')).length, last = { dibayar_dari: 'NTD', order: [{ kode: 'S261228004', jumlah_ntd: 0 }] }, stale = await call('siapkan_ongkir', { ...last, order: [{ kode: 'S261228004', jumlah_ntd: 60 }] });
+  await save('siapkan_ongkir', last);
+  await rejects('simpan_draft', { draft_id: draftId(stale.text) }, /sudah dibayar/);
+  assert.equal((await all('journalEntries')).length, before);
+  assert.match((await call('daftar_ongkir')).text, /Tidak ada/);
+  await rejects('siapkan_ongkir', { dibayar_dari: 'NTD', order: [{ kode: 'S261228001', jumlah_ntd: 60 }] }, /tidak ada di daftar/); await rejects('siapkan_ongkir', { dibayar_dari: 'NTD', order: [{ kode: 'S261228005', jumlah_ntd: 60 }] }, /tidak ada di daftar/);
+  await order('so06');
+  for (const jumlah_ntd of [undefined, null, -1, '60', 1.005]) await rejects('siapkan_ongkir', { dibayar_dari: 'NTD', order: [{ kode: 'S261228006', jumlah_ntd }] }, /harus angka/);
+  await rejects('siapkan_ongkir', { dibayar_dari: 'NTD', order: [{ kode: 'S261228006', jumlah_ntd: 60 }, { kode: '#S261228006', jumlah_ntd: 60 }] }, /dua kali/); await rejects('siapkan_ongkir', { dibayar_dari: 'NTD', order: [] }, /kode order/);
+});
+
+await test('draft versi pertama (tanpa jenis) masih bisa disimpan, dan semua jurnal seimbang', async () => {
+  const id = crypto.randomUUID();
+  await db.doc(`duetDrafts/${id}`).set({ status: 'pending', createdAt: Timestamp.now(), draft: { tanggal: today, keterangan: 'Draft lama', kategori: 'lain', kas: 'ntd', jumlah: 10, kurs: 0, cents: 1000, monthlyId: '' } });
+  assert.match((await call('simpan_draft', { draft_id: id })).text, /^Tersimpan: Draft lama/);
+  await balanced();
+  assert.ok((await all('userActivities')).every((a) => a.entityId && a.details && !/4[.,]?321|8[.,]?765/.test(a.details)));
+});
+
 await test('cek isian: sebelum dan sesudah diisi', async () => {
   const noon = (d: string) => Timestamp.fromDate(new Date(`${d}T12:00:00+08:00`));
+  for (const c of ['payroll', 'adsPurchases', 'salesOrders']) for (const x of await all(c)) await db.doc(`${c}/${x.id}`).delete();
   await db.doc('payroll/config_karyawan').set({ karyawan: [{ name: 'Sari', cur: 'idr', amount: 4321000, from: prevYm, until: '' }] });
   await db.doc('journalEntries/JUOLD').set({ id: 'JUOLD', date: noon(prev), description: 'x', lines: [] });
-  await db.doc('categories/config_type_meta').set({ name: 'Meta Ads' });
   await db.doc('adsPurchases/ad0').set({ date: prev, platform: 'Meta Ads', currency: 'NTD', amount: 100, amountNTD: 10000 });
   // Tengah malam tanggal 1 di Taiwan masih bulan lalu menurut UTC
   await db.doc('salesOrders/s1').set({ orderCode: 'S1', orderType: 'Meta Ads', status: 'shipped', isDraft: false, orderDate: Timestamp.fromDate(new Date(`${ym}-01T00:30:00+08:00`)), items: [], totalPrice: 0 });
@@ -148,7 +256,7 @@ await test('cek isian: sebelum dan sesudah diisi', async () => {
   const { text, error } = await call('cek_belum_diisi');
   assert.ok(!error, text);
   const has = (re: RegExp) => assert.match(text, re);
-  has(/\[BELUM\] Iklan.*ada 1 order/); has(/\[SELESAI\] Beban rutin Internet Kantor/); has(/\[BELUM\] Gaji/); has(/\[SELESAI\] Cocokkan saldo Kas NTD/); has(/\[BELUM\] Cocokkan saldo Kas Rupiah/); has(/\[BELUM\] Tutup Periode/);
+  has(/\[BELUM\] Iklan.*ada 1 order/); has(/\[SELESAI\] Beban rutin Internet Kantor/); has(/\[BELUM\] Gaji/); has(/\[SELESAI\] Ongkir/); has(/\[SELESAI\] Cocokkan saldo Kas NTD/); has(/\[BELUM\] Cocokkan saldo Kas Rupiah/); has(/\[BELUM\] Tutup Periode/);
   assert.doesNotMatch(text, /4[.,]?321|Sari/, 'nama dan nominal gaji tidak boleh keluar');
   assert.match((await call('cek_belum_diisi', { bulan: prevYm })).text, /\[SELESAI\] Iklan[\s\S]*\[BELUM\] Beban rutin Internet Kantor/);
   await db.doc('settings/expenses').set({ noAds: [ym] }, { merge: true });
