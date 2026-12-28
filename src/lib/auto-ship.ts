@@ -10,9 +10,14 @@ const PROTOCOL_VERSION = 3;
 
 export type AutoShipPlatform = 'shopee' | 'iopen';
 
-export const AUTO_SHIP_LABELS: Record<AutoShipPlatform, { site: string; action: string }> = {
+/** Asal resi: diambil dari nomor order (Shopee, iOPEN), atau dibuat baru di situs kirim untuk order yang bukan COD (transfer-resi.ts) */
+export type ResiSource = AutoShipPlatform | import('./transfer-resi').TransferResiSite;
+
+export const AUTO_SHIP_LABELS: Record<ResiSource, { site: string; action: string }> = {
   shopee: { site: 'Shopee', action: '安排出貨' },
   iopen: { site: 'iOPEN Mall', action: '取寄件編號' },
+  seven: { site: '7-ELEVEN', action: '交貨便' },
+  family: { site: 'FamilyMart', action: '店到店' },
 };
 
 export const isAutoShipExtensionInstalled = (): boolean =>
@@ -390,4 +395,31 @@ export const fetchPendingIopenResults = async (): Promise<{ results: Record<stri
 /** Hasil sudah tercatat di SO: extension boleh melupakannya. */
 export const ackIopenResult = (soId: string): void => {
   window.postMessage({ source: 'kbi-erp', type: 'IOPEN_ORDER_ACK', soId }, '*');
+};
+
+/** Hasil membuat resi order yang bukan COD (lihat transfer-resi-bg.js) */
+export interface TransferResiResult {
+  state: 'done' | 'failed' | 'unknown';
+  site?: import('./transfer-resi').TransferResiSite;
+  resi?: string;
+  error?: string;
+}
+const TRANSFER_RESI_TIMEOUT_MS = 15 * 60000; // termasuk antre di belakang order lain
+
+export const isTransferResiAvailable = (): boolean =>
+  isAutoShipExtensionInstalled() && document.documentElement.dataset.kbiTransferResi === '1';
+export const assertTransferResiReady = (): void => {
+  if (!isTransferResiAvailable()) throw new Error('Perlu extension KBI Auto 出貨 versi terbaru: reload di chrome://extensions, refresh ERP, lalu coba lagi');
+};
+
+/** Isi form di situs kirim, buat resinya, dan buka labelnya untuk dicetak. */
+export const requestTransferResi = async (soId: string, req: import('./transfer-resi').TransferResiRequest, onProgress?: (text: string) => void): Promise<TransferResiResult> => {
+  const msg = await callExtension('TRANSFER_RESI', { soId, req }, TRANSFER_RESI_TIMEOUT_MS, `Timeout menunggu ${AUTO_SHIP_LABELS[req.site].site}`, { onProgress, ackTimeoutMs: 20000 });
+  return { state: msg.state || 'unknown', site: req.site, resi: msg.resi, error: msg.error };
+};
+/** Hasil yang disimpan extension tapi belum tercatat di SO, per id SO */
+export const fetchPendingTransferResi = async (): Promise<Record<string, TransferResiResult>> =>
+  (await callExtension('TRANSFER_RESI_PENDING', {}, 15000, 'Timeout membaca hasil resi')).results || {};
+export const ackTransferResi = (soId: string): void => {
+  window.postMessage({ source: 'kbi-erp', type: 'TRANSFER_RESI_ACK', soId }, '*');
 };

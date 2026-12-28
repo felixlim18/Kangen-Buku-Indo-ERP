@@ -33,11 +33,12 @@ globalThis.kbiLabels = (() => {
   async function shipData() {
     try {
       await refreshBooks();
-      const r = await chrome.storage.local.get(['kbiShipOrder', 'kbiShipBooks', 'kbiShipResi', 'kbiAllBooks', 'kbiAllResi', 'kbiFamiResi']);
+      const r = await chrome.storage.local.get(['kbiShipOrder', 'kbiShipBooks', 'kbiShipResi', 'kbiAllBooks', 'kbiAllResi', 'kbiFamiResi', 'kbiTransferLabels']);
+      const made = r.kbiTransferLabels || []; // resi yang baru dibuat extension, mungkin belum tercatat di ERP
       return {
         order: r.kbiShipOrder || [],
-        books: { ...r.kbiAllBooks, ...r.kbiShipBooks },
-        resi: { ...r.kbiAllResi, ...r.kbiShipResi, ...r.kbiFamiResi },
+        books: { ...Object.fromEntries(made.map((l) => [l.order, l.books])), ...r.kbiAllBooks, ...r.kbiShipBooks },
+        resi: { ...Object.fromEntries(made.map((l) => [l.resi, l.order])), ...r.kbiAllResi, ...r.kbiShipResi, ...r.kbiFamiResi },
       };
     } catch {
       return { order: [], books: {}, resi: {} };

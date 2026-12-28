@@ -1,7 +1,8 @@
 // Aturan antrian kerja Sales Orders: order Pending mana yang siap dikemas, tertahan, atau menunggu stok, dan
 // order lain masuk kelompok mana. Modul ini murni (tanpa Firebase dan React): scripts/test-sales-queue.ts.
 import type { SalesOrder, SalesOrderItem } from '../types';
-import { getAutoShipPlatform, type AutoShipPlatform } from './auto-ship';
+import { getAutoShipPlatform, type ResiSource } from './auto-ship';
+import { getTransferResiSite } from './transfer-resi';
 import {
   ageDays, getCancelledDateMs, getCompletedDateMs, getOrderDateMs, getPackedDateMs, getReturnedDateMs, getShippedDateMs,
   isShippingDateFuture, parseShippingDate,
@@ -90,7 +91,7 @@ export const getOrderResi = (o: SalesOrder): string =>
   String(o.shipment?.shippingNumber || (o as any).shippingNumber || '').trim();
 
 /** Situs tempat resi bisa diambil otomatis, atau null kalau harus diisi manual. */
-export const getResiSource = (o: SalesOrder): AutoShipPlatform | null => getAutoShipPlatform(o.orderNumber || '');
+export const getResiSource = (o: SalesOrder): ResiSource | null => getAutoShipPlatform(o.orderNumber || '') || getTransferResiSite(o);
 
 const byCode = (a: SalesOrder, b: SalesOrder) => (a.orderCode || '').localeCompare(b.orderCode || '');
 /** Terlama dulu. Form menyimpan tanggal order jam 12:00, jadi order di hari yang sama diurutkan dari nomornya. */
