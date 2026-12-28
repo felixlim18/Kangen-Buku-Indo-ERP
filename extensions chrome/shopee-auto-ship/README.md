@@ -98,6 +98,10 @@ menjadi 1 label per halaman, kertas 100x150 mm ([711-label-layout.js](711-label-
 下載所選文件 ditekan manual di Shopee: dialog cetak terbuka sendiri, tekan **Print**. Ukuran kertas & besar label diatur
 di konstanta awal file itu.
 
+Label tunggal dari situs 交貨便 (order 7-11 yang dibayar transfer; tombol 顯示交貨便服務單, `PrintC2CPinCode.aspx`) ditata sama:
+judul buku di bawah label, lalu dialog cetak terbuka sendiri. Order ini tidak punya nomor order, jadi judulnya dicocokkan lewat
+nomor resi: simpan dulu resinya di Sales Order, baru tekan 顯示交貨便服務單.
+
 ### Label 全家 (FamilyMart): 1 label per halaman
 Halaman 全家店到店寄件單 berisi satu gambar per lembar A4 (sampai 4 label dengan garis potong).
 [familymart-label-layout.js](familymart-label-layout.js) langsung menata ulang begitu gambar dimuat (tampilan layar = hasil cetak):

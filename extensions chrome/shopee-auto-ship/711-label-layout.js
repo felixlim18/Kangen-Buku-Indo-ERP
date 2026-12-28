@@ -7,8 +7,11 @@
   const LABEL_ZOOM = 1.2; // label asli 306x454 px, diperbesar supaya memenuhi kertas
   const PX_PER_MM = 96 / 25.4;
 
-  const panel = document.getElementById('Panel1');
-  const labels = [...document.querySelectorAll('.div_frame')].map((frame) => frame.parentElement);
+  // Label tunggal (顯示交貨便服務單 di situs 交貨便, PrintC2CPinCode.aspx): tanpa #Panel1, dan bingkai label = induk #pnlQrcode
+  const single = document.getElementById('Panel1') ? null : document.querySelector('.father > div > #pnlQrcode');
+  const panel = single ? document.body.appendChild(document.createElement('div')) : document.getElementById('Panel1');
+  const labels = single ? [single.parentElement]
+    : [...document.querySelectorAll('.div_frame')].map((frame) => frame.parentElement);
   if (!panel || labels.length === 0) return; // struktur halaman berubah: biarkan apa adanya
 
   const pages = labels.map((label) => {

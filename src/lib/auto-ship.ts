@@ -186,11 +186,12 @@ export const LABEL_BOOK_STATUSES: SalesOrder['status'][] = ['draft', 'confirmed'
  */
 export const publishLabelBooks = (orders: SalesOrder[]): void => {
   const list = orders
-    .filter(o => o.orderNumber?.trim() && (LABEL_BOOK_STATUSES as string[]).includes(o.status))
+    // 7-11 transfer (交貨便) tidak punya nomor order: kode SO jadi kuncinya, labelnya dicocokkan lewat resi
+    .filter(o => (o.orderNumber?.trim() || o.shipment?.shippingNumber) && (LABEL_BOOK_STATUSES as string[]).includes(o.status))
     // Nomor order bisa dobel (SO susulan): yang belum dikirim menang
     .sort((a, b) => Number(b.status === 'shipped') - Number(a.status === 'shipped'))
     .map(o => ({
-      orderNo: (o.orderNumber || '').trim().toUpperCase(),
+      orderNo: (o.orderNumber?.trim() || o.orderCode || o.id).trim().toUpperCase(),
       resi: String(o.shipment?.shippingNumber || (o as any).shippingNumber || ''),
       books: getLabelBooks(o.items),
     }))
