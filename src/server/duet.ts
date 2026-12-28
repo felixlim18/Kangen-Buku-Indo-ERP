@@ -1,6 +1,6 @@
 // Sambungan ERP untuk Claude Duet: server MCP kecil (Streamable HTTP, tanpa sesi) di POST /api/duet/mcp.
 //
-// Membaca: duet-check.ts. Mencatat: duet-posting.ts. Mengubah dan membatalkan catatan buatan Duet: duet-change.ts.
+// Membaca: duet-read.ts (seluruh ERP) dan duet-check.ts (isian bulanan). Mencatat: duet-posting.ts. Mengubah dan membatalkan catatan buatan Duet: duet-change.ts.
 // Yang menulis selalu dua langkah: draft, lalu simpan (duet-save.ts) sesudah pengguna setuju.
 // Kuncinya DUET_API_KEY, dikirim Claude sebagai "Authorization: Bearer ...". Pembuatannya: npm run duet:setup.
 import crypto from 'node:crypto';
@@ -9,6 +9,7 @@ import { BEBAN_KIND } from '../lib/expense-list';
 import { ongkirText, pendingText } from './duet-check';
 import { madeText, prepareCancel, prepareEdit } from './duet-change';
 import { KINDS, prepareAd, prepareBeban, prepareOngkir, prepareSalary } from './duet-posting';
+import { readErp, SECTIONS } from './duet-read';
 import { saveDraft } from './duet-save';
 
 const text = (description: string) => ({ type: 'string', description }), object = (required: string[], properties: Record<string, unknown>) => ({ type: 'object', additionalProperties: false, required, properties });
@@ -24,6 +25,11 @@ const KATEGORI = { type: 'string', enum: KINDS, description: KINDS.map((k) => `$
 const NOT_YET = 'BELUM masuk pembukuan. Jangan mengarang angka: tanyakan yang tidak disebut.';
 
 const TOOLS = [
+  {
+    name: 'lihat_erp', title: 'Lihat data ERP', annotations: READ, run: readErp,
+    description: `Baca data ERP KangenBukuIndo, angkanya sama dengan layar ERP. Hanya membaca. Mulai dari ringkasan kalau tidak jelas bagian mana. Bagian: ${Object.entries(SECTIONS).map(([k, s]) => `${k} = ${s.about}`).join('; ')}.`,
+    inputSchema: object(['bagian'], { bagian: { type: 'string', enum: Object.keys(SECTIONS), description: 'Bagian ERP yang dibaca.' }, bulan: text('YYYY-MM. Kosong = bulan ini, atau semua waktu kalau mencari order, jurnal, pembelian, atau transaksi kas.'), cari: text('Kata yang dicari, arti menurut bagiannya. Kosong = semua.') }),
+  },
   {
     name: 'cek_belum_diisi', title: 'Cek isian ERP yang belum lengkap', annotations: READ, run: (a: any) => pendingText(a.bulan),
     description: 'Lihat isian bulanan ERP KangenBukuIndo yang sudah dan belum lengkap: iklan, beban rutin, gaji, ongkir, penyusutan, cocokkan saldo, dan tutup periode. Hanya membaca.',
@@ -85,7 +91,7 @@ async function answer(m: any): Promise<any> {
   if (m.id === undefined || m.id === null) return null; // notifikasi: tidak dijawab
   const ok = (result: any) => ({ jsonrpc: '2.0', id: m.id, result }), bad = (code: number, message: string) => ({ jsonrpc: '2.0', id: m.id, error: { code, message } });
   if (m.method === 'initialize') return ok({
-    protocolVersion: VERSIONS.includes(m.params?.protocolVersion) ? m.params.protocolVersion : VERSIONS[0], capabilities: { tools: {} }, serverInfo: { name: 'kangenbukuindo-erp', title: 'ERP KangenBukuIndo', version: '0.3.0' },
+    protocolVersion: VERSIONS.includes(m.params?.protocolVersion) ? m.params.protocolVersion : VERSIONS[0], capabilities: { tools: {} }, serverInfo: { name: 'kangenbukuindo-erp', title: 'ERP KangenBukuIndo', version: '0.4.0' },
     instructions: 'Pembukuan toko buku KangenBukuIndo di Taiwan. Jawab dalam Bahasa Indonesia yang sederhana. Tampilkan draft dan tunggu persetujuan sebelum menyimpan apa pun.',
   });
   if (m.method === 'ping') return ok({});

@@ -258,7 +258,7 @@ exports.erpApi = onRequest(
 // Secret: npm run duet:setup. Hosting me-rewrite /api/duet/mcp ke fungsi ini (firebase.json).
 const DUET_API_KEY = defineSecret("DUET_API_KEY");
 exports.duetMcp = onRequest(
-  { region: "asia-east1", secrets: [DUET_API_KEY], timeoutSeconds: 60, memory: "512MiB", maxInstances: 2, invoker: "public" },
+  { region: "asia-east1", secrets: [DUET_API_KEY], timeoutSeconds: 60, memory: "1GiB", maxInstances: 2, invoker: "public" },
   (req, res) => require("./lineWebhook").duetApp(req, res),
 );
 

@@ -1,5 +1,5 @@
 // Claude Duet, bagian membaca: isian bulanan yang belum lengkap dan ongkir yang belum dibayar. Tidak menulis apa pun.
-import { getDb } from './firestore-admin';
+import { all, db } from './duet-data';
 import { monthEnd } from '../lib/accounting';
 import { allDue, idleText, readItems } from '../lib/assets';
 import { checkRows, dateOf, type Kas } from '../lib/bank-kas';
@@ -8,8 +8,6 @@ import { adMonths, monthlyRows, ntExact, ongkirOpen, ongkirSince, rpText, type M
 import { dueMonths, records, staffList, yearMonths } from '../lib/payroll';
 import { monthName, shiftMonth } from '../lib/report';
 
-const db = () => getDb();
-export const all = async (name: string): Promise<any[]> => (await db().collection(name).get()).docs.map((d) => ({ ...d.data(), id: d.id }));
 /** Sumber iklan di Pengaturan yang tidak disembunyikan */
 export const adSources = (categories: any[], hidden = false): string[] => categories.filter((c) => String(c.id).startsWith('config_type_') && c.name && (hidden || !c.hidden)).map((c) => String(c.name).trim());
 
