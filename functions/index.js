@@ -254,6 +254,14 @@ exports.erpApi = onRequest(
   (req, res) => require("./lineWebhook").erpApiApp(req, res),
 );
 
+// Sambungan untuk Claude Duet (src/server/duet.ts): lihat isian bulanan yang belum lengkap dan catat Beban Lainnya.
+// Secret: npm run duet:setup. Hosting me-rewrite /api/duet/mcp ke fungsi ini (firebase.json).
+const DUET_API_KEY = defineSecret("DUET_API_KEY");
+exports.duetMcp = onRequest(
+  { region: "asia-east1", secrets: [DUET_API_KEY], timeoutSeconds: 60, memory: "512MiB", maxInstances: 2, invoker: "public" },
+  (req, res) => require("./lineWebhook").duetApp(req, res),
+);
+
 // Card "SO siap dikirim" ke owner LINE (src/server/shipAgent.ts): SO Pending yang stoknya cukup,
 // sudah waktunya kirim dan (kalau Transfer) sudah lunas. Dikirim langsung saat SO baru jadi Pending,
 // lalu dicek ulang tiap 30 menit (24 jam) untuk SO yang baru siap belakangan. Tiap SO paling banyak

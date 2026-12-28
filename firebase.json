@@ -93,6 +93,13 @@
         }
       },
       {
+        "source": "/api/duet/mcp",
+        "function": {
+          "functionId": "duetMcp",
+          "region": "asia-east1"
+        }
+      },
+      {
         "source": "**",
         "destination": "/index.html"
       }
