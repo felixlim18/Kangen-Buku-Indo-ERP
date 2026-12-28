@@ -10,6 +10,7 @@ import {
 import { db } from './firebase';
 import { sanitizeResiNumber } from './sales-logistics-utils';
 import { getKemasItems, getOrderResi, getResiSource } from './sales-queue';
+import { createTransferResi } from './transfer-resi-run';
 import { logSoWith } from './so-activity';
 import { returnBlock, revertBlock } from './wrong-ship';
 import { markReturned } from './wrong-ship-posting';
@@ -155,10 +156,11 @@ export const undoPack = (orders: SalesOrder[], uid: string): Promise<BatchResult
 export const shipOrders = (orders: SalesOrder[], uid: string, onProgress?: (r: BatchResult) => void): Promise<BatchResult> =>
   runBatch(orders, (o) => shipOrder(o, getOrderResi(o), new Date(), uid, getOrderResi(o)), onProgress);
 
-/** Ambil resi dari Shopee / iOPEN lewat extension lalu simpan. Jalan bersamaan sebanyak yang didukung extension. */
+/** Ambil resi dari Shopee / iOPEN, atau buat resi 7-ELEVEN / FamilyMart untuk order yang bukan COD, lewat extension lalu simpan. */
 export const fetchResi = (orders: SalesOrder[], onProgress?: (r: BatchResult) => void): Promise<BatchResult> =>
   runBatch(orders, async (o) => {
     const source = getResiSource(o);
-    if (!source) throw new Error('nomor order bukan dari Shopee atau iOPEN');
+    if (!source) throw new Error('resinya harus diisi sendiri');
+    if (source === 'seven' || source === 'family') { await createTransferResi(o, { single: orders.length === 1 }); return; }
     await saveResi(o, await requestTrackingNumber(source, (o.orderNumber || '').trim()));
   }, onProgress, autoShipConcurrency());

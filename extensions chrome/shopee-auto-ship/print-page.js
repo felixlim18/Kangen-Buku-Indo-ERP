@@ -106,7 +106,10 @@ if (is711 || isFamilyMart || isHilife || isFamiC2C) {
       await waitFor(layoutReady, isHilife ? 60000 : isFamiC2C ? 30000 : 15000);
       if (isHilife && !(Number(document.documentElement.dataset.kbiLabelLayout) > 0)) return;
       if (isFamiC2C && !document.documentElement.dataset.kbiLabelLayout) return;
+      // Label resi transfer yang dibuat dari ERP: tunggu giliran, supaya dialog cetak tidak bertumpuk (transfer-resi-bg.js)
+      await chrome.runtime.sendMessage({ type: 'LABEL_TURN' }).catch(() => null);
       if (!stepReceived && !printStarted) window.print();
+      chrome.runtime.sendMessage({ type: 'LABEL_PRINTED' }).catch(() => {});
     }, 2500);
   }, { once: true });
 }

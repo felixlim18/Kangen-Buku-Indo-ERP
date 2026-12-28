@@ -22,7 +22,10 @@ import { ShelfWindow } from './sales/desktop/ShelfWindow';
 import { setPicked, usePackingProgress } from '../lib/packing-progress-store';
 import { revertOrder } from '../lib/sales-actions';
 import { bulkRowOrder, revertEffects, revertTarget } from '../lib/sales-row-view';
-import { AUTO_SHIP_LABELS, PRINT_SECTION_LABELS, autoShipConcurrency, formatPrintResult, getAutoShipPlatform, getLabelBooks, getPrintSection, isFamiStoreOrder, publishShipOrder, requestPrintLabels, requestTrackingNumber, type AutoShipPlatform, type PrintSection } from '../lib/auto-ship';
+import { AUTO_SHIP_LABELS, PRINT_SECTION_LABELS, autoShipConcurrency, formatPrintResult, getLabelBooks, getPrintSection, isFamiStoreOrder, publishShipOrder, requestPrintLabels, requestTrackingNumber, type PrintSection } from '../lib/auto-ship';
+import { getResiSource } from '../lib/sales-queue';
+import { transferResiError } from '../lib/transfer-resi';
+import { createTransferResi } from '../lib/transfer-resi-run';
 
 interface BulkProcessModalProps {
   isOpen: boolean;
@@ -269,7 +272,7 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
       resi: order.shipment?.shippingNumber || '',
       customerNote: order.customerNote?.trim() || '-',
       status: 'idle',
-      deskripsi: '',
+      deskripsi: transferResiError(order),
       deskripsiType: '',
       order: order
     }));
@@ -609,12 +612,21 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
   };
 
   // Tombol "Action": via extension, 安排出貨 (Shopee) / 取寄件編號 (iOPEN Mall) lalu isi Nomor Resi
-  const handleAutoShipAction = async (platform: AutoShipPlatform, orderId: string, orderNo: string) => {
+  const handleAutoShipAction = async (row: RowData, single = true) => {
+    const { orderId, orderNo } = row;
+    const platform = getResiSource(row.order);
+    if (!platform) return;
     const patchRow = (patch: Partial<RowData>) =>
       setRows(prev => prev.map(r => (r.orderId === orderId ? { ...r, ...patch } : r)));
 
     setAutoShipIds(prev => new Set(prev).add(orderId));
     try {
+      if (platform === 'seven' || platform === 'family') {
+        // Resinya sudah disimpan ke SO bersama catatannya
+        const made = await createTransferResi(row.order, { single, onProgress: (text) => patchRow({ deskripsi: text, deskripsiType: 'warn' }) });
+        patchRow({ resi: made, status: 'idle', deskripsi: 'Tersimpan', deskripsiType: 'ok' });
+        return;
+      }
       const resi = sanitizeResiNumber(await requestTrackingNumber(platform, orderNo.trim()));
       patchRow({ resi, status: 'idle', deskripsi: 'Menyimpan...', deskripsiType: 'warn' });
       instantSaveResi(orderId, resi);
@@ -632,16 +644,16 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
   // Tombol "Action Semua": jalankan Action untuk semua order Shopee / iOPEN yang resinya masih kosong.
   // Bersamaan, satu tab per order di extension (maks autoShipConcurrency(); extension lama: satu per satu,
   // karena tiap permintaan punya timeout sendiri dan akan habis kalau mengantre).
-  const autoShipTargets = rows.filter(r => r.status !== 'success' && !r.resi.trim() && getAutoShipPlatform(r.orderNo));
+  const autoShipTargets = rows.filter(r => r.status !== 'success' && !r.resi.trim() && getResiSource(r.order));
   const handleAutoShipAll = async () => {
-    const targets = autoShipTargets.map(r => ({ orderId: r.orderId, orderNo: r.orderNo, platform: getAutoShipPlatform(r.orderNo)! }));
+    const targets = autoShipTargets;
     let next = 0;
     let done = 0;
     setAutoShipAllProgress({ done, total: targets.length });
     const worker = async () => {
       while (next < targets.length) {
         const t = targets[next++];
-        await handleAutoShipAction(t.platform, t.orderId, t.orderNo);
+        await handleAutoShipAction(t, targets.length === 1);
         setAutoShipAllProgress({ done: ++done, total: targets.length });
       }
     };
@@ -918,7 +930,7 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
         onResiKeyDown={handleResiKeyDown}
         onPaste={handlePaste}
         onRowProcess={handleRowProcess}
-        onAutoShip={(r) => handleAutoShipAction(getAutoShipPlatform(r.orderNo)!, r.orderId, r.orderNo)}
+        onAutoShip={(r) => handleAutoShipAction(r)}
         autoShipIds={autoShipIds}
         autoShipCount={autoShipTargets.length}
         onAutoShipAll={handleAutoShipAll}
@@ -1182,7 +1194,7 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
                     const isSelected = selectedIds.has(row.orderId);
                     const resolvedPlat = getResolvedPlatform(row.order);
                     const resolvedChan = getResolvedChannel(row.order);
-                    const autoShipPlatform = getAutoShipPlatform(row.orderNo);
+                    const autoShipPlatform = getResiSource(row.order);
                     const printSection = row.status !== 'success' ? getPrintSection(row.orderNo, row.resi, resolvedPlat) : null;
                     const isFamiStore = isFamiStoreOrder(row.orderNo, resolvedPlat);
 
@@ -1441,7 +1453,7 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
                           <div className="px-2 py-2 flex items-center justify-center gap-1.5 h-full">
                             {autoShipPlatform && (
                               <button
-                                onClick={() => handleAutoShipAction(autoShipPlatform, row.orderId, row.orderNo)}
+                                onClick={() => handleAutoShipAction(row)}
                                 disabled={row.status === 'success' || !row.orderNo.trim() || autoShipIds.has(row.orderId)}
                                 className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-[11.5px] font-semibold text-white rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${autoShipPlatform === 'shopee' ? 'bg-[#ee4d2d] hover:bg-[#d73211]' : 'bg-[#0b5a36] hover:bg-[#08452a]'}`}
                                 title={`${AUTO_SHIP_LABELS[autoShipPlatform].action} otomatis di ${AUTO_SHIP_LABELS[autoShipPlatform].site} lalu isi Nomor Resi`}

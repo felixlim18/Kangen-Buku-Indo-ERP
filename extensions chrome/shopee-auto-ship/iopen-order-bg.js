@@ -83,6 +83,7 @@ const ioJobView = (job) => ({
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   const tabId = sender.tab?.id;
+  if (rtOwnsTab(tabId)) return; // peta 7-11 di tab resi transfer: dijawab transfer-resi-bg.js
   switch (msg?.type) {
     case 'IOPEN_ORDER':
       ioQueue.push({ id: msg.id, soId: msg.soId, req: msg.req, dryRun: !!msg.dryRun, erpTabId: tabId, erpWindowId: sender.tab.windowId });

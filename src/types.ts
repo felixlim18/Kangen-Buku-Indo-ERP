@@ -209,6 +209,7 @@ export interface SalesOrder {
   wrongShip?: WrongShip | null;       // kejadian terakhir di SO induk
   wrongShipHistory?: WrongShip[];     // kejadian sebelumnya
   /** SO ini dibuat dari salah kirim: sk = harus kembali, ku = kirim ulang gratis, bl = beli lagi */
+  transferResi?: import('./lib/transfer-resi').TransferResiInfo; // resi 7-ELEVEN / FamilyMart yang dibuat extension (order bukan COD)
   wrongShipOf?: { id: string; code: string; role: 'sk' | 'ku' | 'bl' };
   returnShipping?: boolean;           // -SK: ongkir returnnya ditanggung toko
   discountNote?: string;

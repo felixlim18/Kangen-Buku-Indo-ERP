@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "KBI Auto 出貨 (Shopee & iOPEN Mall)",
-  "version": "1.23.3",
-  "description": "Tombol Action & Print Resi di ERP KangenBukuIndo: otomatis 安排出貨 / 取寄件編號, salin nomor resi ke ERP, cetak label (termasuk FamiStore 好賣+), dan cek pelunasan Shopee (款項已完成轉帳) & iOPEN Mall (對帳單 匯款成功) & FamilyMart (匯款成功) untuk Piutang Usaha, serta Auto Order iOPEN Mall untuk SO 7-Eleven COD.",
+  "version": "1.25.0",
+  "description": "Tombol Action & Print Resi di ERP KangenBukuIndo: otomatis 安排出貨 / 取寄件編號, salin nomor resi ke ERP, cetak label (termasuk FamiStore 好賣+), dan cek pelunasan Shopee (款項已完成轉帳) & iOPEN Mall (對帳單 匯款成功) & FamilyMart (匯款成功) untuk Piutang Usaha, Auto Order iOPEN Mall untuk SO 7-Eleven COD, serta resi 7-ELEVEN 交貨便 & FamilyMart 店到店 untuk SO yang bukan COD.",
   "permissions": ["storage", "scripting"],
   "host_permissions": [
     "http://localhost/*",
@@ -19,7 +19,10 @@
     "https://emap.unipcsc.com.tw/*",
     "https://api-dot.fami.life/*",
     "https://supersell-comm.fami.life/*",
-    "https://famistore.famiport.com.tw/*"
+    "https://famistore.famiport.com.tw/*",
+    "https://myship2.7-11.com.tw/*",
+    "https://ecfme.fme.com.tw/*",
+    "https://mfme.map.com.tw/*"
   ],
   "background": { "service_worker": "background.js" },
   "web_accessible_resources": [
@@ -125,6 +128,18 @@
       "js": ["iopen-order-main.js"],
       "run_at": "document_start",
       "world": "MAIN",
+      "all_frames": true
+    },
+    {
+      "matches": [
+        "https://myship2.7-11.com.tw/*",
+        "https://epayment.7-11.com.tw/C2C/C2CWeb/C2C.aspx*",
+        "https://fmec.famiport.com.tw/FP_Entrance/ConsumerSend*",
+        "https://ecfme.fme.com.tw/FPOFFICIALWEB/*",
+        "https://mfme.map.com.tw/*"
+      ],
+      "js": ["transfer-resi.js"],
+      "run_at": "document_idle",
       "all_frames": true
     }
   ]

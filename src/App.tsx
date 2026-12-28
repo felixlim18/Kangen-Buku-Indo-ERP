@@ -6,6 +6,7 @@ import { MobileNav } from './components/MobileNav';
 import { initMobilePresentation } from './lib/mobile-presentation';
 import { Lock, Sparkles, BookOpen } from 'lucide-react';
 import { IopenAutoOrderWatcher } from './components/IopenAutoOrderWatcher';
+import { TransferResiCollector } from './components/TransferResiCollector';
 import { LabelBooksResponder } from './components/LabelBooksResponder';
 import { NotesPopup } from './components/notes/NotesPopup';
 import { useMediaQuery } from './lib/use-media-query';
@@ -291,6 +292,7 @@ const MainAppContent: React.FC = () => {
       {/* Auto Order iOPEN untuk SO 7-Eleven COD (butuh extension KBI di Chrome ini) */}
       {profile?.role === 'owner' && <IopenAutoOrderWatcher />}
       <LabelBooksResponder />
+      <TransferResiCollector />
       <NotesPopup onOpenNotes={() => { setActiveTab('dashboard'); setAskNotes(true); }} />
       
       {/* Main panel viewport content wrapper */}
