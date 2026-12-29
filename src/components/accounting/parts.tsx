@@ -2,12 +2,13 @@
 import React from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { AccountingTab, Books } from '../../lib/accounting';
+import type { CardBook } from '../../lib/card';
 import type { Debt } from '../../lib/debts';
 import { Page, type Desk } from '../expenses/shared';
 import './Accounting.css';
 
 export interface Ledger {
-  b: Books; loans: any[]; debts: Debt[]; now: string;
+  b: Books; loans: any[]; debts: Debt[]; card: CardBook; now: string;
   /** Saldo kas menurut pembukuan: sen NT$ dan Rupiah utuh */
   cash: { ntd: number; idr: number };
   closed: string[];

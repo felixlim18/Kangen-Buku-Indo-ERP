@@ -24,11 +24,11 @@ const NewLine: React.FC<{ busy: boolean; names: string[]; onSave: (v: Parameters
         <Field label="Untuk apa" wide><input className="kbi-sd-in" autoComplete="off" list="kbi-ex-names" placeholder="Contoh: tinta printer" value={what} onChange={(e) => setWhat(e.target.value)} /></Field>
         <datalist id="kbi-ex-names">{names.map((n) => <option key={n} value={n} />)}</datalist>
         <Field label="Kategori"><KindSelect value={kind} onChange={setKind} /></Field>
-        <Field label="Dibayar dari"><KasSelect value={paid.kas} onChange={paid.setKas} /></Field>
+        <Field label="Dibayar dari"><KasSelect card value={paid.kas} onChange={paid.setKas} /></Field>
         <Field label={paid.label}><input className="kbi-sd-in kbi-sd-num" style={{ textAlign: 'right' }} inputMode="decimal" autoComplete="off" placeholder="0" value={paid.text} onChange={(e) => paid.setText(e.target.value)} /></Field>
         <button type="submit" className="kbi-sd-btn kbi-sd-btn--big kbi-sd-btn--solid" disabled={!ready}>{busy ? 'Menyimpan…' : 'Simpan'}</button>
       </div>
-      {paid.kas === 'idr' && <RateLine kas={paid.kas} rate={paid.rate} amount={paid.amount} />}
+      {paid.kas !== 'ntd' && <RateLine kas={paid.kas} rate={paid.rate} amount={paid.amount} />}
       <label className="kbi-ex-check"><input type="checkbox" checked={monthly} onChange={(e) => setMonthly(e.target.checked)} />Ingatkan lagi tiap bulan</label>
     </form>
   );
@@ -43,7 +43,7 @@ const EditForm: React.FC<{ b: Beban; covered: boolean; onDelete: () => void; onC
       <div className="kbi-fi-two">
         <Field label="Tanggal"><input type="date" required className="kbi-sd-in kbi-sd-num" value={day} onChange={(e) => setDay(e.target.value)} /></Field>
         <Field label="Kategori"><KindSelect value={kind} onChange={setKind} /></Field>
-        <Field label="Dibayar dari"><KasSelect value={paid.kas} onChange={paid.setKas} /></Field>
+        <Field label="Dibayar dari"><KasSelect card value={paid.kas} onChange={paid.setKas} /></Field>
         <Field label={paid.label}><input className="kbi-sd-in kbi-sd-num" inputMode="decimal" autoComplete="off" value={paid.text} onChange={(e) => paid.setText(e.target.value)} /></Field>
       </div>
       <RateLine kas={paid.kas} rate={paid.rate} amount={paid.amount} />
@@ -76,7 +76,7 @@ export default function BebanLainnyaTab({ setTab, can }: ExpensePageProps) {
     title: `Berhenti mengingatkan ${m.what}?`, body: 'Beban yang sudah dicatat tidak berubah.', yes: 'Hentikan', no: 'Tidak jadi', danger: true, run: () => { void desk.track('Pengingat dihapus', () => removeMonthly(m)); },
   });
   const remove = (b: Beban) => desk.confirm({
-    title: 'Hapus beban ini?', body: `${b.what}, ${b.kas === 'idr' ? rpText(b.amount) : nt(b.cents)}. Jurnalnya ikut dihapus dan uangnya kembali ke ${b.account || 'kas'}. Pakai hanya kalau salah catat.`, yes: 'Hapus', no: 'Tidak jadi', danger: true,
+    title: 'Hapus beban ini?', body: `${b.what}, ${b.kas === 'idr' ? rpText(b.amount) : nt(b.cents)}. Jurnalnya ikut dihapus dan ${b.kas === 'card' ? 'utang kartunya berkurang' : `uangnya kembali ke ${b.account || 'kas'}`}. Pakai hanya kalau salah catat.`, yes: 'Hapus', no: 'Tidak jadi', danger: true,
     run: () => { void desk.track('Beban dihapus', async () => { await deleteBeban((list || []).find((x) => x.id === b.id)); setEdit(null); }); },
   });
 
@@ -125,7 +125,7 @@ const MonthlyCard: React.FC<{ rows: MonthlyRow[]; busy: boolean; onAdd: (m: Mont
     <ul className="kbi-ex-rows">
       {rows.map((m) => (
         <li key={m.id}>
-          <span><b>{m.what}</b><span className="kbi-sd-sub kbi-sd-num" data-tone={m.late ? 'amber' : undefined}>{m.kas === 'idr' ? rpText(m.amount) : nt(m.amount * 100)}, tanggal {m.day}{m.kas === 'idr' ? `, ${KAS_TEXT.idr}` : ''}</span></span>
+          <span><b>{m.what}</b><span className="kbi-sd-sub kbi-sd-num" data-tone={m.late ? 'amber' : undefined}>{m.kas === 'idr' ? rpText(m.amount) : nt(m.amount * 100)}, tanggal {m.day}{m.kas !== 'ntd' ? `, ${KAS_TEXT[m.kas]}` : ''}</span></span>
           {m.done ? <b data-tone="green">Sudah</b> : <button type="button" className="kbi-sd-btn" disabled={busy} aria-label={`Catat ${m.what} bulan ini`} onClick={() => onAdd(m)}>Catat</button>}
           <button type="button" className="kbi-sd-ghost" aria-label={`Berhenti mengingatkan ${m.what}`} onClick={() => onForget(m)}><X size={15} /></button>
         </li>

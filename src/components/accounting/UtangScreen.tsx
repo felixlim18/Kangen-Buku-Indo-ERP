@@ -5,6 +5,8 @@ import type { Kas } from '../../lib/bank-kas';
 import { unlisted, type Debt, type DebtPay } from '../../lib/debts';
 import { KAS_TEXT, nt, ntExact, rpText, shortDay } from '../../lib/expense-list';
 import { CardHead, Panel } from '../expenses/shared';
+import type { CardBill } from '../../lib/card';
+import { CARD_OPEN, CardPanel, CardSection, MatchWindow, PayBillWindow } from './CardScreen';
 import { leftOf, money, MoneyWindow, nameOf, type MoneyStart } from './MoneyWindow';
 import { Screen, type ScreenProps } from './parts';
 
@@ -27,9 +29,9 @@ const Table: React.FC<{ list: Debt[]; open: string; now: string; showWho?: boole
 );
 
 export const UtangScreen: React.FC<ScreenProps> = ({ desk, led, tab, setTab, can }) => {
-  const [open, setOpen] = useState(''), [done, setDone] = useState(false), [win, setWin] = useState<{ start: MoneyStart; debts: Debt[] } | null>(null);
+  const [open, setOpen] = useState(''), [done, setDone] = useState(false), [win, setWin] = useState<{ start: MoneyStart; debts: Debt[] } | null>(null), [cardWin, setCardWin] = useState<'match' | CardBill | null>(null);
   const now = led?.now || '', all = led?.debts || [], due = useMemo(() => all.filter((d) => d.open), [all]), settled = useMemo(() => all.filter((d) => !d.open).reverse(), [all]);
-  const mine = due.filter((d) => d.owner), others = due.filter((d) => !d.owner), d = all.find((x) => x.id === open), lost = d ? unlisted(d) : 0;
+  const mine = due.filter((d) => d.owner), others = due.filter((d) => !d.owner), d = all.find((x) => x.id === open), lost = d ? unlisted(d) : 0, cardId = open.startsWith(CARD_OPEN) ? open : '';
   const pay = (x: Debt) => setWin({ debts: [x], start: { mode: 'out', choose: false, pick: x.id, kas: x.cur, amount: x.cur === 'idr' ? x.leftIdr : x.left / 100 } });
   const cancel = (x: Debt, p: DebtPay) => desk.confirm({
     title: 'Batalkan pembayaran ini?', body: `${money(p.kas, p.cash)}, ${shortDay(p.day, now)}. Jurnalnya dihapus, uangnya kembali ke ${KAS_TEXT[p.kas]}, dan utangnya bertambah lagi. Pembayaran lain tidak berubah.`, yes: 'Batalkan pembayaran', no: 'Tidak jadi', danger: true,
@@ -55,13 +57,14 @@ export const UtangScreen: React.FC<ScreenProps> = ({ desk, led, tab, setTab, can
   return (
     <>
       <Screen
-        title="Utang" sub={led ? <span className="kbi-sd-num">Total di Neraca {nt(sum(due, (x) => x.left))}</span> : 'Memuat…'} tab={tab} setTab={setTab} can={can} desk={desk}
+        title="Utang" sub={led ? <span className="kbi-sd-num">Total di Neraca {nt(sum(due, (x) => x.left) + led.card.owed)}</span> : 'Memuat…'} tab={tab} setTab={setTab} can={can} desk={desk}
         actions={<button type="button" className="kbi-sd-btn kbi-sd-btn--big kbi-sd-btn--solid" disabled={!led} onClick={() => setWin({ debts: [], start: { mode: 'in', choose: false, kas: 'ntd' } })}>Tambah pinjaman</button>}
       >
-        <div className="kbi-sd-body" data-open={(d && !desk.mobile) || undefined}>
+        <div className="kbi-sd-body" data-open={((d || cardId) && !desk.mobile) || undefined}>
           <div className="kbi-sd-list">
             {!led ? <section className="kbi-sd-card kbi-sd-wait" role="status">Memuat utang…</section> : (
               <>
+                <CardSection card={led.card} now={now} open={open} onOpen={setOpen} onMatch={() => setCardWin('match')} onPay={setCardWin} />
                 {group('idr', 'Utang Rupiah')}
                 {group('ntd', 'Utang NT$')}
                 <section className="kbi-sd-card" aria-label="Penjual dan orang lain">
@@ -77,6 +80,7 @@ export const UtangScreen: React.FC<ScreenProps> = ({ desk, led, tab, setTab, can
               </>
             )}
           </div>
+          {led && cardId && <CardPanel card={led.card} id={cardId} now={now} closed={led.closed} desk={desk} covered={!!cardWin || desk.asking} onMatch={() => setCardWin('match')} onPay={setCardWin} onClose={() => setOpen('')} />}
           {d && (
             <Panel
               id={d.id} title={nameOf(d, now)} line={[d.who, d.kind === 'loan' ? d.code : '', d.note].filter(Boolean).join(', ')} label="Rincian utang" mobile={desk.mobile} covered={!!win || desk.asking} rowId={`kbi-ut-${d.id}`} onClose={() => setOpen('')}
@@ -103,7 +107,9 @@ export const UtangScreen: React.FC<ScreenProps> = ({ desk, led, tab, setTab, can
         </div>
       </Screen>
       {win && led && <MoneyWindow start={win.start} debts={win.debts} all={led.debts} equity={0} cash={led.cash} covered={desk.asking} onClose={() => setWin(null)} onDone={(t) => { setWin(null); desk.say(t); }} />}
-      {desk.layer(!!win || !!d)}
+      {cardWin === 'match' && led && <MatchWindow card={led.card} covered={desk.asking} onClose={() => setCardWin(null)} onDone={(t) => { setCardWin(null); desk.say(t); }} />}
+      {cardWin && cardWin !== 'match' && led && <PayBillWindow b={cardWin} cash={led.cash.ntd} covered={desk.asking} onClose={() => setCardWin(null)} onDone={(t) => { setCardWin(null); desk.say(t); }} />}
+      {desk.layer(!!win || !!cardWin || !!d || !!cardId)}
     </>
   );
 };

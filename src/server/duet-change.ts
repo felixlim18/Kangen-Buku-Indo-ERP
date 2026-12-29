@@ -66,6 +66,7 @@ async function find(input: any): Promise<Found> {
   const journal = journalId ? await journalRef(journalId).get() : null, j = journal?.data();
   if (!journal || !j) throw lost();
   if (j.createdVia !== VIA) throw notMine();
+  if (j.cardBill) throw new Error(`${nomor} sudah masuk tagihan kartu kredit, jadi hanya bisa diubah di ERP.`);
   const refId = String(j.refId || ''), jenis: Jenis = REF[j.refType] || (refId.startsWith('OKB') ? 'ongkir' : 'iklan');
   // Utang dan order bukan milik catatan ini, jadi tidak menyimpan nomor jurnalnya
   if (jenis === 'pindah') return { jenis, docs: [], journal, day: dateOf(j.date) };
@@ -120,6 +121,7 @@ const fieldsOf = (f: Found): Fields => {
     return { tanggal: dateOf(raw.date), teks: '', kategori: '', catatan: String(raw.description || ''), kas: idr ? 'idr' : 'ntd', jumlah: Number(raw.amount) || 0, kurs: idr && rate ? (rate < 1 ? 1 / rate : rate) : 0, cents: Number(raw.amountNTD) || 0 };
   }
   const b = f.jenis === 'beban' ? beban(raw) : null, x = b || adBuy(raw);
+  if (x.kas === 'card') throw new Error(`Catatan ini dibayar dengan kartu kredit, jadi hanya bisa diubah di ERP, menu ${MENU[f.jenis]}.`);
   return { tanggal: x.date, teks: b ? b.what : (x as any).platform, kategori: b ? b.kind : '', catatan: b ? '' : (x as any).note, kas: x.kas, jumlah: x.amount, kurs: x.rate, cents: x.cents };
 };
 const show = (apa: Jenis, v: Fields): string[] => [
@@ -226,7 +228,7 @@ export function editJob(d: EditDraft): Job | Promise<Job> {
       await reread(tx, d.seen);
       return (now) => {
         const money = { currency: v.kas === 'idr' ? 'IDR' : 'NTD', amount: v.jumlah, amountNTD: v.cents, exchangeRate: v.kas === 'idr' ? 1 / v.kurs : 1, updatedAt: now };
-        tx.update(ref, d.apa === 'beban' ? { tanggal: v.tanggal, kategori: v.kategori, keterangan: v.teks, dibayarViaCode: cash.code, dibayarViaName: cash.name, ...money } : { date: v.tanggal, platform: v.teks, note: v.catatan, ...money });
+        tx.update(ref, d.apa === 'beban' ? { tanggal: v.tanggal, kategori: v.kategori, keterangan: v.teks, dibayarViaCode: cash.code, dibayarViaName: cash.name, ...money } : { date: v.tanggal, platform: v.teks, note: v.catatan, paidFrom: v.kas, ...money });
         tx.update(journalRef(d.journalId), { date: at(v.tanggal), description: d.apa === 'beban' ? `Beban Lain-lain (${BEBAN_KIND[v.kategori]}): ${v.teks}` : `${d.docNo} - ${v.teks}`, updatedAt: now, lines: payLines(acc, v) });
       };
     },

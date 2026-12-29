@@ -2,10 +2,9 @@
 // Yang belum dibayar dihitung langsung dari Sales Orders; membuka halaman ini tidak menulis apa pun.
 import React, { useMemo, useState } from 'react';
 import type { SalesOrder } from '../types';
-import type { Kas } from '../lib/bank-kas';
 import { formatInputWithCommas } from '../lib/decimal-utils';
 import './sales/wrong-ship/WrongShip.css';
-import { ntExact, ongkirOpen, ongkirPayments, ongkirSince, shortDay, type OngkirPayment, type OngkirRow } from '../lib/expense-list';
+import { KAS_TEXT, ntExact, ongkirOpen, ongkirPayments, ongkirSince, shortDay, type PayFrom, type OngkirPayment, type OngkirRow } from '../lib/expense-list';
 import { cancelOngkir, deleteOngkirNote, payManualOngkir, payOngkir } from '../lib/expense-posting';
 import { shortDate } from '../lib/order-dates';
 import { dayText } from '../lib/report';
@@ -19,12 +18,12 @@ const ManualForm: React.FC<{ onClose: () => void; onSaved: () => void }> = ({ on
   const [day, setDay] = useState(today()), [note, setNote] = useState(''), [kurir, setKurir] = useState('');
   const paid = usePaid(day, { kas: 'ntd' });
   return (
-    <FormWindow title="Catat ongkir manual" sub="Untuk kiriman yang tidak ada di Sales Orders. Langsung memotong kas." yes="Simpan" ready={paid.ready && !!day && !!note.trim()} onClose={onClose} onSave={async () => { await payManualOngkir({ date: day, note, kurir, ...paid.paid }); onSaved(); }}>
+    <FormWindow title="Catat ongkir manual" sub="Untuk kiriman yang tidak ada di Sales Orders. Langsung memotong kas, atau masuk utang kartu." yes="Simpan" ready={paid.ready && !!day && !!note.trim()} onClose={onClose} onSave={async () => { await payManualOngkir({ date: day, note, kurir, ...paid.paid }); onSaved(); }}>
       <Field label="Untuk kiriman apa" wide><input className="kbi-sd-in" autoComplete="off" autoFocus placeholder="Contoh: kirim sampel ke Taichung" value={note} onChange={(e) => setNote(e.target.value)} /></Field>
       <div className="kbi-fi-two">
         <Field label="Tanggal"><input type="date" required className="kbi-sd-in kbi-sd-num" value={day} onChange={(e) => setDay(e.target.value)} /></Field>
         <Field label="Kurir, boleh kosong"><input className="kbi-sd-in" autoComplete="off" value={kurir} onChange={(e) => setKurir(e.target.value)} /></Field>
-        <Field label="Dibayar dari"><KasSelect value={paid.kas} onChange={paid.setKas} /></Field>
+        <Field label="Dibayar dari"><KasSelect card value={paid.kas} onChange={paid.setKas} /></Field>
         <Field label={paid.label}><input className="kbi-sd-in kbi-sd-num" inputMode="decimal" autoComplete="off" placeholder="0" value={paid.text} onChange={(e) => paid.setText(e.target.value)} /></Field>
       </div>
       <RateLine kas={paid.kas} rate={paid.rate} amount={paid.amount} />
@@ -41,7 +40,7 @@ export function OngkosKirimTab({ setTab, can }: ExpensePageProps) {
 
   const [typed, setTyped] = useState(kept), [off, setOff] = useState<Record<string, boolean>>({});
   const type = (next: Record<string, string>) => { kept = next; setTyped(next); };
-  const [fill, setFill] = useState('60'), [kas, setKas] = useState<Kas>('ntd'), [day, setDay] = useState(now);
+  const [fill, setFill] = useState('60'), [kas, setKas] = useState<PayFrom>('ntd'), [day, setDay] = useState(now);
   const rate = useRate(day, kas);
   const [limit, setLimit] = useState(PAGE), [paidLimit, setPaidLimit] = useState(10);
   const [win, setWin] = useState<'manual' | OngkirPayment | null>(null);
@@ -55,7 +54,7 @@ export function OngkosKirimTab({ setTab, can }: ExpensePageProps) {
   const cancel = (p: OngkirPayment, ask = true) => {
     const run = () => { void desk.track('Pembayaran ongkir dibatalkan', async () => { await cancelOngkir(p); setWin(null); }); };
     if (!ask) return run();
-    desk.confirm({ title: 'Batalkan pembayaran ini?', body: `${ntExact(p.cents)} kembali ke ${p.account} dan jurnalnya dihapus. Ordernya kembali ke Belum dibayar dengan ongkir yang sama.`, yes: 'Batalkan pembayaran', no: 'Tidak jadi', danger: true, run });
+    desk.confirm({ title: 'Batalkan pembayaran ini?', body: `${p.account === KAS_TEXT.card ? `Utang kartu berkurang ${ntExact(p.cents)}` : `${ntExact(p.cents)} kembali ke ${p.account}`} dan jurnalnya dihapus. Ordernya kembali ke Belum dibayar dengan ongkir yang sama.`, yes: 'Batalkan pembayaran', no: 'Tidak jadi', danger: true, run });
   };
   const pay = async () => {
     const list = picked.map((row) => ({ row, cents: cents(row) }));
@@ -115,11 +114,11 @@ export function OngkosKirimTab({ setTab, can }: ExpensePageProps) {
                     <div className="kbi-ex-pay">
                       <div className="kbi-ex-pay__sum kbi-sd-num"><b>{ntExact(total)}</b><span>{picked.length} order dipilih{blank.length ? `, ${blank.length} belum diisi` : ''}</span></div>
                       <input type="date" className="kbi-sd-in kbi-sd-num" aria-label="Tanggal bayar" value={day} onChange={(e) => setDay(e.target.value)} />
-                      <KasSelect value={kas} label="Bayar dari" onChange={setKas} />
+                      <KasSelect card value={kas} label="Bayar dari" onChange={setKas} />
                       <button type="button" className="kbi-sd-btn kbi-sd-btn--big kbi-sd-btn--solid" disabled={!picked.length || desk.busy || !day || (kas === 'idr' && total > 0 && !(rate.value > 0))} onClick={() => void pay()}>
                         {desk.busy ? 'Menyimpan…' : total || !picked.length ? `Bayar ${picked.length || ''} ongkir`.replace('  ', ' ') : `Tandai ${picked.length} tanpa ongkir`}
                       </button>
-                      {kas === 'idr' && total > 0 && <RateLine kas={kas} rate={rate} cents={total} />}
+                      {kas !== 'ntd' && total > 0 && <RateLine kas={kas} rate={rate} cents={total} />}
                     </div>
                   </>
                 )}

@@ -24,6 +24,7 @@ import { loadXLSX, loadExcelJS } from '../lib/lazy-libs';
 import { logUserActivity } from '../lib/activity-logger';
 import { getNextJournalId } from '../lib/journalUtils';
 import {
+  AUTO_ACCOUNTS,
   ensureAutoAccountExists,
   getInventoryAccount,
   getInventoryInTransitAccount,
@@ -43,6 +44,8 @@ import { displayName } from '../lib/sales-row-view';
 import { byPosition, settingsNav, visibleItems } from '../lib/settings-lists';
 import { purchaseNav } from '../lib/purchase-nav';
 import { boughtMs, buyerNeeds, isOpenPo, NO_NEEDS, poCode, poLabel, poLeft, poRate, poResi, readyAfter } from '../lib/purchase-list';
+import { assertNotBilled } from '../lib/expense-posting';
+import type { CardBill } from '../lib/card';
 import { amountsOf, keptItems, marksShipped, type PoDraft, type PoLine } from '../lib/purchase-form';
 import { Toast, type ToastState } from './sales/desktop/parts';
 import { PurchaseScreen, type PoChange } from './purchases/PurchaseScreen';
@@ -88,6 +91,7 @@ export const PurchasesTab = ({ setTab }: { setTab?: (tab: string) => void }) => 
   // Penentu stok di gudang. Kosong (undefined) selama belum termuat, supaya buku tidak tampak habis.
   const [stockData, setStockData] = useState<{ inventory?: any[]; ledger?: any[]; orders?: SalesOrder[]; damaged?: any[] }>({});
 
+  const [cardBills, setCardBills] = useState<CardBill[]>([]);
   const [toast, setToast] = useState<ToastState | null>(null);
   useEffect(() => {
     if (!toast || toast.error) return;
@@ -121,7 +125,8 @@ export const PurchasesTab = ({ setTab }: { setTab?: (tab: string) => void }) => 
       (snap) => setStockData((prev) => ({ ...prev, [key]: snap.docs.map((d) => ({ id: d.id, ...d.data() })) })),
       (err) => console.error(`Gagal memuat ${name} untuk PurchasesTab:`, err)
     );
-    const unsubs = [unsubPO, live('inventory', 'inventory'), live('inventoryLedger', 'ledger'), live('salesOrders', 'orders'), live('damagedStock', 'damaged')];
+    const unsubBills = onSnapshot(collection(db, 'cardBills'), (snap) => setCardBills(snap.docs.map((d) => d.data() as CardBill)), (err) => console.error('Gagal memuat cardBills untuk PurchasesTab:', err));
+    const unsubs = [unsubPO, unsubBills, live('inventory', 'inventory'), live('inventoryLedger', 'ledger'), live('salesOrders', 'orders'), live('damagedStock', 'damaged')];
 
     const loadMasterData = async () => {
       try {
@@ -1793,6 +1798,7 @@ export const PurchasesTab = ({ setTab }: { setTab?: (tab: string) => void }) => 
       const data = docSnap.data();
       // Do not delete the creation journal
       if (jId !== `JU-PO-${po.id}-create` && data.description !== 'Pemesanan Barang') {
+        assertNotBilled(data);
         batch.delete(docSnap.ref);
       }
     });
@@ -1908,7 +1914,7 @@ export const PurchasesTab = ({ setTab }: { setTab?: (tab: string) => void }) => 
   const handleSavePurchaseOrder = async (draft: PoDraft, currentFXRate: number, saveAsDraft: boolean): Promise<string | null> => {
     if (savingPoRef.current) return null;
     savingPoRef.current = true;
-    const { platformId, date: poDate, orderNo: supplierOrderNumber, resi: supplierTrackingNumber, payment: poPaymentStatus } = draft;
+    const { platformId, date: poDate, orderNo: supplierOrderNumber, resi: supplierTrackingNumber, payment } = draft;
     const editingPoId: string = poWindow?.po?.id || '';
     try {
       let poId = doc(collection(db, 'purchaseOrders')).id;
@@ -1940,6 +1946,34 @@ export const PurchasesTab = ({ setTab }: { setTab?: (tab: string) => void }) => 
       const firstItem = itemsPayload[0];
       const sameDay = existingPo?.purchaseDate && toLocalDateStr(new Date(boughtMs(existingPo))) === poDate;
 
+      // Jurnal pemesanan yang lama. Cari juga lewat kode yang TERSIMPAN di database: kode di layar bisa hasil nomor ulang
+      // sanitizePurchaseOrders, sehingga jurnal lama (kode asli) dulu tidak ketemu dan tercatat ganda.
+      const oldOrders = new Map<string, any>();
+      let paidLater = false;
+      if (editingPoId) {
+        const journals = collection(db, 'journalEntries'), stored = (await getDoc(poRef)).data()?.purchaseCode;
+        const [byId, bySource, ...byCode] = await Promise.all([
+          getDocs(query(journals, where('refId', '==', poId))), getDocs(query(journals, where('sourceId', '==', poId))),
+          ...[...new Set([sysPoCode, stored].filter(Boolean))].map((code) => getDocs(query(journals, where('refId', '==', code)))),
+        ]);
+        paidLater = byId.docs.some((d) => d.data().refType === 'purchase_order_payment');
+        [byId, bySource, ...byCode].forEach((snap) => snap.forEach((d) => {
+          // Kode PO bisa dipakai dua dokumen (bekas nomor ulang): jangan sentuh jurnal milik PO lain
+          const src = d.data().sourceId;
+          if (d.data().description === 'Pemesanan Barang' && (!src || src === poId)) oldOrders.set(d.id, d);
+        }));
+      }
+      // PO kredit yang sudah dibayar lewat Utang: kasnya keluar di jurnal pembayaran itu, jadi pemesanannya tetap ke Utang Usaha.
+      // Dulu dicatat ulang sebagai lunas dari kas, dan uangnya keluar dua kali.
+      const wasOwed = [...oldOrders.values()].some((d) => (d.data().lines || []).some((l: any) => l.accountCode === '2100'));
+      const settled = paidLater || (payment === 'settled' && wasOwed);
+      const isCard = !settled && payment === 'card', isCredit = settled || payment === 'unpaid';
+      const paidSoFar = settled ? existingPo?.amountPaid || 0 : isCredit || isCard ? 0 : netNTDTotalCents;
+      if (settled && !existingPo?.isClosedPartially && paidSoFar > netNTDTotalCents) throw new Error('totalnya lebih kecil dari yang sudah dibayar. Batalkan dulu pembayarannya di Accounting, bagian Utang');
+      const poPaymentStatus = settled ? (paidSoFar >= netNTDTotalCents ? 'paid' : paidSoFar > 0 ? 'partial' : 'unpaid') : payment === 'settled' ? 'paid' : payment;
+      const billed = [...oldOrders.values()].find((d) => d.data().cardBill);
+      if (billed && !isCard) assertNotBilled(billed.data());
+
       const poPayload: any = {
         ...existingPo,
         id: poId,
@@ -1960,9 +1994,9 @@ export const PurchasesTab = ({ setTab }: { setTab?: (tab: string) => void }) => 
         supplierTrackingNumber: supplierTrackingNumber.trim(),
         items: existingPo?.isClosedPartially ? [...itemsPayload, ...kept] : itemsPayload,
         paymentStatus: poPaymentStatus,
-        isUnpaid: poPaymentStatus === 'unpaid',
-        wasCredit: poPaymentStatus === 'unpaid' || existingPo?.wasCredit === true,
-        amountPaid: editingPoId ? (existingPo?.amountPaid || 0) : (poPaymentStatus === 'unpaid' ? 0 : netNTDTotalCents),
+        isUnpaid: poPaymentStatus === 'unpaid' || poPaymentStatus === 'partial',
+        wasCredit: isCredit,
+        amountPaid: paidSoFar,
         updatedAt: Timestamp.now()
       };
 
@@ -2095,8 +2129,7 @@ export const PurchasesTab = ({ setTab }: { setTab?: (tab: string) => void }) => 
 
         // Ensure required accounts exist in Chart of Accounts (CoA)
         const transitAcc = getInventoryInTransitAccount();
-        const cashAcc = getCashAccount(isIdrCurrency ? 'IDR' : 'NTD');
-        const isCredit = poPaymentStatus === 'unpaid';
+        const cashAcc = isCard ? AUTO_ACCOUNTS.UTANG_KARTU : getCashAccount(isIdrCurrency ? 'IDR' : 'NTD');
 
         await ensureAutoAccountExists(transitAcc);
         if (isCredit) {
@@ -2105,34 +2138,6 @@ export const PurchasesTab = ({ setTab }: { setTab?: (tab: string) => void }) => 
           await ensureAutoAccountExists(cashAcc);
         }
 
-        // Delete previous creation journal if it exists (so we don't duplicate on edit).
-        // Cari juga lewat kode yang TERSIMPAN di database: kode di layar bisa hasil nomor ulang
-        // sanitizePurchaseOrders, sehingga jurnal lama (kode asli) dulu tidak ketemu dan tercatat ganda.
-        if (editingPoId) {
-          const storedSnap = await getDoc(doc(db, 'purchaseOrders', poId));
-          const storedCode = storedSnap.exists() ? storedSnap.data().purchaseCode : null;
-          const oldCodes = [...new Set([sysPoCode, storedCode].filter(Boolean))];
-          for (const code of oldCodes) {
-            const oldJrnSnap1 = await getDocs(query(collection(db, 'journalEntries'), where('refId', '==', code)));
-            oldJrnSnap1.forEach(d => {
-              // Kode PO bisa dipakai dua dokumen (bekas nomor ulang): jangan hapus jurnal milik PO lain
-              const src = d.data().sourceId;
-              if (d.data().description === 'Pemesanan Barang' && (!src || src === poId)) batch.delete(d.ref);
-            });
-          }
-          const oldJrnSnap2 = await getDocs(query(collection(db, 'journalEntries'), where('refId', '==', poId)));
-          oldJrnSnap2.forEach(d => {
-            if (d.data().description === 'Pemesanan Barang') batch.delete(d.ref);
-          });
-          
-          const oldJrnSnap3 = await getDocs(query(collection(db, 'journalEntries'), where('sourceId', '==', poId)));
-          oldJrnSnap3.forEach(d => {
-            if (d.data().description === 'Pemesanan Barang') batch.delete(d.ref);
-          });
-
-          batch.delete(doc(db, 'journalEntries', `JU-PO-${poId}-create`));
-        }
-        
         // Keep the original purchase price for the creation journal if adjusted
         let createJournalNTDCents = netNTDTotalCents;
         let createJournalPlatformTotal = netPlatformCurTotal;
@@ -2140,6 +2145,14 @@ export const PurchasesTab = ({ setTab }: { setTab?: (tab: string) => void }) => 
         if (editingPoId && existingPo && existingPo.isClosedPartially) {
           createJournalNTDCents = existingPo.originalPurchasePriceNTD || existingPo.purchasePriceNTD || netNTDTotalCents;
           createJournalPlatformTotal = (selectedPlatform?.currency === 'IDR' ? (existingPo.originalPurchasePriceIDR || existingPo.purchasePriceIDR || 0) : (selectedPlatform?.currency === 'USD' ? (existingPo.originalPurchasePriceUSD || existingPo.purchasePriceUSD || 0) : 0)) || netPlatformCurTotal;
+        }
+
+        // Belanja kartu yang sudah masuk tagihan: jurnalnya dibiarkan, dan nilainya tidak boleh berubah
+        if (billed && (billed.data().lines || []).reduce((n: number, l: any) => n + (l.credit || 0), 0) !== createJournalNTDCents) assertNotBilled(billed.data());
+        // Jurnal pemesanan yang lama diganti yang baru, supaya tidak tercatat dua kali
+        if (editingPoId && !billed) {
+          oldOrders.forEach((d) => batch.delete(d.ref));
+          batch.delete(doc(db, 'journalEntries', `JU-PO-${poId}-create`));
         }
 
         const journalPayload: any = {
@@ -2167,7 +2180,8 @@ export const PurchasesTab = ({ setTab }: { setTab?: (tab: string) => void }) => 
               accountCode: isCredit ? '2100' : cashAcc.code,
               debit: 0,
               credit: createJournalNTDCents,
-              ...(isIdrCurrency ? {
+              // Utang kartu dicatat dalam NT$, bukan Rupiah
+              ...(isIdrCurrency && !isCard ? {
                 originalCurrency: 'IDR',
                 originalDebitIDR: 0,
                 originalCreditIDR: createJournalPlatformTotal
@@ -2175,7 +2189,7 @@ export const PurchasesTab = ({ setTab }: { setTab?: (tab: string) => void }) => 
             }
           ]
         };
-        batch.set(journalRef, journalPayload);
+        if (!billed) batch.set(journalRef, journalPayload);
 
         // Also update close reconciliation journal if adjusting closed partially PO (only for non-refund closures)
         if (editingPoId && existingPo && existingPo.isClosedPartially && existingPo.closePoOption !== 'refund') {
@@ -2225,7 +2239,6 @@ export const PurchasesTab = ({ setTab }: { setTab?: (tab: string) => void }) => 
               closeJournalRef = doc(db, 'journalEntries', newCloseId);
             }
             const transitAcc = getInventoryInTransitAccount();
-            const cashAcc = getCashAccount(isIdrCurrency ? 'IDR' : 'NTD');
             const isCredit = poPaymentStatus === 'unpaid';
 
             let offsetAccountCode = '';
@@ -2258,7 +2271,7 @@ export const PurchasesTab = ({ setTab }: { setTab?: (tab: string) => void }) => 
                   accountCode: offsetAccountCode,
                   debit: adjustmentNTDCents,
                   credit: 0,
-                  ...(isIdrCurrency ? {
+                  ...(isIdrCurrency && offsetAccountCode !== AUTO_ACCOUNTS.UTANG_KARTU.code ? {
                     originalCurrency: 'IDR',
                     originalDebitIDR: adjustmentPlatformTotal,
                     originalCreditIDR: 0
@@ -2489,7 +2502,7 @@ export const PurchasesTab = ({ setTab }: { setTab?: (tab: string) => void }) => 
             });
 
             // Write Cash flow outflow and Double entry of the received portion (only if PO is paid/cash)
-            if (selectedPo.paymentStatus !== 'unpaid') {
+            if (selectedPo.paymentStatus !== 'unpaid' && selectedPo.paymentStatus !== 'card') {
               const cfId = doc(collection(db, 'cashFlow')).id;
               const recValPlat = currencyLabel === 'IDR' ? Math.round(item.pricePlatformTotal * (qtyRecNum / item.qty)) : currencyLabel === 'USD' ? Math.round(item.pricePlatformTotal * (qtyRecNum / item.qty)) : Math.round((qtyRecNum * item.pricePerItem) / 100);
 
@@ -2745,7 +2758,9 @@ export const PurchasesTab = ({ setTab }: { setTab?: (tab: string) => void }) => 
 
     // Accounts
     const transitAcc = getInventoryInTransitAccount();
-    const cashAcc = getCashAccount(isIdrCurrency ? 'IDR' : 'NTD');
+    // PO kartu kredit: uangnya kembali ke kartu, jadi utang kartunya yang berkurang dan kas tidak berubah
+    const toCard = po.paymentStatus === 'card';
+    const cashAcc = toCard ? AUTO_ACCOUNTS.UTANG_KARTU : getCashAccount(isIdrCurrency ? 'IDR' : 'NTD');
     await ensureAutoAccountExists(cashAcc);
     await ensureAutoAccountExists(transitAcc);
 
@@ -2778,7 +2793,7 @@ export const PurchasesTab = ({ setTab }: { setTab?: (tab: string) => void }) => 
           accountCode: cashAcc.code,
           debit: Math.round(totalCancelledNTD * 100),
           credit: 0,
-          ...(isIdrCurrency ? {
+          ...(isIdrCurrency && !toCard ? {
             originalCurrency: 'IDR',
             originalDebitIDR: Math.round(totalCancelledPlat),
             originalCreditIDR: 0
@@ -2818,7 +2833,7 @@ export const PurchasesTab = ({ setTab }: { setTab?: (tab: string) => void }) => 
             accountCode: cashAcc.code,
             debit: selisihCents,
             credit: 0,
-            ...(isIdrCurrency ? {
+            ...(isIdrCurrency && !toCard ? {
               originalCurrency: 'IDR',
               originalDebitIDR: Math.round(selisihCents / 100 / numRefundRate),
               originalCreditIDR: 0
@@ -2857,7 +2872,7 @@ export const PurchasesTab = ({ setTab }: { setTab?: (tab: string) => void }) => 
             accountCode: cashAcc.code,
             debit: 0,
             credit: absSelisihCents,
-            ...(isIdrCurrency ? {
+            ...(isIdrCurrency && !toCard ? {
               originalCurrency: 'IDR',
               originalDebitIDR: 0,
               originalCreditIDR: Math.round(absSelisihCents / 100 / numRefundRate)
@@ -2885,7 +2900,7 @@ export const PurchasesTab = ({ setTab }: { setTab?: (tab: string) => void }) => 
 
     // 3. CASH FLOW RECORD
     const refundCashFlowId = doc(collection(db, 'cashFlow')).id;
-    batch.set(doc(db, 'cashFlow', refundCashFlowId), {
+    if (!toCard) batch.set(doc(db, 'cashFlow', refundCashFlowId), {
       id: refundCashFlowId,
       date: timestampDate,
       ledger: currencyLabel === 'USD' ? 'NTD' : currencyLabel,
@@ -2956,7 +2971,7 @@ export const PurchasesTab = ({ setTab }: { setTab?: (tab: string) => void }) => 
     try {
       if (po.paymentStatus !== 'unpaid' && closePoOption === 'refund') {
         await handleConfirmRefundClosePo(po, values.amount, values.date.replace(/-/g, '/'), closePoNote);
-        return done(`Refund ${poCode(po)} tercatat`);
+        return done(po.paymentStatus === 'card' ? `Refund ${poCode(po)} tercatat, utang kartunya berkurang` : `Refund ${poCode(po)} tercatat`);
       }
       const batch = writeBatch(db);
       
@@ -3156,7 +3171,9 @@ export const PurchasesTab = ({ setTab }: { setTab?: (tab: string) => void }) => 
     // Jurnal yang tertaut ke dokumen PO lain (sourceId berbeda) tidak ikut terhapus walaupun kodenya sama
     snaps.forEach(snap => snap.forEach(d => {
       const src = d.data().sourceId;
-      if (!src || src === poId) toDelete.set(d.id, d.ref);
+      if (src && src !== poId) return;
+      assertNotBilled(d.data());
+      toDelete.set(d.id, d.ref);
     }));
     toDelete.forEach(ref => batch.delete(ref));
 
@@ -3230,6 +3247,7 @@ export const PurchasesTab = ({ setTab }: { setTab?: (tab: string) => void }) => 
     <>
       <PurchaseScreen
         purchaseOrders={purchaseOrders}
+        cardBills={cardBills}
         loading={loading}
         mobile={isMobileScreen}
         platforms={platforms}
@@ -3255,6 +3273,7 @@ export const PurchasesTab = ({ setTab }: { setTab?: (tab: string) => void }) => 
         <PurchaseForm
           key={poWindow.po?.id || 'baru'}
           editing={poWindow.po && windowPo}
+          cardBills={cardBills}
           editingDate={poWindow.po ? toLocalDateStr(new Date(boughtMs(poWindow.po) || Date.now())) : ''}
           today={toLocalDateStr()}
           platforms={platforms}

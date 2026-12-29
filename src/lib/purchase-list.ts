@@ -44,6 +44,9 @@ export const poItems = (po: any): PoItem[] =>
 export const poCode = (po: any): string => String(po.purchaseCode || '').replace(/^#?P(?!O)/, 'PO').replace(/^#/, '') || po.id || '';
 export const poResi = (po: any): string => String(po.supplierTrackingNumber || '').trim();
 export const isUnpaid = (po: any): boolean => po.paymentStatus === 'unpaid';
+/** Dibayar dengan kartu kredit: utangnya ke bank, per tagihan, bukan ke penjual */
+export const isCardPo = (po: any): boolean => po.paymentStatus === 'card';
+export type PoPay = '' | 'paid' | 'unpaid' | 'card';
 export const isOpenPo = (po: any): boolean => po.status === 'pending' || po.status === 'partial';
 
 const live = (po: any) => poItems(po).filter((it) => !it.isCancelled);
@@ -185,12 +188,12 @@ export const matchesPo = (po: any, text: string, platform: string): boolean => {
     .some((v) => squash(v).includes(q));
 };
 
-export interface PoFilter { platform: string; unpaid: boolean; from: string; to: string }
-export const NO_FILTER: PoFilter = { platform: '', unpaid: false, from: '', to: '' };
-export const filterCount = (f: PoFilter): number => [f.platform, f.unpaid, f.from || f.to].filter(Boolean).length;
+export interface PoFilter { platform: string; pay: PoPay; from: string; to: string }
+export const NO_FILTER: PoFilter = { platform: '', pay: '', from: '', to: '' };
+export const filterCount = (f: PoFilter): number => [f.platform, f.pay, f.from || f.to].filter(Boolean).length;
 export const passesFilter = (po: any, f: PoFilter): boolean => {
   if (f.platform && po.supplierId !== f.platform) return false;
-  if (f.unpaid && !isUnpaid(po)) return false;
+  if (f.pay && f.pay !== (isUnpaid(po) ? 'unpaid' : isCardPo(po) ? 'card' : 'paid')) return false;
   if (!f.from && !f.to) return true;
   const ms = boughtMs(po);
   return ms > 0 && (!f.from || ms >= new Date(`${f.from}T00:00:00`).getTime()) && (!f.to || ms <= new Date(`${f.to}T23:59:59.999`).getTime());

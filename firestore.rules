@@ -113,7 +113,7 @@ service cloud.firestore {
     match /{collection}/{id} {
       allow read, write: if member() && collection in [
         'adsPurchases', 'accounts', 'amortizations', 'bankAccounts', 'bankReconciliations',
-        'bebanLainnya', 'books', 'cashFlow', 'catalog', 'categories', 'channels',
+        'bebanLainnya', 'books', 'cardBills', 'cashFlow', 'catalog', 'categories', 'channels',
         'closedPeriods', 'coa', 'coaAccounts', 'counters', 'damagedStock',
         'dashboardNotes', 'dashboardTasks', 'fixedAssets', 'freightIn', 'fxRates',
         'globalSettings', 'incomeEntries', 'inventory', 'inventoryLedger',

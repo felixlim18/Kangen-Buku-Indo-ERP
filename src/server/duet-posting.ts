@@ -124,7 +124,7 @@ export async function prepareBeban(a: any): Promise<string> {
   const twins = month.docs.map((d) => beban({ ...d.data(), id: d.id })).filter((b) => same(b.what, keterangan) || (b.date === tanggal && b.kas === paid.kas && b.amount === paid.jumlah));
   return keepDraft<BebanDraft>({ jenis: 'beban', tanggal, keterangan, kategori, monthlyId: reminder?.id || '', ...paid }, [
     'Masuk ke: Beban Lainnya', `Tanggal: ${tanggal}`, `Untuk: ${keterangan}`, `Kategori: ${BEBAN_KIND[kategori]}`, paidLine(paid), `Dibayar dari: ${ACC_KAS[paid.kas].name}`,
-    ...twinText(twins.map((b) => `${b.date} ${b.what} ${money(b.kas, b.amount)}`)),
+    ...twinText(twins.map((b) => `${b.date} ${b.what} ${money(b.kas === 'idr' ? 'idr' : 'ntd', b.amount)}`)),
   ]);
 }
 
@@ -139,7 +139,7 @@ export async function prepareAd(a: any): Promise<string> {
   const twins = (await monthOf('adsPurchases', 'date', tanggal)).docs.map((d) => adBuy({ ...d.data(), id: d.id })).filter((b) => same(b.platform, sumber) && b.kas === paid.kas && b.amount === paid.jumlah);
   return keepDraft<AdDraft>({ jenis: 'iklan', tanggal, sumber, catatan, ...paid }, [
     'Masuk ke: Iklan', `Tanggal: ${tanggal}`, `Sumber: ${sumber}`, paidLine(paid), `Dibayar dari: ${ACC_KAS[paid.kas].name}`, ...(catatan ? [`Catatan: ${catatan}`] : []),
-    ...twinText(twins.map((b) => `${b.date} ${b.platform} ${money(b.kas, b.amount)}`)),
+    ...twinText(twins.map((b) => `${b.date} ${b.platform} ${money(b.kas === 'idr' ? 'idr' : 'ntd', b.amount)}`)),
   ]);
 }
 
@@ -232,7 +232,7 @@ export async function adJob(d: AdDraft, draftId: string): Promise<Job> {
     days: [d.tanggal], journals: [id], accounts: [ACC.iklan.code, ACC_KAS[d.kas].code], text: `Iklan ${d.sumber}, ${money(d.kas, d.jumlah)}, ${d.tanggal}. Nomor ${docNo}, jurnal ${id}. Kalau salah, ubah atau hapus di menu Expenses, Iklan.`,
     log: { entityType: 'BIAYA', entityId: ref.id, code: docNo, details: `Iklan ${d.sumber} ${money(d.kas, d.jumlah)}` },
     run: async (tx) => (now) => {
-      tx.set(ref, { id: ref.id, docNo, date: d.tanggal, platform: d.sumber, currency: d.kas === 'idr' ? 'IDR' : 'NTD', amount: d.jumlah, amountNTD: d.cents, exchangeRate: d.kas === 'idr' ? 1 / d.kurs : 1, note: d.catatan, journalId: id, createdAt: now, ...source });
+      tx.set(ref, { id: ref.id, docNo, date: d.tanggal, platform: d.sumber, currency: d.kas === 'idr' ? 'IDR' : 'NTD', amount: d.jumlah, amountNTD: d.cents, exchangeRate: d.kas === 'idr' ? 1 / d.kurs : 1, paidFrom: d.kas, note: d.catatan, journalId: id, createdAt: now, ...source });
       tx.set(journalRef(id), { id, date: at(d.tanggal), description: `${docNo} - ${d.sumber}`, refType: 'Expenses', refId: ref.id, isAuto: true, createdAt: now, ...source, lines: payLines(ACC.iklan, d) });
     },
   };

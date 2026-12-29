@@ -8,7 +8,10 @@ import { dayKey, dayText, hppOf, isBatal, monthName, nominalOf, shiftMonth } fro
 import { getOrderResi } from './sales-queue';
 import { displayCode, displayName } from './sales-row-view';
 
-export const KAS_TEXT: Record<Kas, string> = { ntd: 'Cash NT$', idr: 'Cash Rupiah' };
+/** Dari mana uang keluar: salah satu kas, atau kartu kredit (NT$, jadi utang sampai tagihannya dibayar) */
+export type PayFrom = Kas | 'card';
+export const KAS_TEXT: Record<PayFrom, string> = { ntd: 'Cash NT$', idr: 'Cash Rupiah', card: 'Kartu kredit' };
+export const isCard = (d: any): boolean => String(d?.accountCode || d?.dibayarViaCode || '') === '2103' || d?.paidFrom === 'card';
 export const MIN = '−';
 /** NT$ 1,234 atau −NT$ 1,234 */
 export const nt = (cents: number): string => `${Math.round(cents) < 0 && Math.round(cents / 100) !== 0 ? MIN : ''}NT$ ${Math.abs(Math.round(cents / 100)).toLocaleString('en-US')}`;
@@ -25,7 +28,7 @@ const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLow
 
 // ===================================================================== Iklan
 export interface AdBuy {
-  id: string; docNo: string; date: string; platform: string; kas: Kas;
+  id: string; docNo: string; date: string; platform: string; kas: PayFrom;
   /** Dolar NT$ atau Rupiah utuh, sesuai kasnya */
   amount: number;
   cents: number;
@@ -35,7 +38,7 @@ export interface AdBuy {
   journalId: string;
 }
 export const adBuy = (d: any): AdBuy => ({
-  id: d.id, docNo: d.docNo || '', date: String(d.date || '').slice(0, 10), platform: d.platform || '', kas: d.currency === 'IDR' ? 'idr' : 'ntd',
+  id: d.id, docNo: d.docNo || '', date: String(d.date || '').slice(0, 10), platform: d.platform || '', kas: isCard(d) ? 'card' : d.currency === 'IDR' ? 'idr' : 'ntd',
   amount: Number(d.amount) || 0, cents: Number(d.amountNTD) || 0, rate: d.currency === 'IDR' && d.exchangeRate > 0 ? 1 / d.exchangeRate : 0, note: d.note || '', journalId: d.journalId || '',
 });
 
@@ -170,7 +173,7 @@ export const ongkirPayments = (entries: any[]): OngkirPayment[] => {
   const map = new Map<string, OngkirPayment>();
   for (const e of entries) {
     if (!isPaidOngkir(e)) continue;
-    const date = String(e.tanggalBayar || e.tanggal || '').slice(0, 10), account = String(e.accountCode || '').startsWith('1102') || /1102|rupiah/i.test(e.akun || '') ? KAS_TEXT.idr : KAS_TEXT.ntd;
+    const date = String(e.tanggalBayar || e.tanggal || '').slice(0, 10), account = isCard(e) ? KAS_TEXT.card : String(e.accountCode || '').startsWith('1102') || /1102|rupiah/i.test(e.akun || '') ? KAS_TEXT.idr : KAS_TEXT.ntd;
     const key = e.payId || `${date}|${account}`;
     let p = map.get(key);
     if (!p) map.set(key, (p = { key, date, account, cents: 0, entries: [], names: [] }));
@@ -184,14 +187,14 @@ export const ongkirPayments = (entries: any[]): OngkirPayment[] => {
 /** Kode kategori sama dengan yang ditulis agen LINE (src/server/expenseAgent.ts) */
 export const BEBAN_KIND: Record<string, string> = { admin: 'Administrasi', csr: 'Sumbangan dan CSR', piutang: 'Piutang tak tertagih', pajak: 'Pajak', lain: 'Lain-lain' };
 export interface Beban {
-  id: string; date: string; what: string; kind: string; kas: Kas; account: string;
+  id: string; date: string; what: string; kind: string; kas: PayFrom; account: string;
   amount: number; cents: number; rate: number; journalId: string; viaLine: boolean; monthlyId: string;
 }
 export const beban = (d: any): Beban => {
   const idr = d.currency === 'IDR';
   return {
-    id: d.id, date: String(d.tanggal || '').slice(0, 10), what: d.keterangan || '', kind: BEBAN_KIND[d.kategori] ? d.kategori : 'lain', kas: idr ? 'idr' : 'ntd',
-    account: d.dibayarViaCode === '1101' ? KAS_TEXT.ntd : d.dibayarViaCode === '1102' ? KAS_TEXT.idr : d.dibayarViaName || '', amount: Number(d.amount) || 0, cents: Number(d.amountNTD) || 0,
+    id: d.id, date: String(d.tanggal || '').slice(0, 10), what: d.keterangan || '', kind: BEBAN_KIND[d.kategori] ? d.kategori : 'lain', kas: isCard(d) ? 'card' : idr ? 'idr' : 'ntd',
+    account: isCard(d) ? KAS_TEXT.card : d.dibayarViaCode === '1101' ? KAS_TEXT.ntd : d.dibayarViaCode === '1102' ? KAS_TEXT.idr : d.dibayarViaName || '', amount: Number(d.amount) || 0, cents: Number(d.amountNTD) || 0,
     rate: idr && d.exchangeRate > 0 ? 1 / d.exchangeRate : 0, journalId: d.journalId || '', viaLine: d.createdVia === 'line_agent', monthlyId: d.monthlyId || '',
   };
 };
@@ -206,7 +209,7 @@ export const bebanMonths = (list: any[], closed: string[], today: string): Beban
 };
 
 /** Beban yang diingatkan tiap bulan, disimpan di settings/expenses.monthly */
-export interface Monthly { id: string; what: string; kind: string; kas: Kas; amount: number; day: number }
+export interface Monthly { id: string; what: string; kind: string; kas: PayFrom; amount: number; day: number }
 export interface MonthlyRow extends Monthly { done: boolean; late: boolean }
 /** Sudah dicatat = ada beban bulan ini dari pengingat itu, atau yang namanya sama. */
 export const monthlyRows = (monthly: Monthly[], list: any[], today: string): MonthlyRow[] => {

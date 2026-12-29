@@ -6,7 +6,7 @@ import { X } from 'lucide-react';
 import type { Kas } from '../../lib/bank-kas';
 import { toLocalDateStr } from '../../lib/date-utils';
 import { cleanCommas, formatInputWithCommas } from '../../lib/decimal-utils';
-import { KAS_TEXT, nt, ntExact } from '../../lib/expense-list';
+import { KAS_TEXT, nt, ntExact, type PayFrom } from '../../lib/expense-list';
 import { centsOf, rateFor, type Paid } from '../../lib/expense-posting';
 import { db } from '../../lib/firebase';
 import { getActiveModalCount } from '../../lib/modal-stack';
@@ -184,9 +184,9 @@ export const Field: React.FC<{ label: React.ReactNode; wide?: boolean; children:
 export const num = (text: string): number => parseFloat(cleanCommas(text)) || 0;
 export const withCommas = (n: number): string => formatInputWithCommas(String(Math.round(n * 100) / 100));
 
-export const KasSelect: React.FC<{ value: Kas; label?: string; disabled?: boolean; onChange: (k: Kas) => void }> = ({ value, label, disabled, onChange }) => (
-  <select className="kbi-sd-in" aria-label={label} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value as Kas)}>
-    <option value="ntd">{KAS_TEXT.ntd}</option><option value="idr">{KAS_TEXT.idr}</option>
+export const KasSelect = <K extends PayFrom = Kas>({ value, label, disabled, card, onChange }: { value: K; label?: string; disabled?: boolean; /** Boleh dibayar dengan kartu kredit */ card?: boolean; onChange: (k: K) => void }) => (
+  <select className="kbi-sd-in" aria-label={label} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value as K)}>
+    <option value="ntd">{KAS_TEXT.ntd}</option><option value="idr">{KAS_TEXT.idr}</option>{card && <option value="card">{KAS_TEXT.card}</option>}
   </select>
 );
 
@@ -197,7 +197,7 @@ export interface Rate {
   set: (text: string) => void;
 }
 /** Kurs bulan `day`, hanya dicari kalau dibayar pakai Rupiah. `fixed` = kurs yang sudah tersimpan di catatan lama. */
-export function useRate(day: string, kas: Kas, fixed = 0): Rate {
+export function useRate(day: string, kas: PayFrom, fixed = 0): Rate {
   const [auto, setAuto] = useState(0), [typed, setTyped] = useState<string | null>(fixed ? withCommas(fixed) : null);
   const month = day.slice(0, 7);
   useEffect(() => {
@@ -210,8 +210,9 @@ export function useRate(day: string, kas: Kas, fixed = 0): Rate {
   return { value: num(text), text, set: (t) => setTyped(formatInputWithCommas(t)) };
 }
 /** Baris kurs: berapa NT$ yang dicatat. Kursnya bisa diganti. */
-export const RateLine: React.FC<{ kas: Kas; rate: Rate; amount?: number; cents?: number; note?: string }> = ({ kas, rate, amount, cents, note }) => {
-  const total = cents ?? (rate.value > 0 || kas === 'ntd' ? centsOf({ kas, amount: amount || 0, rate: rate.value }) : 0);
+export const RateLine: React.FC<{ kas: PayFrom; rate: Rate; amount?: number; cents?: number; note?: string }> = ({ kas, rate, amount, cents, note }) => {
+  const total = cents ?? (rate.value > 0 || kas !== 'idr' ? centsOf({ kas, amount: amount || 0, rate: rate.value }) : 0);
+  if (kas === 'card') return <div className="kbi-fi-calc kbi-sd-num"><span>{ntExact(total)} masuk ke utang kartu. Kas belum berkurang, dan angkanya disesuaikan saat tagihan datang{note ? `. ${note}` : ''}</span></div>;
   if (kas === 'ntd') return <div className="kbi-fi-calc kbi-sd-num"><span>{ntExact(total)} keluar dari Cash NT${note ? `. ${note}` : ''}</span></div>;
   return (
     <div className="kbi-fi-calc kbi-ex-rate">
@@ -223,11 +224,11 @@ export const RateLine: React.FC<{ kas: Kas; rate: Rate; amount?: number; cents?:
 };
 
 /** Isian uang keluar: kas, jumlah, dan kursnya */
-export function usePaid(day: string, start: Partial<Paid> & { kas: Kas }) {
-  const [kas, setKasRaw] = useState<Kas>(start.kas), [text, setText] = useState(start.amount ? withCommas(start.amount) : '');
+export function usePaid(day: string, start: Partial<Paid> & { kas: PayFrom }) {
+  const [kas, setKasRaw] = useState<PayFrom>(start.kas), [text, setText] = useState(start.amount ? withCommas(start.amount) : '');
   const rate = useRate(day, kas, start.rate || 0), amount = num(text);
-  const setKas = (k: Kas) => { setKasRaw(k); setText(''); };
+  const setKas = (k: PayFrom) => { setKasRaw(k); setText(''); };
   const paid: Paid = { kas, amount, rate: kas === 'idr' ? rate.value : 0 };
-  return { kas, setKas, text, setText: (t: string) => setText(formatInputWithCommas(t)), rate, amount, paid, ready: amount > 0 && (kas === 'ntd' || rate.value > 0), label: kas === 'idr' ? 'Jumlah (Rp)' : 'Jumlah (NT$)' };
+  return { kas, setKas, text, setText: (t: string) => setText(formatInputWithCommas(t)), rate, amount, paid, ready: amount > 0 && (kas !== 'idr' || rate.value > 0), label: kas === 'idr' ? 'Jumlah (Rp)' : 'Jumlah (NT$)' };
 }
 export const today = () => toLocalDateStr();

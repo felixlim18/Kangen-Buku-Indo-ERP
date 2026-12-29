@@ -5,8 +5,8 @@ import { collection, doc, getDoc, getDocs, query, runTransaction, setDoc, Timest
 import type { SalesOrder } from '../types';
 import { logActivity } from './activity-logger';
 import { db } from './firebase';
-import { at, assertOpen, checkPaid, closedPeriods, KAS_ACC, payLines, type Paid } from './expense-posting';
-import { isDay, ntExact } from './expense-list';
+import { at, assertNotBilled, assertOpen, checkPaid, closedPeriods, KAS_ACC, payLines, type Paid } from './expense-posting';
+import { isCard, isDay, ntExact } from './expense-list';
 import { AUTO_ACCOUNTS, ensureAutoAccountExists, type AutoAccount } from './journalAuto';
 import { getNextJournalId, getNextJournalIds } from './journalUtils';
 import { getShippedDateMs, getTimestampMs } from './order-dates';
@@ -103,7 +103,7 @@ export async function buySupplies(lines: BuyLine[], v: { day: string; kas: Paid[
       else if (v.arrived) addStock(tx, id, d, l.qty, value);
       tx.set(doc(purchases(), pid), {
         id: pid, docNo: docNos[k], categoryId: d?.categoryId || kinds[k], itemName: name, itemId: id, qty: l.qty, qtyReceived: v.arrived ? l.qty : 0,
-        currency: v.kas === 'idr' ? 'RP' : 'NTD', pricePerUnit: l.total / l.qty, exchangeRate: v.kas === 'idr' ? 1 / v.rate : 1, pricePerUnitNTD: value / l.qty, totalNTD: value,
+        currency: v.kas === 'idr' ? 'RP' : 'NTD', paidFrom: v.kas, pricePerUnit: l.total / l.qty, exchangeRate: v.kas === 'idr' ? 1 / v.rate : 1, pricePerUnitNTD: value / l.qty, totalNTD: value,
         status: v.arrived ? 'Diterima' : 'Pending', receipts: v.arrived ? [{ id: `rc_${pid}`, date: at(v.day), qty: l.qty, amountNTD: value }] : [],
         date: at(v.day), journalId: journalIds[k], journalIds: [journalIds[k]], createdAt: now,
       });
@@ -132,7 +132,7 @@ export async function receiveSupply(purchaseId: string, got: number, rest: Rest,
     itemId = (await getDocs(items())).docs.find((d) => isFor(seen, { id: d.id, name: d.data().name, categoryId: d.data().categoryId }))?.id || '';
   }
   if (closes) await assertOpen(day);
-  const cash = seen.currency === 'RP' ? KAS_ACC.idr : KAS_ACC.ntd, inv = AUTO_ACCOUNTS.PERLENGKAPAN, loss = AUTO_ACCOUNTS.BEBAN_LAIN_LAIN;
+  const cash = isCard(seen) ? KAS_ACC.card : seen.currency === 'RP' ? KAS_ACC.idr : KAS_ACC.ntd, inv = AUTO_ACCOUNTS.PERLENGKAPAN, loss = AUTO_ACCOUNTS.BEBAN_LAIN_LAIN;
   if (closes) await Promise.all([inv, rest === 'uang' ? cash : loss].map(ensureAutoAccountExists));
   const journalId = closes ? await getNextJournalId(day) : '', now = Timestamp.now();
   await runTransaction(db, async (tx) => {
@@ -167,6 +167,7 @@ export async function receiveSupply(purchaseId: string, got: number, rest: Rest,
 export async function cancelPurchase(p: any): Promise<void> {
   const ref = doc(purchases(), p.id), journals = (await getDocs(query(collection(db, 'journalEntries'), where('refId', '==', p.id)))).docs;
   if (!journals.length) throw new Error('Jurnal pembelian ini tidak ketemu, jadi tidak bisa dibatalkan dari sini.');
+  journals.forEach((j) => assertNotBilled(j.data()));
   await assertOpen(...journals.map((j) => j.data().date));
   await runTransaction(db, async (tx) => {
     const now = (await tx.get(ref)).data();

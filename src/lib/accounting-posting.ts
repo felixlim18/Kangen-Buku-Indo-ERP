@@ -8,7 +8,7 @@ import { dateOf } from './bank-kas';
 import { allocate, loanDebt, poDebt, type Debt, type DebtPay } from './debts';
 import { findAccountByRole } from './decimal-utils';
 import { ntExact, rpText } from './expense-list';
-import { assertOpen, at, checkPaid, KAS_ACC, paidText, payLines, rateFor, type Paid } from './expense-posting';
+import { assertNotBilled, assertOpen, at, checkPaid, KAS_ACC, paidText, payLines, rateFor, type Paid } from './expense-posting';
 import { AUTO_ACCOUNTS, ensureAutoAccountExists, type AutoAccount } from './journalAuto';
 import { getNextJournalId, getNextJournalIds, resolveLinkedJournalId } from './journalUtils';
 import { bookDay, records, sameName, STAFF_DOC, type PayRecord, type Staff } from './payroll';
@@ -16,15 +16,16 @@ import { monthName } from './report';
 
 const UTANG: AutoAccount = { code: '2100', name: 'Utang Usaha', type: 'Liabilities', subType: 'Kewajiban Lancar', systemKey: 'utang_usaha' };
 const journalRef = (id: string) => doc(db, 'journalEntries', id);
-const journalDay = async (id: string | null): Promise<string> => (id ? dateOf((await getDoc(journalRef(id))).data()?.date) : '');
+/** Tanggal jurnal yang akan diubah atau dihapus. Prive dari pembayaran tagihan kartu hanya bisa dibatalkan bersama pembayarannya. */
+const journalDay = async (id: string | null): Promise<string> => { const j = id ? (await getDoc(journalRef(id))).data() : undefined; assertNotBilled(j); return dateOf(j?.date); };
 type Line = { account: string; accountCode: string; debit: number; credit: number; originalCurrency?: string; originalDebitIDR?: number; originalCreditIDR?: number };
 /** `idr` diisi hanya kalau nilainya memang Rupiah; angka itu yang dipakai revaluasi tutup buku */
-const line = (acc: { code: string; name: string }, side: 'debit' | 'credit', cents: number, idr = 0): Line => ({
+export const line = (acc: { code: string; name: string }, side: 'debit' | 'credit', cents: number, idr = 0): Line => ({
   account: acc.name, accountCode: acc.code, debit: side === 'debit' ? cents : 0, credit: side === 'credit' ? cents : 0,
   ...(idr ? { originalCurrency: 'IDR', originalDebitIDR: side === 'debit' ? idr : 0, originalCreditIDR: side === 'credit' ? idr : 0 } : {}),
 });
 /** Akun dengan peran ini di COA; dibuat kalau belum ada */
-const roleAccount = async (role: 'prive' | 'setoran_modal' | 'beban_gaji', auto: AutoAccount): Promise<{ code: string; name: string }> => {
+export const roleAccount = async (role: 'prive' | 'setoran_modal' | 'beban_gaji', auto: AutoAccount): Promise<{ code: string; name: string }> => {
   await ensureAutoAccountExists(auto);
   const found = findAccountByRole((await getDocs(collection(db, 'coa'))).docs.map((d) => ({ id: d.id, ...d.data() }) as any), role);
   return found ? { code: found.code, name: found.name } : auto;
@@ -33,7 +34,7 @@ const roleAccount = async (role: 'prive' | 'setoran_modal' | 'beban_gaji', auto:
 // ===================================================================== Prive dan setoran modal
 export type EquityKind = 'prive' | 'setoran';
 export interface EquityValues extends Paid { date: string; note: string }
-const EQUITY = {
+export const EQUITY = {
   prive: { col: 'prive', role: 'prive', auto: AUTO_ACCOUNTS.PRIVE, refType: 'prive', text: 'Prive Pemilik', short: 'Prive' },
   setoran: { col: 'setoranModal', role: 'setoran_modal', auto: AUTO_ACCOUNTS.SETORAN_MODAL, refType: 'setoran_modal', text: 'Setoran Modal Tambahan', short: 'Setoran modal' },
 } as const;
