@@ -9,7 +9,7 @@ import { db } from '../lib/firebase';
 import { AUTO_ACCOUNTS, getLiveAutoAccounts } from '../lib/journalAuto';
 import { fetchCurrentExchangeRate, getMonthlyRateIdrPerNtd } from '../lib/period-closing-utils';
 import {
-  balanceAt, bankKas, cashLines, checkRows, daysOf, DEFAULT_CODES, lastBankValues, moneyText, monthEnd, monthKas, monthName,
+  balanceAt, cashCheck, cashLines, checkRows, daysOf, DEFAULT_CODES, lastBankValues, moneyText, monthEnd, monthKas, monthName,
   ntdText, revalMonths, shiftYm, toCsv, type CashCodes, type CashLine, type Kas, type RevalMonth,
 } from '../lib/bank-kas';
 import { postRevaluation, postTransfer, removeLoneReversal, saveBank, saveCheck, setBankActive } from '../lib/bank-kas-posting';
@@ -22,8 +22,6 @@ import './purchases/Purchases.css';
 import './bank-kas/BankKas.css';
 
 type Win = { kind: 'check'; kas: Kas } | { kind: 'transfer' | 'kurs' | 'banks' | 'history' };
-/** Selisih rekening dan buku yang dianggap perlu dicari: Rp 1 juta / NT$ 1.000 */
-const BIG: Record<Kas, number> = { idr: 1_000_000, ntd: 100_000 };
 const COUNTER_CODES = ['2100', '3101', '3102', '5500'];
 
 export const BankKasTab: React.FC<{ setTab?: (tab: string) => void }> = () => {
@@ -91,27 +89,18 @@ export const BankKasTab: React.FC<{ setTab?: (tab: string) => void }> = () => {
 
   const cards: Card[] = (['ntd', 'idr'] as Kas[]).map((kas) => {
     const m = monthKas(lines, kas, ym, upto);
-    const mine = banks.filter((b) => b.isActive !== false && bankKas(b) === kas);
-    // Belum pernah lewat Cocokkan saldo: pakai saldo rekening dari "Pecah saldo" lama
-    const split = mine.filter((b) => last[b.id]?.date);
-    const check = rows.find((r) => r.kas === kas) || (split.length ? {
-      date: split.reduce((d, b) => (last[b.id]!.date > d ? last[b.id]!.date : d), ''),
-      total: split.reduce((s, b) => s + last[b.id]!.value, 0),
-    } : undefined);
     return {
       kas, name: kas === 'ntd' ? 'Kas NTD' : 'Kas Rupiah', code: kas === 'ntd' ? codes.ntd : codes.idr,
-      bal: m.end, ntdBook: m.endNtdBook, in: m.in, out: m.out,
-      banks: mine.map((b) => ({ id: b.id, name: b.bankName, value: last[b.id]?.value })),
-      checked: check?.date || '',
-      // Buku dihitung ulang dengan aturan sekarang, bukan angka buku yang tersimpan waktu itu
-      diff: check ? check.total - bookAt(kas, check.date) : undefined,
+      bal: m.end, ntdBook: m.endNtdBook, in: m.in, out: m.out, check: cashCheck(lines, rows, banks, kas, upto),
     };
   });
 
   const ago = (iso: string) => Math.round((Date.parse(today) - Date.parse(iso)) / 86_400_000);
   const todos: Todo[] = [];
-  cards.forEach((c) => {
-    if (c.diff !== undefined && Math.abs(c.diff) >= BIG[c.kas]) todos.push({ key: `beda-${c.kas}`, tone: 'red', title: `${c.name}: rekening ${c.diff > 0 ? 'lebih' : 'kurang'} ${moneyText(c.kas, Math.abs(c.diff))} dari buku`, cta: 'Lihat & cocokkan', run: () => setWin({ kind: 'check', kas: c.kas }) });
+  // Selalu keadaan hari ini, walau yang dilihat bulan lama
+  const checks = cards.map((c) => ({ kas: c.kas, name: c.name, ...(upto === today ? c.check : cashCheck(lines, rows, banks, c.kas, today)) }));
+  if (journals !== null) checks.forEach((c) => {
+    if (c.bad) todos.push({ key: `beda-${c.kas}`, tone: 'red', title: `${c.name}: rekening ${c.diff! > 0 ? 'lebih' : 'kurang'} ${moneyText(c.kas, Math.abs(c.diff!))} dari buku`, cta: 'Lihat & cocokkan', run: () => setWin({ kind: 'check', kas: c.kas }) });
   });
   if (canKurs) {
     months.filter((m) => m.state === 'half').forEach((m) => todos.push({ key: `half-${m.ym}`, tone: 'red', title: `Jurnal pembalik revaluasi ${monthName(m.ym)} tidak punya pasangan`, cta: 'Lihat & betulkan', run: () => setWin({ kind: 'kurs' }) }));
@@ -119,8 +108,9 @@ export const BankKasTab: React.FC<{ setTab?: (tab: string) => void }> = () => {
     const due = months.filter((m) => m.state === 'todo' && !closed.includes(m.ym) && !closed.includes(shiftYm(m.ym, 1))).at(-1);
     if (due) todos.push({ key: `kurs-${due.ym}`, tone: 'amber', title: `Revaluasi kurs ${monthName(due.ym)} belum diposting`, cta: 'Posting revaluasi', run: () => setWin({ kind: 'kurs' }) });
   }
-  cards.forEach((c) => {
-    if (!c.checked || ago(c.checked) > 30) todos.push({ key: `cek-${c.kas}`, tone: 'gray', title: c.checked ? `${c.name} belum dicocokkan ${ago(c.checked)} hari` : `${c.name} belum pernah dicocokkan`, cta: 'Cocokkan sekarang', run: () => setWin({ kind: 'check', kas: c.kas }) });
+  checks.forEach((c) => {
+    const title = !c.date ? `${c.name} belum pernah dicocokkan` : c.missing.length ? `${c.name}: saldo ${c.missing.join(', ')} belum diisi` : ago(c.date) > 30 ? `${c.name} belum dicocokkan ${ago(c.date)} hari` : '';
+    if (title) todos.push({ key: `cek-${c.kas}`, tone: 'gray', title, cta: 'Cocokkan sekarang', run: () => setWin({ kind: 'check', kas: c.kas }) });
   });
 
   const counters: Counter[] = useMemo(() => {

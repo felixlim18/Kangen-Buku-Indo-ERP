@@ -262,6 +262,47 @@ export const lastBankValues = (rows: CheckRow[], banks: any[]): Record<string, {
   return out;
 };
 
+/** Selisih rekening dan buku yang dianggap perlu dicari: NT$ 1.000 / Rp 1 juta */
+export const BIG_DIFF: Record<Kas, number> = { ntd: 100_000, idr: 1_000_000 };
+
+export interface CashCheck {
+  /** Semua rekening aktif kas ini; tanpa `value` = belum pernah diisi */
+  banks: { id: string; name: string; value?: number; date?: string }[];
+  /** Tanggal cocokkan terbaru; kosong = belum pernah */
+  date: string;
+  /** Rekening yang belum pernah diisi. Selama ada, jumlahnya belum bisa dibandingkan. */
+  missing: string[];
+  total: number;
+  /** Jumlah saldo terakhir semua rekening dikurangi saldo buku per `upto` */
+  diff?: number;
+  /** Transaksi sesudah cocokkan: rekening belum dicek lagi sejak itu */
+  since: number;
+  /** Rekening sama dengan buku pada tanggal cocokkan (buku dihitung ulang sekarang) */
+  matched: boolean;
+  /** Selisihnya besar, dan bukan hanya karena transaksi sesudah cocokkan */
+  bad: boolean;
+}
+
+/**
+ * Rekening dibanding buku per `upto`, untuk kartu, peringatan, dan Duet.
+ * Saldo diambil per rekening, bukan dari satu catatan: catatan lama bisa hanya berisi sebagian rekening.
+ */
+export const cashCheck = (lines: CashLine[], rows: CheckRow[], banks: any[], kas: Kas, upto: string): CashCheck => {
+  const mine = banks.filter((b) => b.isActive !== false && bankKas(b) === kas);
+  const last = lastBankValues(rows.filter((r) => r.date <= upto), mine);
+  const list = mine.map((b) => {
+    const v = last[b.id];
+    return { id: String(b.id), name: String(b.bankName || ''), ...(v?.date && v.date <= upto ? v : {}) } as CashCheck['banks'][number];
+  });
+  const dates = list.flatMap((b) => b.date || []).sort(), date = dates.at(-1) || '';
+  const missing = list.filter((b) => b.value === undefined).map((b) => b.name);
+  const total = list.reduce((s, b) => s + (b.value || 0), 0);
+  const since = date ? lines.filter((l) => l.kas === kas && l.kind !== 'kurs' && l.date > dates[0] && l.date <= upto).length : 0;
+  if (!date || missing.length) return { banks: list, date, missing, total, since, matched: false, bad: false };
+  const diff = total - balanceAt(lines, kas, upto).own, then = total - balanceAt(lines, kas, date).own;
+  return { banks: list, date, missing, total, diff, since, matched: !then, bad: Math.min(Math.abs(diff), Math.abs(then)) >= BIG_DIFF[kas] };
+};
+
 // ===== Unduh =====
 const cell = (v: string | number): string => {
   const s = String(v);

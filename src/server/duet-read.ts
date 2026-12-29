@@ -6,7 +6,7 @@ import { all, db } from './duet-data';
 import { rateFor } from './duet-posting';
 import { books, equityMonths, nt0, statements, type Report } from '../lib/accounting';
 import { isDone as assetDone, readItems } from '../lib/assets';
-import { balanceAt, cashLines, checkRows, dateOf, KIND_LABEL, lastBankValues, bankKas, monthEnd, monthKas, own, revalMonths, type CashCodes, type Kas, type Kind } from '../lib/bank-kas';
+import { balanceAt, cashCheck, cashLines, checkRows, dateOf, KIND_LABEL, lastBankValues, bankKas, monthEnd, monthKas, own, revalMonths, type CashCheck, type CashCodes, type Kas, type Kind } from '../lib/bank-kas';
 import { toLocalDateStr } from '../lib/date-utils';
 import { billDebt, billName, cardBook, type CardBill } from '../lib/card';
 import { debtList, type Debt } from '../lib/debts';
@@ -48,12 +48,17 @@ export async function cash(today: string) {
   const fx = await rateFor(today, today).catch(() => FALLBACK_IDR_PER_NTD);
   return { journals, banks, codes, logs, checks: checkRows(recs), lines: cashLines(journals, fx, codes) };
 }
+const checkText = (kas: Kas, c: CashCheck, upto: string): string => {
+  if (!c.date) return 'Belum pernah dicocokkan.';
+  if (c.diff === undefined) return `Terakhir dicocokkan ${c.date}, belum lengkap: saldo ${c.missing.join(', ')} belum pernah diisi.`;
+  return `Terakhir dicocokkan ${c.date}: jumlah semua rekening ${money(kas, c.total)}, selisih dengan buku per ${upto} ${money(kas, c.diff)}${c.since ? `. Ada ${c.since} transaksi sesudah dicocokkan${c.matched ? ', waktu dicocokkan sama' : ''}` : ''}.`;
+};
 async function bankKasText({ ym, picked, cari, today, upto }: Ask): Promise<string[]> {
   const c = await cash(today), out: string[] = [];
   for (const kas of ['ntd', 'idr'] as Kas[]) {
-    const m = monthKas(c.lines, kas, ym, upto), check = c.checks.find((r) => r.kas === kas);
+    const m = monthKas(c.lines, kas, ym, upto), check = cashCheck(c.lines, c.checks, c.banks, kas, upto);
     out.push(`${KAS_NAME[kas]}: saldo ${money(kas, m.end)} per ${upto}${kas === 'idr' ? ` (nilai di buku ${ntExact(m.endNtdBook)})` : ''}. ${monthName(ym)}: awal ${money(kas, m.open)}, masuk ${money(kas, m.in)}, keluar ${money(kas, m.out)}, ${m.count} transaksi.`,
-      `  ${check ? `Terakhir dicocokkan ${check.date}: di rekening ${money(kas, check.total)}, di buku ${money(kas, check.book)}, selisih ${money(kas, check.diff)}.` : 'Belum pernah dicocokkan.'}`);
+      `  ${checkText(kas, check, upto)}`);
   }
   const values = lastBankValues(c.checks, c.banks), live = c.banks.filter((b) => b.isActive !== false);
   if (live.length) out.push('Rekening, menurut pencocokan terakhir (bukan saldo langsung dari bank):', ...live.map((b) => { const v = values[b.id]; return `- ${b.bankName}: ${v ? `${money(bankKas(b), v.value)}${v.date ? ` per ${v.date}` : ''}` : 'belum pernah diisi'}`; }));
