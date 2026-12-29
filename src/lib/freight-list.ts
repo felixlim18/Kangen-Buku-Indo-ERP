@@ -208,7 +208,7 @@ const toPlan = (split: SplitAlloc[], cents: number): CapitalPlan => {
   };
 };
 
-/** Buku yang masih di gudang masuk persediaan, yang sudah terjual langsung HPP. */
+/** Buku yang masih di gudang masuk persediaan, yang sudah terjual langsung HPP. `onHand` = sisa buku dari kiriman ini saja (stockOfFreight). */
 export const capitalPlan = (allocs: Alloc[], onHand: Map<string, number>, cents: number): CapitalPlan => toPlan(splitFreightAllocations(allocs, onHand), cents);
 
 /** Nominal berubah: pakai jumlah buku dan stok gudang yang tercatat saat dijurnal. Buku yang datang belakangan menunggu Jurnal ulang. */
@@ -225,7 +225,8 @@ export const redoPlan = (allocs: Alloc[], old: any[], onHand: Map<string, number
     const o = had.get(a.bookId), now = Math.max(0, onHand.get(a.bookId) || 0);
     if (!o) return splitFreightAllocations([a], onHand)[0];
     const oldQty = Math.min(o.qty, a.qty), fresh = Math.min(a.qty - oldQty, now), each = a.cents / a.qty;
-    const wasOnHand = o.onHandQty || 0, still = wasOnHand > 0 ? Math.min(1, (now - fresh) / wasOnHand) : 0;
+    // Jurnal sebelum 30 Des 2026 mencatat stok semua kiriman di onHandQty, jadi dibatasi jumlah buku kiriman ini
+    const wasOnHand = Math.min(o.qty, o.onHandQty || 0), still = wasOnHand > 0 ? Math.min(1, (now - fresh) / wasOnHand) : 0;
     const wasStocked = Math.min(oldQty, wasOnHand);
     const inventoryCents = Math.round(each * (wasStocked * still + fresh) + (o.inventoryCents || 0) * (1 - still));
     return { ...a, onHandQty: Math.min(a.qty, Math.round(wasStocked * still) + fresh), inventoryCents, cogsCents: a.cents - inventoryCents };

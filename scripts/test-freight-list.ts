@@ -1,6 +1,7 @@
 // Uji aturan daftar Freight In dan pembagian jurnal modal (src/lib/freight-list.ts).
 // Jalankan: npx tsx scripts/test-freight-list.ts
 import assert from 'node:assert/strict';
+import { freightBookAllocations, stockOfFreight } from '../src/lib/perpetual-inventory';
 import { buildFreightViews, capitalPlan, freightCents, freightIdr, matchesFreight, nextDocNo, redoPlan, rescalePlan, shareByQty, withDocNo } from '../src/lib/freight-list';
 
 let failed = 0;
@@ -111,6 +112,42 @@ test('jurnal ulang: judul yang sama datang lagi, sebagian sudah terjual sebelum 
   const p = redoPlan([{ bookId: 'a', qty: 15, cents: 1500 }], [alloc('a', 10, 6, 150)], new Map([['a', 11]]), 1500);
   balanced(p);
   assert.deepEqual([lines(p), p.onHand, p.sold], [[['1201', 1100, 0], ['5100', 400, 0], ['1120', 0, 1500]], 11, 4]);
+});
+
+/** Satu buku judul `a` per kiriman, tanggal terima berbeda */
+const lot = (id: string, code: string, date: string, qty = 1) => {
+  const p = po(id, [['a', qty, qty]], { kodeEkspedisi: code });
+  p.receipts[0] = { ...p.receipts[0], kodeEkspedisi: code, receivedDate: at(date) };
+  return p;
+};
+test('beberapa kiriman dijurnal bersamaan: buku sisa hanya menanggung ongkir kirimannya sendiri', () => {
+  // Kasus S261111005 (22 Nov 2026): empat kiriman, satu buku tersisa, dulu menanggung 183,43 padahal jatahnya 38,66
+  const pos = [lot('4', 'AX4', '2026-11-21'), lot('1', 'AX1', '2026-11-01'), lot('3', 'AX3', '2026-11-12'), lot('2', 'AX2', '2026-11-08')];
+  const inv = ([['AX1', 4505], ['AX2', 4225], ['AX3', 5747], ['AX4', 3866]] as [string, number][]).map(([code, cents]) => {
+    const p = capitalPlan(freightBookAllocations({ freightCode: code }, pos, cents), new Map([['a', stockOfFreight(code, 'a', 1, pos)]]), cents);
+    balanced(p);
+    return p.split[0].inventoryCents;
+  });
+  assert.deepEqual(inv, [0, 0, 0, 3866]);
+});
+test('stok per kiriman: yang datang dulu dianggap keluar dulu', () => {
+  const pos = [lot('1', 'AX1', '2026-11-01', 5), lot('2', 'AX2', '2026-11-08', 3)], of = (n: number) => ['AX1', 'ax2 '].map((c) => stockOfFreight(c, 'a', n, pos));
+  assert.deepEqual([of(0), of(2), of(4), of(8), of(20)], [[0, 0], [0, 2], [1, 3], [5, 3], [5, 3]]);
+  assert.deepEqual(['AX1', 'AX2'].map((c) => stockOfFreight(c, 'a', 4, [...pos].reverse())), [1, 3], 'tidak tergantung urutan daftar PO');
+  const same = [lot('1', 'AX1', '2026-11-01'), lot('2', 'AX2', '2026-11-01')];
+  for (const list of [same, [...same].reverse()]) assert.equal(stockOfFreight('AX1', 'a', 1, list) + stockOfFreight('AX2', 'a', 1, list), 1, 'tanggal sama: tetap satu kiriman');
+});
+test('stok per kiriman: penerimaan tanpa kode ikut memakai stok, PO batal dan yang belum datang tidak', () => {
+  const pos = [lot('1', 'AX1', '2026-11-01'), lot('2', '', '2026-11-08')];
+  assert.equal(stockOfFreight('AX1', 'a', 1, pos), 0);
+  assert.equal(stockOfFreight('AX1', 'a', 1, [pos[0], { ...pos[1], status: 'cancelled' }]), 1);
+  assert.equal(stockOfFreight('AX1', 'a', 1, [pos[0], { id: '3', status: 'shipped', kodeEkspedisi: 'AX3', qty: 1, items: [{ bookId: 'a', qty: 1 }] }]), 1);
+});
+test('jurnal ulang atas jurnal lama yang mencatat seluruh stok gudang, bukan stok kirimannya', () => {
+  // Dulu: 5 dari kiriman ini, tapi stok judulnya 20. Semua 5 masih ada, lalu datang 5 buku b.
+  const p = redoPlan([{ bookId: 'a', qty: 5, cents: 500 }, { bookId: 'b', qty: 5, cents: 500 }], [alloc('a', 5, 20, 200)], new Map([['a', 5], ['b', 5]]), 1000);
+  balanced(p);
+  assert.deepEqual([lines(p), p.onHand, p.sold], [[['1201', 1000, 0], ['1120', 0, 1000]], 10, 0]);
 });
 
 if (failed) { console.log(`\n${failed} gagal`); process.exit(1); }
