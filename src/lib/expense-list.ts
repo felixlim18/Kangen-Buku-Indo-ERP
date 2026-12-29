@@ -1,6 +1,7 @@
 // Iklan, Ongkir Transfer, dan Beban Lainnya: hitungan untuk layar. Tidak menyentuh Firestore (pencatatannya di expense-posting.ts).
 // Uang dalam sen NT$ kecuali disebut Rupiah.
 import type { SalesOrder } from '../types';
+import type { FamiPayout } from './auto-ship';
 import type { Kas } from './bank-kas';
 import { getOrderDateMs, getReturnedDateMs, getShippedDateMs, getTimestampMs } from './order-dates';
 import { billedOnParent, isKu, isSk, isUnbilled, isWaitingReturn } from './wrong-ship';
@@ -182,6 +183,42 @@ export const ongkirPayments = (entries: any[]): OngkirPayment[] => {
   }
   return [...map.values()].sort((a, b) => b.date.localeCompare(a.date) || b.key.localeCompare(a.key));
 };
+
+// ===================================================================== Potongan FamiStore (pencatatannya di famistore-payout.ts)
+export type OngkirLine = { row: OngkirRow; cents: number };
+const cleanResi = (v: any) => String(v || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+
+/** SO dari satu paket FamiStore: resinya sama, atau SO utama dengan nomor order itu */
+const orderOf = (p: { orderNo: string; resi: string }, orders: SalesOrder[]): SalesOrder | undefined => {
+  const same = orders.filter((o) => !o.isDraft && String(o.orderNumber || '').trim().toUpperCase() === p.orderNo);
+  return same.find((o) => p.resi && cleanResi(o.shipment?.shippingNumber) === cleanResi(p.resi)) || same.find((o) => !isUnbilled(o) && !billedOnParent(o)) || same[0];
+};
+
+/**
+ * Ongkir satu pencairan dibagi ke SO-nya, supaya laba per order ikut benar. Yang SO-nya tidak ketemu jadi satu baris gabungan.
+ * SO yang ongkirnya sudah pernah dibayar dilewati (`skipped`), supaya tidak dobel.
+ */
+export const payoutLines = (p: FamiPayout, orders: SalesOrder[], entries: any[]): { lines: OngkirLine[]; skipped: string[] } => {
+  const bySo = new Map<string, { o: SalesOrder; cents: number }>();
+  let rest = Math.round(p.shipping * 100);
+  for (const x of p.orders) {
+    const o = orderOf(x, orders), cents = Math.round(x.shipping * 100);
+    if (!o || !(cents > 0)) continue;
+    bySo.set(o.id, { o, cents: (bySo.get(o.id)?.cents || 0) + cents });
+    rest -= cents;
+  }
+  const lines: OngkirLine[] = [], skipped: string[] = [];
+  for (const { o, cents } of bySo.values()) {
+    const own = entries.filter((e) => e.soId === o.id || (!e.soId && clean(e.sourceOrderNo) === clean(o.orderCode)));
+    if (own.some(isPaidOngkir)) { skipped.push(displayCode(o)); continue; }
+    lines.push({ cents, row: { id: own[0]?.id || `ok_auto_${o.id}`, saved: !!own[0], docNo: own[0]?.docNo || '', soId: o.id, code: displayCode(o), who: displayName(o), kurir: 'FamiStore', resi: '', ms: 0, cents } });
+  }
+  if (rest > 0) lines.push({ cents: rest, row: { id: `ok_fs_${p.key}`, saved: false, docNo: '', soId: '', code: 'tanpa SO', who: `Ongkir FamiStore, cair ${dayText(p.date, true)}`, kurir: 'FamiStore', resi: '', ms: 0, cents: rest } });
+  return { lines, skipped };
+};
+/** "Potongan FamiStore NT$ 45 dicatat: ongkir NT$ 35, biaya transfer NT$ 10" */
+export const payoutText = ({ shipping, fee }: { shipping: number; fee: number }): string =>
+  shipping + fee ? `Potongan FamiStore ${ntExact(shipping + fee)} dicatat: ${[shipping && `ongkir ${ntExact(shipping)}`, fee && `biaya transfer ${ntExact(fee)}`].filter(Boolean).join(', ')}` : '';
 
 // ===================================================================== Beban Lainnya
 /** Kode kategori sama dengan yang ditulis agen LINE (src/server/expenseAgent.ts) */

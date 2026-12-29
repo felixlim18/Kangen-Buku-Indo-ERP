@@ -1,7 +1,7 @@
 // Uji hitungan Iklan, Ongkir Transfer, Beban, Perlengkapan, dan Partner (murni, tanpa Firestore).
 // Jalankan: npx tsx scripts/test-expenses.ts
 import assert from 'node:assert/strict';
-import { adMonths, bebanMonths, joinWords, monthlyRows, nt, ongkirOpen, ongkirPayments, ongkirSince, roasText } from '../src/lib/expense-list';
+import { adMonths, bebanMonths, joinWords, monthlyRows, nt, ongkirOpen, ongkirPayments, ongkirSince, payoutLines, payoutText, roasText } from '../src/lib/expense-list';
 import { commission, partnerViews, ruleText } from '../src/lib/partner-commission';
 import { avgAfter, enoughText, historyOf, monthlyUse, packCents, packUse, stepText, suggestRule, supplies, takeFromStock } from '../src/lib/supplies';
 
@@ -80,6 +80,21 @@ test('perlengkapan: riwayat menggabungkan pemakaian per hari dan membaca catatan
     j('3', '2026-12-10', { refType: 'Expenses', refId: 'bk', description: 'Penyesuaian - Hadiah - Buku, Sebanyak 4' }), j('4', '2026-12-21', { refType: 'supplies_count', supplyLines: [{ itemId: 'bk', qty: -2 }] }),
   ]);
   assert.deepEqual(rows.map((r) => [r.text, r.delta]), [['Hitung stok', -2], ['Dipakai 2 order', -2], ['Hitung stok', -4], ['Beli', 300]]);
+});
+
+test('potongan FamiStore: ongkir dibagi ke SO-nya, tidak dobel, dan totalnya tetap', () => {
+  const p: any = { key: '2026-12-24_12171220_905', date: '2026-12-24', collected: 1020, net: 905, fee: 10, shipping: 105, orders: [{ orderNo: 'L26C141E9X', resi: '111', shipping: 35 }, { orderNo: 'L26C141E9X', resi: '112', shipping: 35 }, { orderNo: 'L26C2709N6', resi: '113', shipping: 35 }] };
+  const ku = so('1-KU', { orderNumber: 'L26C141E9X', wrongShipOf: { role: 'ku', id: '1' } }), a = so('1', { orderNumber: 'l26c141e9x ' });
+  const total = (r: any) => r.lines.reduce((n: number, l: any) => n + l.cents, 0);
+  let r = payoutLines(p, [ku, a], []);
+  assert.deepEqual(r.lines.map((l) => [l.row.id, l.row.soId, l.cents]), [['ok_auto_1', '1', 7000], ['ok_fs_2026-12-24_12171220_905', '', 3500]], 'dua paket jadi satu SO, yang tidak ada di ERP digabung');
+  assert.equal(total(r), 10500);
+  const b = so('2', { orderNumber: 'L26C2709N6' });
+  r = payoutLines(p, [a, b], [{ id: 'x', soId: '1', status: 'Dibayar' }, { id: 'y', sourceOrderNo: '#S2', status: 'Belum Dibayar' }]);
+  assert.deepEqual([r.lines.map((l) => [l.row.id, l.cents]), r.skipped], [[['y', 3500]], ['#S1']], 'yang sudah dibayar dilewati, catatan lama dipakai');
+  assert.equal(payoutLines({ ...p, orders: [] }, [a], []).lines[0].cents, 10500, 'rincian tidak terbaca: satu baris gabungan');
+  assert.deepEqual(payoutLines({ ...p, shipping: 0, orders: [] }, [], []).lines, []);
+  assert.deepEqual([payoutText({ shipping: 3500, fee: 1000 }), payoutText({ shipping: 0, fee: 1000 }), payoutText({ shipping: 0, fee: 0 })], ['Potongan FamiStore NT$ 45 dicatat: ongkir NT$ 35, biaya transfer NT$ 10', 'Potongan FamiStore NT$ 10 dicatat: biaya transfer NT$ 10', '']);
 });
 
 test('partner: tiga cara komisi', () => {

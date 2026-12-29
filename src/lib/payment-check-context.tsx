@@ -3,7 +3,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { useAuth } from './auth-context';
 import { FALLBACK_IDR_PER_NTD } from './exchangeRateConstants';
 import type { CheckResult, Scope } from './payment-check';
-import type { Receivable } from './receivables';
+import { siteOf, type Receivable } from './receivables';
 
 export interface CheckRun {
   scope: Scope;
@@ -17,11 +17,13 @@ export interface CheckRun {
   stopping?: boolean;
   /** `at` = waktu selesai, untuk kabar yang muncul sebentar di samping bubble */
   results: (CheckResult & { at: number })[];
+  /** Ongkir dan biaya transfer FamiStore, dicatat sesudah order terakhir. Tidak ada = tidak ada potongan baru. */
+  cut?: { state: 'run' | 'posted' | 'error'; text: string };
 }
 interface CheckApi {
   run: CheckRun | null;
   start: (list: Receivable[], scope: Scope, only?: string) => void;
-  /** Cek lagi yang gagal; hasil lainnya tetap */
+  /** Cek lagi yang gagal, termasuk potongan FamiStore; hasil lainnya tetap */
   retry: () => void;
   stop: () => void;
   clear: () => void;
@@ -36,15 +38,16 @@ export const usePaymentCheck = (): CheckApi => {
 export const PaymentCheckProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, profile } = useAuth();
   const [run, setRun] = useState<CheckRun | null>(null);
-  const busy = useRef(false), stopped = useRef(false), latest = useRef({ run, by: '' });
+  const busy = useRef(false), stopped = useRef(false), gone = useRef(false), latest = useRef({ run, by: '' });
   latest.current = { run, by: profile?.name || user?.displayName || user?.email || '' };
 
-  const go = useCallback(async (list: Receivable[], scope: Scope, only: string | undefined, kept: CheckRun['results']) => {
-    if (busy.current || !list.length) return;
+  const go = useCallback(async (list: Receivable[], scope: Scope, only: string | undefined, kept: CheckRun['results'], cutAgain = false) => {
+    if (busy.current || !(list.length || cutAgain)) return;
     busy.current = true;
-    stopped.current = false;
+    stopped.current = gone.current = false;
+    let fami = cutAgain;
     const by = latest.current.by;
-    setRun({ scope, only, done: kept.length, total: kept.length + list.length, now: list[0], running: true, results: kept });
+    setRun({ scope, only, done: kept.length, total: kept.length + list.length, now: list[0] || null, running: true, results: kept });
     try {
       const [{ checkOrder }, { fetchCurrentExchangeRate }] = await Promise.all([import('./payment-check'), import('./period-closing-utils')]);
       const fx = await fetchCurrentExchangeRate().catch(() => FALLBACK_IDR_PER_NTD);
@@ -53,7 +56,16 @@ export const PaymentCheckProvider: React.FC<{ children: React.ReactNode }> = ({ 
         if (stopped.current) break;
         setRun((v) => v && { ...v, now: r });
         const result = await checkOrder(r, by, fx);
+        fami ||= !!result && result.state !== 'error' && siteOf(result.r) === 'famistore';
         setRun((v) => v && { ...v, done: v.done + 1, results: result ? [...v.results, { ...result, at: Date.now() }] : v.results });
+      }
+      // Potongannya per pencairan, bukan per order: cukup sekali di akhir, juga kalau antreannya dihentikan
+      if (fami && !gone.current) {
+        setRun((v) => v && { ...v, now: null, cut: { state: 'run', text: 'Mencatat potongan FamiStore' } });
+        const cut = await import('./famistore-payout').then((m) => m.recordFamiPayouts())
+          .then((text): CheckRun['cut'] => (text ? { state: 'posted', text } : undefined))
+          .catch((err): CheckRun['cut'] => { console.error('Potongan FamiStore', err); return { state: 'error', text: `Potongan FamiStore belum dicatat. ${err?.message || err}` }; });
+        setRun((v) => v && { ...v, cut });
       }
     } catch (err: any) {
       console.error('Cek pelunasan berhenti', err);
@@ -67,14 +79,14 @@ export const PaymentCheckProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const start = useCallback((list: Receivable[], scope: Scope, only?: string) => { go(list, scope, only, []); }, [go]);
   const retry = useCallback(() => {
     const v = latest.current.run;
-    if (v) go(v.results.filter((x) => x.state === 'error').map((x) => x.r), v.scope, v.only, v.results.filter((x) => x.state !== 'error'));
+    if (v) go(v.results.filter((x) => x.state === 'error').map((x) => x.r), v.scope, v.only, v.results.filter((x) => x.state !== 'error'), v.cut?.state === 'error');
   }, [go]);
   const stop = useCallback(() => { stopped.current = true; setRun((v) => v && { ...v, stopping: true }); }, []);
   const clear = useCallback(() => { if (!busy.current) setRun(null); }, []);
 
   // Keluar akun: jangan meneruskan antrean orang sebelumnya
   const uid = user?.uid;
-  useEffect(() => () => { stopped.current = true; setRun(null); }, [uid]);
+  useEffect(() => () => { stopped.current = gone.current = true; setRun(null); }, [uid]);
 
   // Memuat ulang atau menutup ERP menghentikan antrean, jadi browser bertanya dulu
   const running = !!run?.running;

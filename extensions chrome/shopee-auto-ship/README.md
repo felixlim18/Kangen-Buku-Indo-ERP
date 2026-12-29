@@ -55,7 +55,9 @@ Order dengan nomor FamiStore (mis. L26C2709N6). Tidak lewat 訂單／匯款查�
 1. Buka 賣家訂單 di famistore.famiport.com.tw (harus sudah login), cari 訂單編號, lalu buka rincian ordernya.
 2. 撥款資訊: 匯款狀態 harus **撥款成功**; 執行日期 = tanggal posting. Selain itu dianggap belum cair (預計撥款日 ikut ditampilkan).
 3. **付款金額** (yang dibayar pembeli di toko) dibandingkan dengan sisa outstanding ERP.
-Ongkir seller dan 跨行匯費 NT$ 10 dipotong 好賣+ per pencairan, bukan per order, jadi tidak ikut dicatat di sini.
+Ongkir seller dan 跨行匯費 NT$ 10 dipotong 好賣+ per pencairan, bukan per order. Sesudah order terakhir dicek, ERP meminta
+pencairan yang belum dicatat (`FAMISTORE_PAYOUTS`): 帳務管理 → 賣家帳務, baris **匯款成功**. Ongkir = 代收金額 − 對帳金額 − 跨行匯費,
+dibagi per order dari 看詳情 (賣家寄件運費). ERP mencatatnya di Ongkir Transfer dan Beban Lainnya (src/lib/famistore-payout.ts).
 
 Cek pelunasan tetap satu per satu per platform, di tab kerja yang sama dengan Action (安排出貨 / 取寄件編號).
 

@@ -431,3 +431,27 @@ export const fetchPendingTransferResi = async (): Promise<Record<string, Transfe
 export const ackTransferResi = (soId: string): void => {
   window.postMessage({ source: 'kbi-erp', type: 'TRANSFER_RESI_ACK', soId }, '*');
 };
+
+/** Satu pencairan 匯款成功 di FamiStore → 帳務管理 → 賣家帳務. Semua jumlah dalam NT$, bukan sen. */
+export interface FamiPayout {
+  /** Tanggal, rentang ambil, dan jumlahnya: penanda pencairan yang sama */
+  key: string;
+  date: string;
+  /** 代收金額: yang dibayar pembeli */
+  collected: number;
+  /** 對帳金額: yang masuk ke bank */
+  net: number;
+  /** 跨行匯費 */
+  fee: number;
+  /** Ongkir seller yang dipotong */
+  shipping: number;
+  /** 賣家寄件運費 per paket. Kosong = rinciannya tidak terbaca */
+  orders: { orderNo: string; resi: string; shipping: number }[];
+}
+/** Pencairan FamiStore yang belum ada di `known`. */
+export const requestFamiPayouts = async (known: string[]): Promise<FamiPayout[]> => {
+  if (document.documentElement.dataset.kbiFamistorePayouts !== '1') throw new Error('Perlu extension KBI Auto 出貨 versi 1.27.0. Reload di chrome://extensions, lalu refresh ERP.');
+  const msg = await callExtension('FAMISTORE_PAYOUTS', { known }, SHIP_TIMEOUT_MS, 'Timeout menunggu FamiStore');
+  if (msg.ok && Array.isArray(msg.payouts)) return msg.payouts;
+  throw new Error(msg.error || 'Gagal membaca pencairan FamiStore');
+};

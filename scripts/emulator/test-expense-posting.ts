@@ -7,6 +7,7 @@ import { db } from '../../src/lib/firebase';
 import { confirmSalesOrderTransaction, reverseSalesOrderTransaction } from '../../src/lib/db-helpers';
 import { ongkirOpen, ongkirPayments } from '../../src/lib/expense-list';
 import { cancelOngkir, deleteAd, deleteBeban, payManualOngkir, payOngkir, saveAd, saveBeban } from '../../src/lib/expense-posting';
+import { postPayout } from '../../src/lib/famistore-payout';
 import { partnerViews } from '../../src/lib/partner-commission';
 import { cancelPartnerPay, payPartner, savePartner } from '../../src/lib/partner-posting';
 import { buySupplies, cancelPurchase, catchUpSupplies, countStock, deleteSupply, receiveSupply, saveRule, suppliesIdle, useSuppliesFor } from '../../src/lib/supplies-posting';
@@ -65,6 +66,29 @@ await test('ongkir: bayar banyak satu jurnal, nol tanpa jurnal, dobel ditolak, b
   assert.equal(await one('journalEntries', r.journalId), undefined);
   await cancelOngkir(pays.find((p) => p.names[0] === 'Sampel')!);
   assert.equal((await all('ongkosKirim')).some((e) => e.ket === 'Sampel'), false);
+});
+
+await test('potongan FamiStore: dua jurnal per pencairan, sekali saja, tetap begitu sesudah dibatalkan', async () => {
+  await setDoc(doc(db, 'salesOrders', 'f1'), { orderCode: '#Sf1', orderNumber: 'L26C141E9X', status: 'completed', paymentMethod: 'COD', customerName: 'Nia', items: [] });
+  const p = { key: `${today}_12171220_525`, date: today, collected: 570, net: 525, fee: 10, shipping: 35, orders: [{ orderNo: 'L26C141E9X', resi: '16357410038', shipping: 35 }] };
+  const before = (await all('journalEntries')).length, count = async () => (await all('journalEntries')).length - before;
+  // Dua perangkat bersamaan: hanya satu yang mencatat
+  const both = await Promise.all([postPayout(p), postPayout(p)]);
+  assert.deepEqual([both.filter(Boolean), await count()], [[{ shipping: 3500, fee: 1000 }], 2]);
+  const e = await one('ongkosKirim', 'ok_auto_f1'), b = (await all('bebanLainnya')).find((x) => x.id === `famistore_${p.key}`)!;
+  assert.deepEqual([e.status, e.nominalNTDCents, e.soId, e.accountCode, b.amountNTD, b.kategori, b.dibayarViaCode], ['Dibayar', 3500, 'f1', '1101', 1000, 'admin', '1101']);
+  assert.deepEqual([lines(await one('journalEntries', e.journalId)), lines(await one('journalEntries', b.journalId))], [[['5230', 3500, 0], ['1101', 0, 3500]], [['5500', 1000, 0], ['1101', 0, 1000]]]);
+  await cancelOngkir(ongkirPayments(await all('ongkosKirim')).find((x) => x.key === e.payId)!);
+  await deleteBeban(b);
+  assert.deepEqual([await count(), await postPayout(p), await count()], [0, null, 0]);
+  await assert.rejects(postPayout({ ...p, key: 'x', date: '2025-01-05' }), /sudah ditutup/);
+  // Rincian tidak terbaca: ongkirnya tetap dicatat, tanpa order
+  await postPayout({ ...p, key: `${today}_1_1`, fee: 0, orders: [] });
+  const loose = await one('ongkosKirim', `ok_fs_${today}_1_1`);
+  assert.deepEqual([loose.nominalNTDCents, loose.soId, loose.sourceOrderNo, await count()], [3500, undefined, undefined, 1]);
+  await cancelOngkir(ongkirPayments(await all('ongkosKirim')).find((x) => x.key === loose.payId)!);
+  await updateDoc(doc(db, 'ongkosKirim', 'ok_auto_f1'), { nominal: 0, nominalNTDCents: 0 });
+  assert.equal(await count(), 0);
 });
 
 await test('beban: simpan, ubah, hapus', async () => {
