@@ -54,10 +54,11 @@ export const CheckBubble: React.FC<{ onResults: () => void }> = ({ onResults }) 
   }, [open]);
 
   if (!run) return null;
-  const { running, done, total } = run, look = needsLook(results), errors = results.filter((x) => x.state === 'error').length;
+  const { running, done, total } = run, cut = run.cut?.state === 'run' ? undefined : run.cut, cutError = cut?.state === 'error';
+  const look = needsLook(results) + (cutError ? 1 : 0), errors = results.filter((x) => x.state === 'error').length;
   const look1 = running ? 'run' : look ? 'look' : 'done';
   const site = run.now && siteOf(run.now);
-  const status = run.stopping ? 'Berhenti setelah order ini' : running ? (run.now ? `${site ? `${SITE[site]}, ` : ''}${run.now.name}` : 'Menyiapkan') : done < total ? `Dihentikan di ${done} dari ${total} order` : `${done} order selesai dicek`;
+  const status = run.cut?.state === 'run' ? run.cut.text : run.stopping ? 'Berhenti setelah order ini' : running ? (run.now ? `${site ? `${SITE[site]}, ` : ''}${run.now.name}` : 'Menyiapkan') : done < total ? `Dihentikan di ${done} dari ${total} order` : `${done} order selesai dicek`;
   const single = !running && !!run.only && results.length === 1;
 
   return (
@@ -72,8 +73,9 @@ export const CheckBubble: React.FC<{ onResults: () => void }> = ({ onResults }) 
             <button type="button" className="kbi-sd-ghost" aria-label="Tutup daftar" onClick={close}><X size={18} /></button>
           </header>
           <p className="kbi-cb-sum kbi-sd-num">{results.length ? summaryOf(results) : running ? 'Menunggu hasil order pertama' : 'Tidak ada yang perlu dicek'}</p>
-          {results.length > 0 && (
+          {(results.length > 0 || cut) && (
             <ul>
+              {cut && <li><Mark state={cut.state as 'posted' | 'error'} /><span className="kbi-sd-num">{cut.text}</span></li>}
               {[...results].reverse().map((x) => (
                 <li key={x.r.id}>
                   <Mark state={x.state} />
@@ -88,7 +90,7 @@ export const CheckBubble: React.FC<{ onResults: () => void }> = ({ onResults }) 
             ) : (
               <>
                 <button type="button" className="kbi-sd-btn" onClick={clear}>Selesai</button>
-                {errors > 0 && <button type="button" className="kbi-sd-btn" onClick={retry}>Cek lagi {errors} yang gagal</button>}
+                {(errors > 0 || cutError) && <button type="button" className="kbi-sd-btn" onClick={retry}>{errors ? `Cek lagi ${errors} yang gagal` : 'Catat potongan lagi'}</button>}
               </>
             )}
             <button type="button" className="kbi-sd-btn kbi-sd-btn--solid" onClick={() => { close(); onResults(); }}>Lihat hasil</button>
@@ -98,10 +100,11 @@ export const CheckBubble: React.FC<{ onResults: () => void }> = ({ onResults }) 
       {!open && (
         <div className="kbi-cb-lines" role="log" aria-label="Hasil cek pelunasan">
           {!single && lines.map((x) => <p key={`${x.r.id}${x.at}`} className="kbi-cb-line kbi-sd-num" data-state={x.state}><Mark state={x.state} />{lineOf(x)}</p>)}
+          {run.cut?.state === 'run' && <p className="kbi-cb-line kbi-cb-line--stay" data-state="wait"><Mark state="wait" />{run.cut.text}</p>}
           {!running && (
             <div className="kbi-cb-line kbi-cb-line--end kbi-sd-num" data-state={single ? last.state : undefined}>
               <button type="button" onClick={() => setOpen(true)}>
-                {single ? <><Mark state={last.state} /><span>{lineOf(last)}{last.state !== 'posted' && detailOf(last) && <span className="kbi-sd-sub">{detailOf(last)}</span>}</span></> : <span><b>{done < total ? `Dihentikan di ${done} dari ${total}` : 'Cek pelunasan selesai'}</b><span className="kbi-sd-sub">{summaryOf(results)}</span></span>}
+                {single ? <><Mark state={last.state} /><span>{lineOf(last)}{last.state !== 'posted' && detailOf(last) && <span className="kbi-sd-sub">{detailOf(last)}</span>}{cut && <span className="kbi-sd-sub">{cut.text}</span>}</span></> : <span><b>{done < total ? `Dihentikan di ${done} dari ${total}` : 'Cek pelunasan selesai'}</b><span className="kbi-sd-sub">{summaryOf(results)}</span>{cut && <span className="kbi-sd-sub">{cut.text}</span>}</span>}
               </button>
               <button type="button" className="kbi-sd-ghost" aria-label="Tutup bubble" onClick={clear}><X size={16} /></button>
             </div>

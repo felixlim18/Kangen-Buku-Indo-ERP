@@ -3,6 +3,7 @@
 //          Shopee (款項已完成轉帳 + 原始訂單進帳 di halaman detail order) / iOPEN Mall (對帳單 匯款成功 + 撥款金額) /
 //          FamilyMart 店到店取貨付款 (訂單／匯款查詢: 匯款成功(tanggal) + 金額, dicari lewat nomor resi) /
 //          FamiStore 好賣+ (賣家訂單 → rincian order: 撥款資訊 + 付款金額).
+//          (action 'payouts') FamiStore 賣家帳務: ongkir dan 跨行匯費 yang dipotong dari tiap pencairan.
 //          Ambil nomor resi (Shopee 安排出貨 / iOPEN Mall 取寄件編號), maks MAX_PARALLEL_SHIP order bersamaan
 //          per platform, masing-masing di tab kerja sendiri yang dipakai ulang (cek pelunasan tetap satu per satu
 //          per platform). Shopee: order berikutnya dicari langsung di halaman yang sudah terbuka TANPA refresh
@@ -14,6 +15,8 @@
 const IOPEN_ADMWEB = 'https://sales.iopenmall.tw/050497/admweb/admweb.main.php';
 // FamiStore (全家 好賣+): 賣家訂單 tab 全部; famistore.js mencari tiap order (訂單編號) lalu membuka halaman label 列印寄件標籤
 const FAMISTORE_ORDERS_URL = 'https://famistore.famiport.com.tw/middle/order-mgmt/common-order/?sortOrder=-1';
+// 帳務管理 → 賣家帳務: daftar pencairan
+const FAMISTORE_PAYOUTS_URL = 'https://famistore.famiport.com.tw/middle/accounting-mgmt/seller-accounting';
 const SHIP_TIMEOUT_MS = 60000; // per order, juga untuk cek pelunasan Shopee
 const PRINT_STEP_TIMEOUT_MS = 90000; // sampai dialog cetak muncul
 const PRINT_DIALOG_TIMEOUT_MS = 10 * 60000; // menunggu user menekan Print / Cancel
@@ -31,7 +34,7 @@ const IOPEN_STATEMENT_URL = `${IOPEN_ADMWEB}?action=account_statement_pic`;
 const FAMILYMART_QUERY_URL = 'https://fmec.famiport.com.tw/FP_Entrance/QueryPay';
 const jobUrl = (job) => {
   if (job.platform === 'familymart') return FAMILYMART_QUERY_URL;
-  if (job.platform === 'famistore') return FAMISTORE_ORDERS_URL;
+  if (job.platform === 'famistore') return job.action === 'payouts' ? FAMISTORE_PAYOUTS_URL : FAMISTORE_ORDERS_URL;
   if (job.platform === 'iopen' && job.action === 'payment') return IOPEN_STATEMENT_URL;
   return SHIP_URL[job.platform](job.orderNo);
 };
@@ -170,14 +173,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
-  if (msg.type === 'AUTO_SHIP' || PAYMENT_PLATFORM[msg.type]) {
-    const isPayment = msg.type !== 'AUTO_SHIP';
+  if (msg.type === 'AUTO_SHIP' || msg.type === 'FAMISTORE_PAYOUTS' || PAYMENT_PLATFORM[msg.type]) {
     shipQueue.push({
       kind: 'ship',
-      action: isPayment ? 'payment' : 'ship',
+      action: msg.type === 'AUTO_SHIP' ? 'ship' : msg.type === 'FAMISTORE_PAYOUTS' ? 'payouts' : 'payment',
       id: msg.id,
-      platform: PAYMENT_PLATFORM[msg.type] || msg.platform,
+      platform: msg.type === 'FAMISTORE_PAYOUTS' ? 'famistore' : PAYMENT_PLATFORM[msg.type] || msg.platform,
       orderNo: msg.orderNo,
+      known: msg.known,
       erpTabId: tabId,
       erpWindowId: sender.tab.windowId,
     });
@@ -196,7 +199,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.type === 'READY') {
       shipJob.loading = false;
       if (!shipJob.pageLoadedAt) shipJob.pageLoadedAt = Date.now();
-      chrome.tabs.sendMessage(tabId, { type: 'RUN', action: shipJob.action, platform: shipJob.platform, orderNo: shipJob.orderNo });
+      chrome.tabs.sendMessage(tabId, { type: 'RUN', action: shipJob.action, platform: shipJob.platform, orderNo: shipJob.orderNo, known: shipJob.known });
     } else if (msg.type === 'SHOW_TAB') {
       // Konten lazy-load (mis. 進帳資訊 Shopee) tidak dimuat di tab latar belakang: tampilkan tab kerja sebentar
       shipJob.shownTab = true;
@@ -209,7 +212,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         navigateWorker(shipJob);
         return;
       }
-      finishShip(shipJob, { ok: msg.ok, resi: msg.resi, payment: msg.payment, error: msg.error });
+      finishShip(shipJob, { ok: msg.ok, resi: msg.resi, payment: msg.payment, payouts: msg.payouts, error: msg.error });
     }
     return;
   }
@@ -298,7 +301,7 @@ function pumpShip() {
   for (let i = 0; i < shipQueue.length; ) {
     const job = shipQueue[i];
     const running = [...shipActive].filter((j) => j.platform === job.platform).length;
-    if (running < (job.action === 'payment' ? 1 : MAX_PARALLEL_SHIP)) {
+    if (running < (job.action === 'ship' ? MAX_PARALLEL_SHIP : 1)) {
       shipQueue.splice(i, 1);
       startShip(job);
     } else {
@@ -345,7 +348,7 @@ async function startShip(job) {
   shipActive.add(job);
   clearTimeout(workerIdleTimer);
   syncKeepAlive();
-  if (!SITES[job.platform] || ((job.platform === 'familymart' || job.platform === 'famistore') && job.action !== 'payment')) {
+  if (!SITES[job.platform] || ((job.platform === 'familymart' || job.platform === 'famistore') && job.action === 'ship')) {
     finishShip(job, { ok: false, error: `Platform tidak didukung: ${job.platform}` });
     return;
   }

@@ -2,6 +2,7 @@
 // tiap order modal ERP lewat kolom pencarian 訂單編號 dan membaca ID internalnya dari checkbox kartu order
 // (value = ID 24 heksa), lalu membuka halaman label 列印寄件標籤 untuk semua order itu sekaligus di tab yang sama.
 // Halaman label ditata ulang oleh familymart-label-layout.js dan dicetak oleh print-page.js.
+// Pencairan (RUN payouts): 帳務管理 → 賣家帳務, baca 跨行匯費 dan ongkir seller tiap pencairan 匯款成功 yang belum dicatat ERP.
 // Cek pelunasan (RUN famistore): cari order di daftar yang sama, buka rinciannya, lalu baca 撥款資訊 (匯款狀態 + 執行日期) dan 付款金額.
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const text = (el) => (el?.textContent || '').replace(/\s+/g, ' ').trim();
@@ -177,6 +178,80 @@ chrome.runtime.onMessage.addListener((msg) => {
     .then((payment) => {
       if (payment) chrome.runtime.sendMessage({ type: 'DONE', ok: true, payment });
     })
+    .catch((err) => chrome.runtime.sendMessage({ type: 'DONE', ok: false, error: err.message }));
+});
+
+// ----- Pencairan: yang dipotong 好賣+ sebelum uangnya dikirim ke bank -----
+const money = (s) => {
+  const n = String(s ?? '').replace(/[^\d.-]/g, '');
+  return n === '' ? NaN : Number(n);
+};
+
+// Daftar 賣家帳務: baris judul dan baris data memakai susunan kolom yang sama. Kolom dicari dari judulnya.
+function payoutRows() {
+  const items = [...document.querySelectorAll('.v-list-item')].map((el) => ({ el, cells: [...el.querySelectorAll('span.text-body-1')].map(text) }));
+  const head = items.find((x) => x.cells.includes('跨行匯費') && x.cells.includes('對帳金額'));
+  if (!head) return null;
+  return items
+    .filter((x) => x !== head && x.cells.length === head.cells.length)
+    .map(({ el, cells }) => {
+      const at = (label) => cells[head.cells.indexOf(label)];
+      return { el, status: text(el.querySelector('.v-chip')), day: at('匯款日期'), range: at('取貨區間'), net: money(at('對帳金額')), collected: money(at('代收金額')), fee: money(at('跨行匯費')) };
+    });
+}
+
+const payoutDialog = () => [...document.querySelectorAll('.v-dialog--active')].find((d) => text(d.querySelector('.v-card__title')).startsWith('對帳明細'));
+
+// 對帳明細: ongkir seller per paket. 訂單編號 di sini = nomor order + nomor paket (L26C141E9X1)
+function dialogOrders(day) {
+  const dialog = payoutDialog();
+  if (!dialog || !text(dialog).includes(day)) return [];
+  const head = [...dialog.querySelectorAll('thead th')].map(text);
+  const no = head.indexOf('訂單編號'), resi = head.indexOf('寄件編號'), ship = head.indexOf('賣家寄件運費');
+  if (no < 0 || ship < 0) return [];
+  return [...dialog.querySelectorAll('tbody tr')]
+    .map((tr) => [...tr.cells].map(text))
+    .filter((c) => /^L[A-Z0-9]{9}/.test(c[no] || ''))
+    .map((c) => ({ orderNo: c[no].slice(0, 10), resi: c[resi] || '', shipping: money(c[ship]) }));
+}
+
+async function readPayouts(known) {
+  if (!(await waitFor(() => payoutRows() || location.pathname.startsWith('/login'), 20000)) || !payoutRows()) {
+    throw new Error('Halaman 賣家帳務 好賣+ tidak termuat. Pastikan sudah login famistore.famiport.com.tw.');
+  }
+  // Judul tabel tampil lebih dulu daripada isinya. Tetap kosong = memang belum pernah ada pencairan
+  await waitFor(() => payoutRows()?.length, 8000);
+  await sleep(500);
+  const out = [];
+  for (const row of payoutRows() || []) {
+    if (row.status !== '匯款成功') continue;
+    const d = (row.day || '').match(/^(\d{4})\/(\d{1,2})\/(\d{1,2})$/);
+    // Yang dipotong = 代收金額 - 對帳金額. Ongkirnya = sisanya sesudah 跨行匯費 (運費折抵額 dan 未付運費 sudah ikut terhitung)
+    const shipping = row.collected - row.net - row.fee;
+    if (!d || !(shipping >= 0) || !(row.fee >= 0)) throw new Error(`Pencairan ${row.day || '?'} di 賣家帳務 好賣+ tidak terbaca.`);
+    const date = `${d[1]}-${d[2].padStart(2, '0')}-${d[3].padStart(2, '0')}`;
+    const key = `${date}_${row.range.replace(/\D+/g, '')}_${row.net}`;
+    if (known.includes(key)) continue;
+    let orders = [];
+    if (shipping > 0) {
+      const button = [...row.el.querySelectorAll('button')].find((b) => text(b) === '看詳情');
+      button?.click();
+      // Isinya menyusul sesudah jendelanya terbuka (bisa sempat berisi pencairan sebelumnya). Jumlah yang tidak sama = rincian tidak dipakai, ongkirnya dicatat gabungan
+      const sum = (list) => list.reduce((n, o) => n + o.shipping, 0);
+      orders = (await waitFor(() => { const list = dialogOrders(row.day); return list.length && sum(list) === shipping && !out.some((p) => p.orders.some((o) => o.resi === list[0].resi)) ? list : null; }, 8000)) || [];
+      payoutDialog()?.querySelector('.v-card__title button')?.click();
+      await waitFor(() => !payoutDialog(), 3000);
+      await sleep(300);
+    }
+    out.push({ key, date, net: row.net, collected: row.collected, fee: row.fee, shipping, orders });
+  }
+  return out;
+}
+
+chrome.runtime.onMessage.addListener((msg) => {
+  if (msg?.type !== 'RUN' || msg.platform !== 'famistore' || msg.action !== 'payouts') return;
+  readPayouts(msg.known || [])
+    .then((payouts) => chrome.runtime.sendMessage({ type: 'DONE', ok: true, payouts }))
     .catch((err) => chrome.runtime.sendMessage({ type: 'DONE', ok: false, error: err.message }));
 });
 

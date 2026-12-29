@@ -77,16 +77,17 @@ export const CheckWindow: React.FC<{
                 })}
               </div>
               {unready.length > 0 && <p className="kbi-sd-note">{ready.length ? `${unready.map((s) => PAYMENT_PLATFORM_LABELS[s]).join(' dan ')} perlu extension KBI Auto 出貨 versi terbaru.` : 'Extension KBI Auto 出貨 belum aktif di browser ini.'} Buka chrome://extensions, klik reload di kartu KBI Auto 出貨, lalu refresh halaman ERP.</p>}
-              <p className="kbi-sd-soft">Yang jumlahnya cocok langsung dicatat lunas dengan tanggal cairnya. Yang beda ditampilkan dulu, kamu yang memutuskan.</p>
+              <p className="kbi-sd-soft">Yang jumlahnya cocok langsung dicatat lunas dengan tanggal cairnya. Yang beda ditampilkan dulu, kamu yang memutuskan. Ongkir dan biaya transfer yang dipotong FamiStore ikut dicatat sebagai biaya.</p>
             </>
           )}
           {run?.running && (
             <div className="kbi-ar-run" role="status">
-              <p><span>{run.stopping ? 'Berhenti setelah order ini' : run.now ? `${SITE[siteOf(run.now)!]}, ${run.now.name}` : ''}</span><span className="kbi-sd-num">{run.done} dari {run.total}</span></p>
+              <p><span>{run.cut?.state === 'run' ? run.cut.text : run.stopping ? 'Berhenti setelah order ini' : run.now ? `${SITE[siteOf(run.now)!]}, ${run.now.name}` : ''}</span><span className="kbi-sd-num">{run.done} dari {run.total}</span></p>
               <progress max={run.total} value={run.done} aria-label="Kemajuan" />
               <span className="kbi-sd-sub">Boleh ditutup dan buka halaman lain. Kabarnya muncul di bubble sebelah kanan.</span>
             </div>
           )}
+          {run?.cut && !run.running && <p className={run.cut.state === 'error' ? 'kbi-sd-note' : 'kbi-sd-soft kbi-sd-num'}>{run.cut.text}{run.cut.state === 'error' ? ' Dicoba lagi otomatis waktu order FamiStore berikutnya dicek.' : ''}</p>}
           {run && !run.running && !groups.length && <p className="kbi-sd-note">Belum ada order yang dicek.</p>}
           {groups.map((g) => {
             const rows = open.includes(g.key) ? g.rows : g.rows.slice(0, SHOWN), rest = g.rows.length - rows.length;

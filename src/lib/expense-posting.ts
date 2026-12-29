@@ -1,10 +1,10 @@
 // Iklan, Ongkir Transfer, dan Beban Lainnya menulis ke Firestore beserta jurnalnya. Hitungannya di expense-list.ts.
 // Semua melempar Error berbahasa Indonesia; layar yang menampilkannya.
-import { arrayRemove, arrayUnion, collection, deleteField, doc, getDoc, getDocs, query, runTransaction, setDoc, Timestamp, where, writeBatch } from 'firebase/firestore';
+import { arrayRemove, arrayUnion, collection, deleteField, doc, getDoc, getDocs, query, runTransaction, setDoc, Timestamp, where, writeBatch, type Transaction } from 'firebase/firestore';
 import { db } from './firebase';
 import { logActivity } from './activity-logger';
 import { billName } from './card';
-import { adBuy, beban, BEBAN_KIND, isDay, ntExact, rpText, type Monthly, type OngkirPayment, type OngkirRow, type PayFrom } from './expense-list';
+import { adBuy, beban, BEBAN_KIND, isDay, ntExact, rpText, type Monthly, type OngkirLine, type OngkirPayment, type OngkirRow, type PayFrom } from './expense-list';
 import { AUTO_ACCOUNTS, ensureAutoAccountExists, type AutoAccount } from './journalAuto';
 import { getNextJournalId, resolveLinkedJournalId } from './journalUtils';
 import { fetchCurrentExchangeRate, formatPeriodName, getMonthlyRateIdrPerNtd, getYearMonth, isPeriodClosed } from './period-closing-utils';
@@ -44,7 +44,7 @@ export const rateFor = async (day: string): Promise<number> => (await getMonthly
 export const paidText = (p: Paid) => (p.kas === 'idr' ? rpText(p.amount) : ntExact(p.amount * 100));
 
 /** Nomor dokumen berurutan per hari, mis. AD26122301 */
-const nextCode = async (prefix: string, day: string, width: number): Promise<string> => {
+export const nextCode = async (prefix: string, day: string, width: number): Promise<string> => {
   const ymd = day.slice(2).replace(/-/g, ''), ref = doc(db, 'counters', `${prefix}_${ymd}`);
   const n = await runTransaction(db, async (tx) => { const snap = await tx.get(ref), next = (snap.data()?.value || 0) + 1; tx.set(ref, { value: next }); return next; });
   return `${prefix}${ymd}${String(n).padStart(width, '0')}`;
@@ -93,8 +93,31 @@ export async function deleteAd(raw: any): Promise<void> {
 
 // ===================================================================== Ongkir Transfer
 export interface OngkirPayValues { date: string; kas: PayFrom; rate: number }
+/** Isi transaksi satu pembayaran ongkir: catatan tiap order dan satu jurnal. Membaca dulu baru menulis. */
+export async function putOngkir(tx: Transaction, rows: OngkirLine[], paid: Paid & { date: string }, d: { payId: string; journalId: string; title: string }): Promise<void> {
+  const cents = rows.reduce((n, r) => n + r.cents, 0), now = Timestamp.now(), acc = KAS_ACC[paid.kas], ymd = paid.date.slice(2).replace(/-/g, '');
+  const refs = rows.map((r) => doc(db, 'ongkosKirim', r.row.id)), snaps = [];
+  for (const ref of refs) snaps.push(await tx.get(ref));
+  const done = snaps.findIndex((s) => s.exists() && s.data().status === 'Dibayar');
+  if (done >= 0) throw new Error(`Ongkir ${rows[done].row.code} sudah dibayar. Muat ulang daftarnya.`);
+  rows.forEach(({ row, cents: c }, i) => {
+    const data = {
+      nominal: c / 100, nominalNTDCents: c, status: 'Dibayar', tanggalBayar: paid.date, akun: `${acc.code} - ${acc.name}`, accountCode: acc.code, journalId: d.journalId, payId: d.payId, isUserEdited: true, updatedAt: now,
+    };
+    if (snaps[i].exists()) tx.update(refs[i], data);
+    else tx.set(refs[i], {
+      id: row.id, docNo: row.docNo || `OK${ymd}${(row.soId || d.payId).slice(-3).toUpperCase()}`, tanggal: paid.date, kurir: row.kurir, createdAt: now,
+      ...(row.soId ? { ket: `Order ${row.code}`, sourceOrderNo: row.code.replace(/^#/, ''), soId: row.soId, isAuto: true } : { ket: row.who }), ...data,
+    });
+  });
+  if (cents) tx.set(journalRef(d.journalId), {
+    id: d.journalId, date: at(paid.date), refType: 'Expenses', refId: d.payId, isAuto: true, createdAt: now,
+    description: `${d.payId} - ${d.title}: ${rows.filter((r) => r.cents).map((r) => r.row.code).join(', ')}`.slice(0, 900),
+    lines: payLines([{ acc: AUTO_ACCOUNTS.BEBAN_ONGKIR, cents }], paid),
+  });
+}
 /** Bayar banyak ongkir sekaligus: satu jurnal untuk semuanya. Nilai 0 = tanpa ongkir, hanya ditandai selesai. */
-export async function payOngkir(rows: { row: OngkirRow; cents: number }[], v: OngkirPayValues): Promise<{ payId: string; journalId: string; cents: number }> {
+export async function payOngkir(rows: OngkirLine[], v: OngkirPayValues): Promise<{ payId: string; journalId: string; cents: number }> {
   if (!rows.length) throw new Error('Belum ada ongkir yang dipilih.');
   if (rows.length > 200) throw new Error('Paling banyak 200 order sekali bayar.');
   if (rows.some((r) => !Number.isInteger(r.cents) || r.cents < 0)) throw new Error('Ada ongkir yang angkanya tidak benar.');
@@ -105,28 +128,8 @@ export async function payOngkir(rows: { row: OngkirRow; cents: number }[], v: On
   const paid: Paid = { kas: v.kas, rate: v.rate, amount: v.kas === 'idr' ? Math.round((cents / 100) * v.rate) : cents / 100 };
   if (cents) await Promise.all([ensureAutoAccountExists(AUTO_ACCOUNTS.BEBAN_ONGKIR), ensureAutoAccountExists(KAS_ACC[v.kas])]);
   const journalId = cents ? await getNextJournalId(v.date) : '';
-  const payId = await nextCode('OKB', v.date, 2), now = Timestamp.now(), acc = KAS_ACC[v.kas], ymd = v.date.slice(2).replace(/-/g, '');
-  await runTransaction(db, async (tx) => {
-    const refs = rows.map((r) => doc(db, 'ongkosKirim', r.row.id)), snaps = [];
-    for (const ref of refs) snaps.push(await tx.get(ref));
-    const done = snaps.findIndex((s) => s.exists() && s.data().status === 'Dibayar');
-    if (done >= 0) throw new Error(`Ongkir ${rows[done].row.code} sudah dibayar. Muat ulang daftarnya.`);
-    rows.forEach(({ row, cents: c }, i) => {
-      const data = {
-        nominal: c / 100, nominalNTDCents: c, status: 'Dibayar', tanggalBayar: v.date, akun: `${acc.code} - ${acc.name}`, accountCode: acc.code, journalId, payId, isUserEdited: true, updatedAt: now,
-      };
-      if (snaps[i].exists()) tx.update(refs[i], data);
-      else tx.set(refs[i], {
-        id: row.id, docNo: row.docNo || `OK${ymd}${row.soId.slice(-3).toUpperCase()}`, tanggal: v.date, kurir: row.kurir, ket: `Order ${row.code}`,
-        sourceOrderNo: row.code.replace(/^#/, ''), soId: row.soId, isAuto: true, createdAt: now, ...data,
-      });
-    });
-    if (cents) tx.set(journalRef(journalId), {
-      id: journalId, date: at(v.date), refType: 'Expenses', refId: payId, isAuto: true, createdAt: now,
-      description: `${payId} - Ongkos Kirim ${rows.length} order: ${rows.filter((r) => r.cents).map((r) => r.row.code).join(', ')}`.slice(0, 900),
-      lines: payLines([{ acc: AUTO_ACCOUNTS.BEBAN_ONGKIR, cents }], paid),
-    });
-  });
+  const payId = await nextCode('OKB', v.date, 2);
+  await runTransaction(db, (tx) => putOngkir(tx, rows, { ...paid, date: v.date }, { payId, journalId, title: `Ongkos Kirim ${rows.length} order` }));
   logActivity({ action: 'CREATE', entityType: 'BIAYA', entityId: payId, code: payId, details: `Ongkir ${rows.length} order, ${ntExact(cents)}` });
   return { payId, journalId, cents };
 }

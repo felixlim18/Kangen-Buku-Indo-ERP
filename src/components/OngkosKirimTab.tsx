@@ -71,7 +71,7 @@ export function OngkosKirimTab({ setTab, can }: ExpensePageProps) {
   return (
     <>
       <Page
-        title="Ongkir Transfer" sub="Ongkir yang kita bayar sendiri, khusus order yang dibayar lewat transfer" tab="ongkir" mobile={mobile} setTab={setTab} can={can}
+        title="Ongkir Transfer" sub="Ongkir yang kita bayar sendiri: order yang dibayar lewat transfer dan yang dipotong FamiStore" tab="ongkir" mobile={mobile} setTab={setTab} can={can}
         actions={<button type="button" className="kbi-sd-btn kbi-sd-btn--big" onClick={() => setWin('manual')}>Catat manual</button>}
       >
         <div className="kbi-sd-list">
