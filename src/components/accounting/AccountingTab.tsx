@@ -2,6 +2,7 @@
 import React, { useMemo } from 'react';
 import { books, type AccountingTab as Tab } from '../../lib/accounting';
 import { balanceAt, cashLines } from '../../lib/bank-kas';
+import { cardBook } from '../../lib/card';
 import { debtList } from '../../lib/debts';
 import { FALLBACK_IDR_PER_NTD } from '../../lib/exchangeRateConstants';
 import { closedIds, today, useCol, useDesk } from '../expenses/shared';
@@ -14,12 +15,12 @@ import { UtangScreen } from './UtangScreen';
 const SCREENS = { laporan: LaporanKeuangan, modal: ModalScreen, utang: UtangScreen, gaji: GajiScreen };
 export const AccountingTab: React.FC<{ tab: Tab; setTab: (tab: string) => void; can: (tab: string) => boolean }> = ({ tab, setTab, can }) => {
   const desk = useDesk(), { say } = desk, now = today();
-  const journals = useCol('journalEntries', say), coa = useCol('coa', say), loans = useCol('loans', say), pos = useCol('purchaseOrders', say), closings = useCol('periodClosings', say);
+  const journals = useCol('journalEntries', say), coa = useCol('coa', say), loans = useCol('loans', say), pos = useCol('purchaseOrders', say), closings = useCol('periodClosings', say), bills = useCol('cardBills', say);
   const led = useMemo((): Ledger | null => {
     if (!journals || !coa || !loans || !pos || !closings) return null;
     const b = books(journals, coa), lines = cashLines(journals, FALLBACK_IDR_PER_NTD);
-    return { b, loans, debts: debtList(loans, pos, b), now, cash: { ntd: balanceAt(lines, 'ntd', now).own, idr: Math.round(balanceAt(lines, 'idr', now).own) }, closed: closedIds(closings) };
-  }, [journals, coa, loans, pos, closings, now]);
+    return { b, loans, debts: debtList(loans, pos, b), card: cardBook(b, pos, bills || []), now, cash: { ntd: balanceAt(lines, 'ntd', now).own, idr: Math.round(balanceAt(lines, 'idr', now).own) }, closed: closedIds(closings) };
+  }, [journals, coa, loans, pos, closings, bills, now]);
   const Screen = SCREENS[can(tab) ? tab : 'laporan'];
   return (
     <>

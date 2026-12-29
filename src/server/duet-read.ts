@@ -8,6 +8,7 @@ import { books, equityMonths, nt0, statements, type Report } from '../lib/accoun
 import { isDone as assetDone, readItems } from '../lib/assets';
 import { balanceAt, cashLines, checkRows, dateOf, KIND_LABEL, lastBankValues, bankKas, monthEnd, monthKas, own, revalMonths, type CashCodes, type Kas, type Kind } from '../lib/bank-kas';
 import { toLocalDateStr } from '../lib/date-utils';
+import { billDebt, billName, cardBook, type CardBill } from '../lib/card';
 import { debtList, type Debt } from '../lib/debts';
 import { FALLBACK_IDR_PER_NTD } from '../lib/exchangeRateConstants';
 import { adBuy, beban, BEBAN_KIND, ntExact, rpText } from '../lib/expense-list';
@@ -96,10 +97,11 @@ async function modalText({ ym, today }: Ask): Promise<string[]> {
 }
 const debtLeft = (d: Debt) => (d.cur === 'idr' ? `${rpText(d.leftIdr)} (di buku ${ntExact(d.left)})` : ntExact(d.left));
 async function utangText({ cari, today }: Ask): Promise<string[]> {
-  const { debts } = await ledger(today), rows = debts.filter((d) => (cari ? has(cari, d.who, d.code, d.note) : d.open)), open = debts.filter((d) => d.open);
+  const [{ debts, b }, pos, bills] = await Promise.all([ledger(today), all('purchaseOrders'), all('cardBills')]), card = cardBook(b, pos, bills as CardBill[]), rows = debts.filter((d) => (cari ? has(cari, d.who, d.code, d.note) : d.open)), open = debts.filter((d) => d.open);
   return [
     `Utang yang belum lunas: ${open.length}, sisa ${ntExact(sum(open, (d) => d.left))} menurut buku. Pinjaman ${ntExact(sum(open.filter((d) => d.kind === 'loan'), (d) => d.left))}, pembelian ${ntExact(sum(open.filter((d) => d.kind === 'po'), (d) => d.left))}.`,
     ...none(list(rows, (d) => parts(d.day, d.kind === 'loan' ? 'Pinjaman' : 'Pembelian', d.code, d.who, d.open ? `sisa ${debtLeft(d)}` : 'lunas', d.due && `jatuh tempo ${d.due}`, d.pays.length > 0 && `${d.pays.length} kali dibayar`, d.note)), cari ? 'Tidak ada yang cocok.' : 'Tidak ada utang.'),
+    ...(card.owed || card.open.length ? [`Utang kartu kredit: ${ntExact(card.owed)}. Belum masuk tagihan: ${card.open.length} belanja, ${ntExact(card.openCents)}.`, ...list(card.due, (x) => parts(`Tagihan ${billName(x.id)}`, ntExact(billDebt(x)), `jatuh tempo ${x.due}`))] : []),
   ];
 }
 async function jurnalText({ ym, picked, cari, today }: Ask): Promise<string[]> {

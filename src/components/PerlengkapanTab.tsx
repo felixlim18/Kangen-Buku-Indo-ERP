@@ -4,7 +4,7 @@ import { collection, onSnapshot, query, Timestamp, where } from 'firebase/firest
 import { Plus } from 'lucide-react';
 import type { SalesOrder } from '../types';
 import { db } from '../lib/firebase';
-import { nt, ntExact, shortDay } from '../lib/expense-list';
+import { isCard, nt, ntExact, shortDay } from '../lib/expense-list';
 import { enoughText, historyOf, monthlyUse, readRule, supplies, waitingPurchases, type Supply, type SupplyOrder } from '../lib/supplies';
 import { buySupplies, cancelPurchase, catchUpSupplies, countStock, deleteSupply, receiveSupply, saveRule, setMinQty } from '../lib/supplies-posting';
 import { CardHead, Page, Panel, today, useCol, useDesk, useSetting } from './expenses/shared';
@@ -44,7 +44,7 @@ export function PerlengkapanTab() {
   const pick = (id: string) => { setAllLog(false); setOpen(open === id ? '' : id); };
   const setMin = (s: Supply, n: number) => { void desk.track(n ? `${s.name} diingatkan kalau stok tinggal ${pcs(n)}` : `${s.name} tidak diingatkan lagi`, () => setMinQty(s.id, n)); };
   const cancel = (p: any) => desk.confirm({
-    title: `Batalkan pembelian ${p.docNo}?`, body: `${p.itemName}, ${pcs(p.qty)} buah. Jurnalnya dihapus, uangnya kembali ke kas${p.qtyReceived ? `, dan stok berkurang ${pcs(p.qtyReceived)}` : ''}. Pakai hanya kalau salah catat.`, yes: 'Batalkan pembelian', no: 'Tidak jadi', danger: true,
+    title: `Batalkan pembelian ${p.docNo}?`, body: `${p.itemName}, ${pcs(p.qty)} buah. Jurnalnya dihapus, ${isCard(p) ? 'utang kartunya berkurang' : 'uangnya kembali ke kas'}${p.qtyReceived ? `, dan stok berkurang ${pcs(p.qtyReceived)}` : ''}. Pakai hanya kalau salah catat.`, yes: 'Batalkan pembelian', no: 'Tidak jadi', danger: true,
     run: () => { void desk.track(`Pembelian ${p.docNo} dibatalkan`, async () => { await cancelPurchase(p); setWin(null); }); },
   });
   const groups = [

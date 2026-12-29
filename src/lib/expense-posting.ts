@@ -3,15 +3,15 @@
 import { arrayRemove, arrayUnion, collection, deleteField, doc, getDoc, getDocs, query, runTransaction, setDoc, Timestamp, where, writeBatch } from 'firebase/firestore';
 import { db } from './firebase';
 import { logActivity } from './activity-logger';
-import type { Kas } from './bank-kas';
-import { adBuy, beban, BEBAN_KIND, isDay, ntExact, rpText, type Monthly, type OngkirPayment, type OngkirRow } from './expense-list';
+import { billName } from './card';
+import { adBuy, beban, BEBAN_KIND, isDay, ntExact, rpText, type Monthly, type OngkirPayment, type OngkirRow, type PayFrom } from './expense-list';
 import { AUTO_ACCOUNTS, ensureAutoAccountExists, type AutoAccount } from './journalAuto';
 import { getNextJournalId, resolveLinkedJournalId } from './journalUtils';
 import { fetchCurrentExchangeRate, formatPeriodName, getMonthlyRateIdrPerNtd, getYearMonth, isPeriodClosed } from './period-closing-utils';
 
-/** Jumlah yang dibayar: dolar NT$ kalau dari Cash NT$, Rupiah utuh kalau dari Cash Rupiah. `rate` = Rp per NT$ 1. */
-export interface Paid { kas: Kas; amount: number; rate: number }
-export const KAS_ACC: Record<Kas, AutoAccount> = { ntd: AUTO_ACCOUNTS.CASH_NTD, idr: AUTO_ACCOUNTS.CASH_RUPIAH };
+/** Jumlah yang dibayar: dolar NT$ kalau dari Cash NT$ atau kartu kredit, Rupiah utuh kalau dari Cash Rupiah. `rate` = Rp per NT$ 1. */
+export interface Paid { kas: PayFrom; amount: number; rate: number }
+export const KAS_ACC: Record<PayFrom, AutoAccount> = { ntd: AUTO_ACCOUNTS.CASH_NTD, idr: AUTO_ACCOUNTS.CASH_RUPIAH, card: AUTO_ACCOUNTS.UTANG_KARTU };
 export const at = (day: string) => Timestamp.fromDate(new Date(`${day}T12:00:00`));
 
 export const centsOf = (p: Paid): number => Math.round((p.kas === 'idr' ? p.amount / p.rate : p.amount) * 100);
@@ -23,7 +23,7 @@ export const checkPaid = (day: string, p: Paid): number => {
   if (!(cents > 0)) throw new Error('Jumlahnya terlalu kecil.');
   return cents;
 };
-/** Baris jurnal pembayaran: beban di debit, kas di kredit. Kas Rupiah membawa jumlah Rupiahnya. */
+/** Baris jurnal pembayaran: beban di debit, kas (atau utang kartu) di kredit. Kas Rupiah membawa jumlah Rupiahnya. */
 export const payLines = (debits: { acc: { code: string; name: string }; cents: number }[], p: Paid) => {
   const total = debits.reduce((n, d) => n + d.cents, 0), cash = KAS_ACC[p.kas];
   return [
@@ -50,7 +50,12 @@ const nextCode = async (prefix: string, day: string, width: number): Promise<str
   return `${prefix}${ymd}${String(n).padStart(width, '0')}`;
 };
 const journalRef = (id: string) => doc(db, 'journalEntries', id);
-const journalDate = async (id: string | null) => (id ? (await getDoc(journalRef(id))).data()?.date : undefined);
+/** Belanja kartu yang sudah masuk tagihan tidak boleh berubah: utang kartunya sudah disamakan dengan tagihan bank */
+export const assertNotBilled = (journal: any): void => {
+  if (journal?.cardBill) throw new Error(`Ini sudah masuk tagihan kartu ${billName(journal.cardBill)}. Batalkan tagihan itu, atau pembayarannya, dulu di Accounting, bagian Utang.`);
+};
+/** Tanggal jurnal yang akan diubah atau dihapus; ditolak kalau sudah masuk tagihan kartu */
+const journalDate = async (id: string | null) => { const j = id ? (await getDoc(journalRef(id))).data() : undefined; assertNotBilled(j); return j?.date; };
 
 // ===================================================================== Iklan
 export interface AdValues extends Paid { date: string; platform: string; note: string }
@@ -60,10 +65,11 @@ export async function saveAd(v: AdValues, old?: { id: string; docNo: string; dat
   await assertOpen(v.date, old?.date);
   await Promise.all([ensureAutoAccountExists(AUTO_ACCOUNTS.BEBAN_IKLAN), ensureAutoAccountExists(KAS_ACC[v.kas])]);
   const linked = old ? await resolveLinkedJournalId(old.journalId, old.id) : null;
+  await journalDate(linked);
   const journalId = linked || await getNextJournalId(v.date), docNo = old?.docNo || await nextCode('AD', v.date, 2);
   const id = old?.id || `ad_${Date.now()}`, now = Timestamp.now(), batch = writeBatch(db);
   const data = {
-    date: v.date, platform: v.platform, currency: v.kas === 'idr' ? 'IDR' : 'NTD', amount: v.amount, amountNTD: cents, exchangeRate: v.kas === 'idr' ? 1 / v.rate : 1, note: v.note.trim(), journalId,
+    date: v.date, platform: v.platform, currency: v.kas === 'idr' ? 'IDR' : 'NTD', amount: v.amount, amountNTD: cents, exchangeRate: v.kas === 'idr' ? 1 / v.rate : 1, paidFrom: v.kas, note: v.note.trim(), journalId,
   };
   if (old) batch.update(doc(db, 'adsPurchases', id), { ...data, updatedAt: now });
   else batch.set(doc(db, 'adsPurchases', id), { id, docNo, ...data, createdAt: now });
@@ -86,7 +92,7 @@ export async function deleteAd(raw: any): Promise<void> {
 }
 
 // ===================================================================== Ongkir Transfer
-export interface OngkirPayValues { date: string; kas: Kas; rate: number }
+export interface OngkirPayValues { date: string; kas: PayFrom; rate: number }
 /** Bayar banyak ongkir sekaligus: satu jurnal untuk semuanya. Nilai 0 = tanpa ongkir, hanya ditandai selesai. */
 export async function payOngkir(rows: { row: OngkirRow; cents: number }[], v: OngkirPayValues): Promise<{ payId: string; journalId: string; cents: number }> {
   if (!rows.length) throw new Error('Belum ada ongkir yang dipilih.');
@@ -175,7 +181,9 @@ export async function saveBeban(v: BebanValues, old?: { id: string; date: string
   if (!what) throw new Error('Tulis untuk apa pengeluarannya.');
   await assertOpen(v.date, old?.date);
   await Promise.all([ensureAutoAccountExists(AUTO_ACCOUNTS.BEBAN_LAIN_LAIN), ensureAutoAccountExists(acc)]);
-  const linked = old ? await resolveLinkedJournalId(old.journalId, old.id) : null, journalId = linked || await getNextJournalId(v.date);
+  const linked = old ? await resolveLinkedJournalId(old.journalId, old.id) : null;
+  await journalDate(linked);
+  const journalId = linked || await getNextJournalId(v.date);
   const ref = old ? doc(db, 'bebanLainnya', old.id) : doc(collection(db, 'bebanLainnya')), now = Timestamp.now(), batch = writeBatch(db);
   const data = {
     tanggal: v.date, kategori: v.kind, keterangan: what, dibayarViaCode: acc.code, dibayarViaName: acc.name, currency: v.kas === 'idr' ? 'IDR' : 'NTD',

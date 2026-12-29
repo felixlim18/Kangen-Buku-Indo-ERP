@@ -134,7 +134,7 @@ export const sourceOf = (e: Entry): Source => {
   if (t.startsWith('supplies') || (t === 'expenses' && has('1130'))) return go('kas', 'Perlengkapan', 'perlengkapan');
   if (t.includes('receivable') || t.includes('piutang')) return go('jual', 'Piutang Usaha', 'piutang');
   if (t.startsWith('sales_order')) return go('jual', 'Sales Orders', 'sales', 'Buka order', [SALES, order]);
-  if (t.includes('loan')) return go('kas', 'Accounting Suite, bagian Utang', 'utang', 'Buka Utang');
+  if (t.includes('loan') || t.startsWith('card_')) return go('kas', 'Accounting Suite, bagian Utang', 'utang', 'Buka Utang');
   if (freight || t.includes('freight')) return go('beli', 'Freight In', 'freight-in', undefined, [FREIGHT, freight]);
   if (t.startsWith('purchase_order') || po) return go('beli', 'Purchase Orders', 'purchases', 'Buka PO', [PO, po]);
   if (t.includes('prive') || t.includes('modal')) return go('kas', 'Accounting Suite, bagian Modal', 'modal', 'Buka Modal');

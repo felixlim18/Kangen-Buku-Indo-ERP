@@ -8,7 +8,10 @@ if (!port || port === 8080) throw new Error('FIRESTORE_TEST_PORT wajib diisi dan
 
 import { getApps } from 'firebase/app';
 if (getApps().length) throw new Error('Firebase lain sudah dimuat sebelum stub; berhenti');
-const app = initializeApp({ projectId: 'demo-kbi-test', apiKey: 'demo' });
+// Nama proyek lain (tetap demo-*) memberi database terpisah, supaya beberapa uji bisa berjalan bersamaan
+const projectId = process.env.FIRESTORE_TEST_PROJECT || 'demo-kbi-test';
+if (!projectId.startsWith('demo-')) throw new Error('FIRESTORE_TEST_PROJECT harus diawali demo-');
+const app = initializeApp({ projectId, apiKey: 'demo' });
 export const db = getFirestore(app);
 connectFirestoreEmulator(db, '127.0.0.1', port);
 export const USE_EMULATOR = true;

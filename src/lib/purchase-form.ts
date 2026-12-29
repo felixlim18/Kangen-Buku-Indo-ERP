@@ -20,7 +20,8 @@ export interface PoDraft {
   date: string;
   orderNo: string;
   resi: string;
-  payment: 'paid' | 'unpaid';
+  /** 'settled' = dulu belum dibayar, lalu dibayar lewat halaman Utang: tidak bisa diganti dari form */
+  payment: 'paid' | 'unpaid' | 'card' | 'settled';
   /** Total dibayar seperti diketik; '' = sama dengan harga buku */
   paid: string;
   lines: PoLine[];
@@ -55,7 +56,7 @@ export const draftOf = (po: any, date: string, currency: Currency): PoDraft => {
   const gross = lines.reduce((n, l) => n + toNum(l.price), 0), disc = poDiscount(po);
   return {
     platformId: po.supplierId || '', date, orderNo: po.supplierOrderNumber || '', resi: po.supplierTrackingNumber || '',
-    payment: po.paymentStatus === 'unpaid' ? 'unpaid' : 'paid', paid: disc > 0 ? fmtNum(Math.max(0, gross - disc)) : '', lines,
+    payment: po.paymentStatus === 'unpaid' || po.paymentStatus === 'card' ? po.paymentStatus : po.paymentStatus === 'partial' || (po.wasCredit && po.amountPaid > 0) ? 'settled' : 'paid', paid: disc > 0 ? fmtNum(Math.max(0, gross - disc)) : '', lines,
   };
 };
 /** Buku batal di PO yang ditutup: tetap dicatat, tapi tidak dihitung lagi */

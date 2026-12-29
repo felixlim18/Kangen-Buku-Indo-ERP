@@ -2,7 +2,7 @@
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
 import { formatInputWithCommas } from '../../lib/decimal-utils';
-import { nt, ntExact, rpText, shortDay } from '../../lib/expense-list';
+import { isCard, nt, ntExact, rpText, shortDay } from '../../lib/expense-list';
 import type { BuyLine, Rest } from '../../lib/supplies-posting';
 import type { Paid } from '../../lib/expense-posting';
 import { isWrap, KINDS, packCents, stepText, suggestRule, WRAP_STEPS, type PackRule, type Supply, type SupplyOrder } from '../../lib/supplies';
@@ -20,7 +20,7 @@ export const BuyWindow: React.FC<{ items: Supply[]; start?: Supply; onSave: (lin
   const rate = useRate(day, kas), unit = kas === 'idr' ? 'Rp' : 'NT$';
   const set = (key: number, x: Partial<Row>) => setRows(rows.map((r) => (r.key === key ? { ...r, ...x } : r)));
   const sum = rows.reduce((n, r) => n + num(r.total), 0);
-  const ready = !!day && rows.every((r) => (r.id === NEW ? !!r.name.trim() : !!r.id) && Number(r.qty) > 0 && num(r.total) > 0) && (kas === 'ntd' || rate.value > 0);
+  const ready = !!day && rows.every((r) => (r.id === NEW ? !!r.name.trim() : !!r.id) && Number(r.qty) > 0 && num(r.total) > 0) && (kas !== 'idr' || rate.value > 0);
   const lines = (): BuyLine[] => rows.map((r) => {
     const known = items.find((i) => i.id === r.id);
     return { itemId: known?.id || '', name: known?.name || r.name.trim(), kind: KINDS.find((k) => k.name === r.kind), qty: Number(r.qty), total: num(r.total) };
@@ -58,10 +58,11 @@ export const BuyWindow: React.FC<{ items: Supply[]; start?: Supply; onSave: (lin
       </div>
       <div className="kbi-fi-two">
         <Field label="Tanggal"><input type="date" required className="kbi-sd-in kbi-sd-num" value={day} onChange={(e) => setDay(e.target.value)} /></Field>
-        <Field label="Dibayar dari"><KasSelect value={kas} onChange={(k) => { setKas(k); setRows(rows.map((r) => ({ ...r, total: '' }))); }} /></Field>
+        <Field label="Dibayar dari"><KasSelect card value={kas} onChange={(k) => { setKas(k); setRows(rows.map((r) => ({ ...r, total: '' }))); }} /></Field>
       </div>
       <label className="kbi-ex-check"><input type="checkbox" checked={arrived} onChange={(e) => setArrived(e.target.checked)} /><span>Barangnya sudah di tangan<span className="kbi-sd-sub">{arrived ? 'Stok langsung bertambah' : 'Masuk ke Menunggu datang, stok bertambah waktu diterima'}</span></span></label>
       {kas === 'idr' ? <RateLine kas={kas} rate={rate} amount={sum} note={sum ? `Total ${rpText(sum)}` : undefined} /> : <div className="kbi-fi-calc kbi-sd-num kbi-ex-sum"><span>Total</span><b>{ntExact(sum * 100)}</b></div>}
+      {kas === 'card' && <p className="kbi-sd-sub">Masuk ke utang kartu, kas belum berkurang.</p>}
     </FormWindow>
   );
 };
@@ -69,7 +70,7 @@ export const BuyWindow: React.FC<{ items: Supply[]; start?: Supply; onSave: (lin
 export const ReceiveWindow: React.FC<{ p: SupplyOrder; covered: boolean; onCancel?: () => void; onSave: (got: number, rest: Rest, day: string) => Promise<void>; onClose: () => void }> = ({ p, covered, onCancel, onSave, onClose }) => {
   const [text, setText] = useState(String(p.left)), [day, setDay] = useState(today()), [rest, setRest] = useState<Rest>('tunggu');
   const got = Number(text) || 0, short = p.left - got, back = p.raw.currency === 'RP' ? rpText(short * (p.raw.pricePerUnit || 0)) : nt(short * (p.raw.pricePerUnitNTD || 0) * 100);
-  const options: [Rest, string, string][] = [['tunggu', 'Masih ditunggu', 'Tetap ada di Menunggu datang'], ['uang', 'Tidak datang, uangnya kembali', `${back} kembali ke ${p.raw.currency === 'RP' ? 'Cash Rupiah' : 'Cash NT$'}`], ['rugi', 'Tidak datang, uangnya tidak kembali', `${back} dicatat sebagai kerugian`]];
+  const options: [Rest, string, string][] = [['tunggu', 'Masih ditunggu', 'Tetap ada di Menunggu datang'], ['uang', 'Tidak datang, uangnya kembali', isCard(p.raw) ? `Utang kartu berkurang ${back}` : `${back} kembali ke ${p.raw.currency === 'RP' ? 'Cash Rupiah' : 'Cash NT$'}`], ['rugi', 'Tidak datang, uangnya tidak kembali', `${back} dicatat sebagai kerugian`]];
   return (
     <FormWindow title={`Terima ${p.name}`} sub={`${p.docNo}, dipesan ${shortDay(p.day, today())}. ${p.left === p.qty ? `${pcs(p.qty)} buah` : `Sisa ${pcs(p.left)} dari ${pcs(p.qty)} buah`}.`} yes="Simpan" ready={text !== '' && short >= 0 && !!day && (got > 0 || (short > 0 && rest !== 'tunggu'))} covered={covered} danger={onCancel && { label: 'Batalkan pembelian', run: onCancel }} onClose={onClose} onSave={() => onSave(got, rest, day)}>
       <div className="kbi-fi-two">

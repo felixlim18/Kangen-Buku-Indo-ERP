@@ -25,6 +25,7 @@ export const AUTO_ACCOUNTS_TEMPLATE: Record<string, AutoAccount> = {
   INVENTORY_IN_TRANSIT: { code: '1203', name: 'Inventory in Transit', type: 'Assets', subType: 'Aset Persediaan', systemKey: 'inventory_in_transit' },
   AP_PARTNERS: { code: '2101', name: 'Hutang Komisi Reseller', type: 'Liabilities', subType: 'Kewajiban Lancar', systemKey: 'ap_partners' },
   ACCRUED_PAYROLL: { code: '2102', name: 'Accrued Payroll', type: 'Liabilities', subType: 'Kewajiban Lancar', systemKey: 'accrued_payroll' },
+  UTANG_KARTU: { code: '2103', name: 'Utang Kartu Kredit', type: 'Liabilities', subType: 'Kewajiban Lancar', systemKey: 'utang_kartu_kredit' },
   MODAL_AWAL: { code: '3100', name: 'Modal Awal', type: 'Equity', subType: 'Ekuitas Pemilik', accountRole: 'modal_awal', systemKey: 'modal_awal' },
   PRIVE: { code: '3102', name: 'Prive', type: 'Equity', subType: 'Ekuitas Pemilik', accountRole: 'prive', systemKey: 'prive' },
   SETORAN_MODAL: { code: '3101', name: 'Setoran Modal Tambahan', type: 'Equity', subType: 'Ekuitas Pemilik', accountRole: 'setoran_modal', systemKey: 'setoran_modal' },

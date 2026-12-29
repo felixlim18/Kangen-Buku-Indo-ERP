@@ -4,7 +4,7 @@ import React, { useId, useState } from 'react';
 import { Minus, Plus, X } from 'lucide-react';
 import { toLocalDateStr } from '../../lib/date-utils';
 import { cleanCommas, formatInputWithCommas } from '../../lib/decimal-utils';
-import { isUnpaid, missingValue, money, ntd, poCode, poCurrency, poItems, poRate, poReceived, rateText } from '../../lib/purchase-list';
+import { isCardPo, isUnpaid, missingValue, money, ntd, poCode, poCurrency, poItems, poRate, poReceived, rateText } from '../../lib/purchase-list';
 import { BigWindow, Cover } from '../sales/desktop/parts';
 
 export const Stepper: React.FC<{ value: number; min?: number; max?: number; label: string; disabled?: boolean; onChange: (n: number) => void }> = ({ value, min = 0, max = 9999, label, disabled, onChange }) => {
@@ -106,7 +106,7 @@ export const CloseWindow: React.FC<{
   onClose: () => void;
 }> = ({ po, platform, coverOf, canViewAmount, onSave, onClose }) => {
   const id = useId();
-  const cur = poCurrency(po), unpaid = isUnpaid(po), part = poReceived(po) > 0;
+  const cur = poCurrency(po), unpaid = isUnpaid(po), card = isCardPo(po), part = poReceived(po) > 0;
   const missing = missingValue(po);
   const value = cur === 'IDR' ? Math.round(missing.plat) : Math.round(missing.plat * 100) / 100;
   const [way, setWay] = useState<CloseValues['way']>('refund');
@@ -123,7 +123,7 @@ export const CloseWindow: React.FC<{
     setBusy(true);
     if (!(await onSave({ way: unpaid ? 'refund' : way, amount, date, note: note.trim() }))) setBusy(false);
   };
-  const ways: [CloseValues['way'], string, string][] = [['refund', 'Uang kembali', 'Penjual atau platform me-refund.'], ['writeoff', 'Uang tidak kembali', 'Nilainya dicatat sebagai rugi.']];
+  const ways: [CloseValues['way'], string, string][] = [['refund', card ? 'Uang kembali ke kartu' : 'Uang kembali', card ? 'Utang kartunya berkurang, kas tidak berubah.' : 'Penjual atau platform me-refund.'], ['writeoff', 'Uang tidak kembali', 'Nilainya dicatat sebagai rugi.']];
   return (
     <BigWindow className="kbi-po-win" labelledBy={id} busy={busy} onClose={onClose}>
       <form onSubmit={submit}>

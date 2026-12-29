@@ -2,7 +2,7 @@
 // Tidak menyentuh Firestore; tampilannya di components/bank-kas, pencatatannya di bank-kas-posting.ts.
 
 export type Kas = 'ntd' | 'idr';
-export type Kind = 'jual' | 'beli' | 'ongkir' | 'beban' | 'pinjam' | 'modal' | 'transfer' | 'kurs' | 'lain';
+export type Kind = 'jual' | 'beli' | 'ongkir' | 'beban' | 'kartu' | 'pinjam' | 'modal' | 'transfer' | 'kurs' | 'lain';
 export interface CashCodes { ntd: string; idr: string }
 export const DEFAULT_CODES: CashCodes = { ntd: '1101', idr: '1102' };
 
@@ -67,6 +67,7 @@ export const kindOf = (j: any, codes: CashCodes = DEFAULT_CODES): Kind => {
   const others = (j?.lines || []).filter((l: any) => !kasOfLine(l, codes)).map(codeOf);
   const kasCount = new Set((j?.lines || []).map((l: any) => kasOfLine(l, codes)).filter(Boolean)).size;
   if (t.includes('transfer valas') || (kasCount > 1 && others.length === 0)) return 'transfer';
+  if (t.startsWith('card_') || others.includes('2103')) return 'kartu';
   if (t.startsWith('sales_order') || t.includes('receivable') || t.includes('piutang')) return 'jual';
   if (t.includes('freight') || t.includes('ongkir')) return 'ongkir';
   if (t.includes('loan')) return 'pinjam';
@@ -83,7 +84,7 @@ export const kindOf = (j: any, codes: CashCodes = DEFAULT_CODES): Kind => {
 };
 
 export const KIND_LABEL: Record<Kind, string> = {
-  jual: 'Penjualan', beli: 'Pembelian buku', ongkir: 'Freight & ongkir', beban: 'Iklan & beban', pinjam: 'Pinjaman',
+  jual: 'Penjualan', beli: 'Pembelian buku', ongkir: 'Freight & ongkir', beban: 'Iklan & beban', kartu: 'Kartu kredit', pinjam: 'Pinjaman',
   modal: 'Modal & prive', transfer: 'Transfer', kurs: 'Kurs', lain: 'Lainnya',
 };
 

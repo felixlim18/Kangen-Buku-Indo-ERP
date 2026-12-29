@@ -28,7 +28,7 @@ export const loanDebt = (d: any): Debt => make({ id: d.id, kind: 'loan', code: d
 export const poDebt = (d: any): Debt => make({ id: d.id, kind: 'po', code: d.purchaseCode || '', who: String(d.supplierName || 'Penjual'), day: dateOf(d.purchaseDate || d.createdAt), note: d.bookName || '', due: d.dueDate || '', journalId: '' },
   Number(d.purchasePriceNTD) || 0, Number(d.amountPaid) || 0, Number(d.purchasePriceIDR) || 0, d.amountPaidIDR, false);
 /** PO kredit yang belum lunas. Sebagian besar PO dibayar langsung, dan yang dibatalkan tidak ditagih. */
-export const isUnpaidPo = (po: any): boolean => !(po.paymentStatus === 'paid' || po.paymentStatus === 'lunas' || po.paymentStatus === 'Lunas Langsung (Cash)' || po.isUnpaid === false || po.status === 'cancelled'
+export const isUnpaidPo = (po: any): boolean => !(po.paymentStatus === 'paid' || po.paymentStatus === 'card' || po.paymentStatus === 'lunas' || po.paymentStatus === 'Lunas Langsung (Cash)' || po.isUnpaid === false || po.status === 'cancelled'
   || !(Number(po.purchasePriceNTD) > 0) || (Number(po.amountPaid) || 0) >= (Number(po.purchasePriceNTD) || 0));
 
 const PAY_TYPES = ['loan_payment', 'purchase_order_payment'];

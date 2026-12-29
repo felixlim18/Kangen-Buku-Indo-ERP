@@ -100,3 +100,22 @@
   .kbi-ex .kbi-sd-body[data-open]:has(.kbi-ac-debts, .kbi-ac-equity, .kbi-ac-t) { grid-template-columns: minmax(0, 1fr); }
   .kbi-ex .kbi-sd-body[data-open] > .kbi-sd-list:has(.kbi-ac-debts, .kbi-ac-equity, .kbi-ac-t) { display: none; }
 }
+
+/* Cocokkan tagihan kartu: daftar belanja di kiri, angka tagihan di kanan */
+.kbi-ac-match { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 24px; align-items: start; }
+.kbi-ac-match > div { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.kbi-ac-match > div:last-child { position: sticky; top: 0; }
+.kbi-ac-match__head h3 { font-size: 14px; font-weight: 600; }
+.kbi-ac-match__head p { color: var(--sd-soft); font-size: 13px; }
+.kbi-ac-match__day, .kbi-ac-match__sum { display: flex; justify-content: space-between; gap: 12px; padding: 9px 12px; border-radius: 9px; background: var(--sd-row); font-size: 13px; font-weight: 600; }
+.kbi-ac-match__row { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 10px; align-items: start; min-height: 44px; padding: 10px 12px; border-bottom: 1px solid var(--sd-rule); cursor: pointer; }
+.kbi-ac-match__row:hover { background: var(--sd-hover); }
+.kbi-ac-match__row input { width: 18px; height: 18px; margin-top: 1px; accent-color: var(--sd-brand); }
+.kbi-ac-match__row b { font-weight: 500; overflow-wrap: anywhere; }
+.kbi-ac-match__row:not([data-on]) > :is(span:last-child, span > b) { color: var(--sd-soft); }
+.kbi-ac-out { display: flex; align-items: center; height: 44px; font-size: 17px; font-weight: 600; }
+@media (max-width: 899px) { .kbi-ac-match { grid-template-columns: minmax(0, 1fr); } .kbi-ac-match > div:last-child { position: static; } }
+.kbi-ex-win--wide:has(.kbi-ac-match) { max-width: 1040px; }
+.kbi-sd-theme .kbi-ac-calc[data-tone='amber'] { color: var(--sd-amber); }
+.kbi-ex .kbi-ac-st-in { display: none; }
+@container kbi-sd-list (max-width: 520px) { .kbi-ex .kbi-ac-st { display: none; } .kbi-ex .kbi-ac-st-in { display: block; } }

@@ -278,3 +278,5 @@
   .kbi-po-bar .kbi-sd-btn { flex: 1 1 auto; height: 48px; }
   .kbi-po[data-picking] { padding-bottom: 130px; }
 }
+
+.kbi-sd-theme .kbi-po-payhint { margin: 8px 0 0; color: var(--sd-soft); font-size: 12.5px; line-height: 1.45; }

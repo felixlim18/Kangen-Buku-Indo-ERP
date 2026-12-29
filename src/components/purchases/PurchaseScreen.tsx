@@ -7,12 +7,14 @@ import { ChevronLeft, ChevronRight, Copy, Loader2, MoreHorizontal, Plus, ScanLin
 import { Timestamp } from 'firebase/firestore';
 import { toLocalDateStr } from '../../lib/date-utils';
 import { getActiveModalCount } from '../../lib/modal-stack';
+import { billName, billOfPo, type CardBill } from '../../lib/card';
+import { dayText } from '../../lib/report';
 import { displayCode, displayName } from '../../lib/sales-row-view';
 import type { SalesOrder } from '../../types';
 import {
-  ALL_STAGES, NO_FILTER, RUNNING, STAGE_LABEL, filterCount, freightCodes, groupPos, isOpenPo, isUnpaid, lateOf, mainPoAction, matchesPo, money, morePoActions, ntd,
+  ALL_STAGES, NO_FILTER, RUNNING, STAGE_LABEL, filterCount, freightCodes, groupPos, isCardPo, isOpenPo, isUnpaid, lateOf, mainPoAction, matchesPo, money, morePoActions, ntd,
   passesFilter, poCode, poCurrency, poDiscount, poItems, poLabel, poLeft, poPaid, poPcs, poRate, poReceived, poResi, poRowText, poSteps, rateText, receiptLines,
-  remainingCents, stageOf, waitersOf, type PoAction, type PoCan, type PoStage, type PoTab,
+  remainingCents, stageOf, waitersOf, type PoAction, type PoCan, type PoPay, type PoStage, type PoTab,
 } from '../../lib/purchase-list';
 import '../sales/desktop/SalesDesktop.css';
 import '../sales/desktop/OrderWindows.css';
@@ -23,6 +25,7 @@ export interface PoChange { id: string; update: Record<string, any> }
 
 export interface PurchaseScreenProps {
   purchaseOrders: any[];
+  cardBills: CardBill[];
   loading: boolean;
   mobile: boolean;
   platforms: { id: string; name: string }[];
@@ -64,6 +67,7 @@ interface RowView {
   platformOf: (po: any) => string;
   coverOf: (bookId: string) => string;
   waitersOf: (po: any) => SalesOrder[];
+  billOf: (po: any) => CardBill | undefined;
   can: PoCan;
   canViewAmount: boolean;
   act: (key: PoAction, po: any) => void;
@@ -164,6 +168,8 @@ const Panel: React.FC<{
   const more = morePoActions(po, view.can).filter((a) => a.key !== 'receive' || main?.key !== 'receive');
   const resi = poResi(po), discount = poDiscount(po), platform = view.platformOf(po);
   const shown = mobile ? 0 : 2;
+  const bill = view.billOf(po), day = (v?: string) => (v ? dayText(v, false) : '');
+  const pays: [string, string][] = [['Dibeli', poSteps(po)[0].date], ['Masuk tagihan', day(bill?.cut)], ['Dibayar', bill && !bill.paid ? `paling lambat ${day(bill.due)}` : day(bill?.paid?.day)]], paidAt = !bill ? 0 : bill.paid ? 2 : 1;
 
   const body = (
     <>
@@ -191,8 +197,13 @@ const Panel: React.FC<{
         {codes.map((c) => (
           <div key={c}><dt>Freight-In</dt><dd className="kbi-sd-num">{c}</dd>{onFreight && <button type="button" className="kbi-sd-link" onClick={onFreight}>Lihat</button>}</div>
         ))}
-        <div><dt>Pembayaran</dt><dd data-tone={isUnpaid(po) ? 'red' : undefined}>{isUnpaid(po) ? 'Belum dibayar' : 'Lunas'}</dd></div>
+        <div><dt>Pembayaran</dt><dd data-tone={isUnpaid(po) ? 'red' : undefined}>{isCardPo(po) ? `Kartu kredit, ${bill ? `tagihan ${billName(bill.id)}` : 'belum masuk tagihan'}` : isUnpaid(po) ? 'Belum dibayar' : po.paymentStatus === 'partial' ? 'Dibayar sebagian' : 'Lunas'}</dd></div>
       </dl>
+      {isCardPo(po) && (
+        <ol className="kbi-sd-steps" aria-label="Pembayaran kartu kredit">
+          {pays.map(([label, date], i) => <li key={label} data-state={i < paidAt ? 'done' : i === paidAt ? 'now' : 'next'} aria-current={i === paidAt ? 'step' : undefined}><b>{label}</b><span>{date}</span></li>)}
+        </ol>
+      )}
       <ul className="kbi-sd-books">
         {poItems(po).map((it, i) => {
           const part = open && it.qtyReceived > 0 && it.qtyReceived < it.qty;
@@ -371,12 +382,12 @@ export const PurchaseScreen: React.FC<PurchaseScreenProps> = (props) => {
   const actRef = useRef(act);
   actRef.current = act;
   const view = useMemo((): RowView => ({
-    platformOf, coverOf, can, canViewAmount, waitersOf: (po) => waitersOf(po, waiting),
+    platformOf, coverOf, can, canViewAmount, waitersOf: (po) => waitersOf(po, waiting), billOf: (po) => billOfPo(props.cardBills, po.id),
     act: (key, po) => { actRef.current(key, po); },
     open: (id) => { setMenu(''); setOpenId((prev) => (prev === id ? '' : id)); },
     tick: (id) => setPick((p) => p && { ...p, ids: p.ids.includes(id) ? p.ids.filter((x) => x !== id) : [...p.ids, id] }),
     menu: setMenu,
-  }), [platformOf, coverOf, can, canViewAmount, waiting]);
+  }), [platformOf, coverOf, can, canViewAmount, waiting, props.cardBills]);
 
   const pickable = pick ? byStage[pick.stage].filter((po) => tab !== 'jalanan' || !lateIds.has(po.id)) : [];
   const picked = pick ? pickable.filter((po) => pick.ids.includes(po.id)) : [];
@@ -439,7 +450,7 @@ export const PurchaseScreen: React.FC<PurchaseScreenProps> = (props) => {
           {menu === 'filter' && (
             <div className="kbi-po-filter" role="group" aria-label="Filter">
               <Chips label="Platform" value={filter.platform} options={[['', 'Semua'], ...platforms.filter((p) => used.has(p.id)).map((p): [string, string] => [p.id, p.name])]} onPick={(platform) => setF({ platform })} />
-              <Chips label="Pembayaran" value={filter.unpaid ? 'x' : ''} options={[['', 'Semua'], ['x', 'Belum dibayar']]} onPick={(v) => setF({ unpaid: !!v })} />
+              <Chips label="Pembayaran" value={filter.pay} options={[['', 'Semua'], ['paid', 'Lunas'], ['card', 'Kartu kredit'], ['unpaid', 'Belum dibayar']]} onPick={(v) => setF({ pay: v as PoPay })} />
               <Chips label="Tanggal beli" value={when} options={[['', 'Kapan saja'], ['0', 'Bulan ini'], ['1', 'Bulan lalu']]} onPick={(v) => { const [from, to] = v ? month(+v) : ['', '']; setF({ from, to }); }} />
               <div className="kbi-po-dates">
                 <label>Dari<input type="date" className="kbi-sd-in" value={filter.from} max={filter.to || undefined} onChange={(e) => setF({ from: e.target.value })} /></label>

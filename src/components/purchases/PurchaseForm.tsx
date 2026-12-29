@@ -3,6 +3,7 @@ import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Loader2, Search, X } from 'lucide-react';
 import { FALLBACK_NTD_PER_IDR, FALLBACK_NTD_PER_USD } from '../../lib/exchangeRateConstants';
 import { formatInputWithCommas, formatNTDShort } from '../../lib/decimal-utils';
+import { billName, billOfPo, type CardBill } from '../../lib/card';
 import { shortDate } from '../../lib/order-dates';
 import { displayName } from '../../lib/sales-row-view';
 import { boughtMs, money, ntd, onOrder, poCode, rateText, type BuyerNeeds, type Currency } from '../../lib/purchase-list';
@@ -14,6 +15,7 @@ import { Stepper } from './PurchaseWindows';
 export interface PurchaseFormProps {
   /** null = PO Baru */
   editing: any | null;
+  cardBills: CardBill[];
   editingDate: string;
   today: string;
   platforms: { id: string; name: string; currency?: string; hidden?: boolean }[];
@@ -89,6 +91,7 @@ export const PurchaseForm: React.FC<PurchaseFormProps> = (props) => {
   const problems = poProblems(d);
   const bad = (f: PoField) => (tried && problems.some((p) => p.field === f)) || undefined;
   const twin = sameOrderNo(purchaseOrders, d.orderNo, editing);
+  const bill = editing ? billOfPo(props.cardBills, editing.id) : undefined;
   const ships = marksShipped(d.resi, editing);
   const closed = !!editing?.isClosedPartially;
   const bookOf = useMemo(() => new Map(books.map((b) => [b.id, b])), [books]);
@@ -256,8 +259,11 @@ export const PurchaseForm: React.FC<PurchaseFormProps> = (props) => {
             <div className="kbi-sd-field">
               <span className="kbi-sd-lab">Pembayaran</span>
               <div className="kbi-sd-seg" role="group" aria-label="Pembayaran">
-                {([['paid', 'Lunas'], ['unpaid', 'Belum dibayar']] as const).map(([k, t]) => <button key={k} type="button" aria-pressed={d.payment === k} onClick={() => set({ payment: k })}>{t}</button>)}
+                {d.payment === 'settled' ? <button type="button" aria-pressed disabled>Dibayar lewat Utang</button>
+                  : ([['paid', 'Lunas'], ['card', 'Kartu kredit'], ['unpaid', 'Belum dibayar']] as const).map(([k, t]) => <button key={k} type="button" aria-pressed={d.payment === k} disabled={!!bill} onClick={() => set({ payment: k })}>{t}</button>)}
               </div>
+              {bill ? <p className="kbi-po-payhint">Sudah masuk tagihan {billName(bill.id)}, jadi cara bayar dan totalnya tidak bisa diubah.</p>
+                : d.payment === 'card' && <p className="kbi-po-payhint">{sums.ntd > 0 ? `Utang kartu bertambah sekitar ${ntd(sums.ntd * 100)}.` : 'Masuk ke utang kartu.'} Kas belum berkurang. Angkanya disesuaikan saat tagihan datang.</p>}
             </div>
           </fieldset>
           <div className="kbi-sd-sum">

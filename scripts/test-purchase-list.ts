@@ -72,9 +72,11 @@ test('cari: judul, kode, nomor order, resi, platform, tanpa peduli tanda baca', 
 });
 test('saring: platform, belum dibayar, tanggal beli', () => {
   assert.ok(passesFilter(po(), { ...NO_FILTER, platform: 'shopee', from: '2026-12-18', to: '2026-12-18' }));
-  assert.ok(!passesFilter(po(), { ...NO_FILTER, unpaid: true }));
+  assert.ok(!passesFilter(po(), { ...NO_FILTER, pay: 'unpaid' }));
+  assert.ok(passesFilter(po({ paymentStatus: 'card' }), { ...NO_FILTER, pay: 'card' }));
+  assert.ok(!passesFilter(po({ paymentStatus: 'card' }), { ...NO_FILTER, pay: 'paid' }));
   assert.ok(!passesFilter(po(), { ...NO_FILTER, from: '2026-12-19' }));
-  assert.equal(filterCount({ platform: 'x', unpaid: true, from: 'a', to: 'b' }), 3);
+  assert.equal(filterCount({ platform: 'x', pay: 'unpaid', from: 'a', to: 'b' }), 3);
 });
 test('ditunggu: hanya order yang stoknya kurang; yang belum dipesan dikurangi stok dan PO berjalan', () => {
   const orders = [so('S1', '2026-12-01', [['a', 2]]), so('S2', '2026-12-02', [['a', 1], ['b', 1]]), so('S3', '2026-12-03', [['c', 1]]), so('S4', '2026-12-04', [['c', 2]])];

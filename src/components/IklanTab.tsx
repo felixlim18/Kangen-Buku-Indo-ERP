@@ -26,7 +26,7 @@ const AdForm: React.FC<{
   const names = buy && !sources.includes(buy.platform) ? [buy.platform, ...sources] : sources;
   return (
     <FormWindow
-      title={buy ? 'Ubah belanja iklan' : 'Catat belanja iklan'} sub={buy ? `${buy.docNo}. Jurnalnya ikut diubah.` : 'Langsung memotong kas dan masuk beban iklan.'} yes={buy ? 'Simpan perubahan' : 'Simpan'}
+      title={buy ? 'Ubah belanja iklan' : 'Catat belanja iklan'} sub={buy ? `${buy.docNo}. Jurnalnya ikut diubah.` : 'Langsung memotong kas dan masuk beban iklan. Kalau pakai kartu kredit, masuk ke utang kartu.'} yes={buy ? 'Simpan perubahan' : 'Simpan'}
       ready={paid.ready && !!day && !!source} covered={covered} danger={onDelete && { label: 'Hapus', run: onDelete }} also={buy ? undefined : { label: 'Simpan, catat lagi', run: () => save(true) }} onSave={() => save(false)} onClose={onClose}
     >
       <div className="kbi-fi-two">
@@ -34,7 +34,7 @@ const AdForm: React.FC<{
         <Field label="Sumber iklan">
           <select className="kbi-sd-in" value={source} onChange={(e) => setSource(e.target.value)}>{!source && <option value="">Pilih</option>}{names.map((n) => <option key={n}>{n}</option>)}</select>
         </Field>
-        <Field label="Dibayar dari"><KasSelect value={paid.kas} onChange={paid.setKas} /></Field>
+        <Field label="Dibayar dari"><KasSelect card value={paid.kas} onChange={paid.setKas} /></Field>
         <Field label={paid.label}><input className="kbi-sd-in kbi-sd-num" inputMode="decimal" autoComplete="off" autoFocus={!buy} placeholder="0" value={paid.text} onChange={(e) => paid.setText(e.target.value)} /></Field>
       </div>
       <RateLine kas={paid.kas} rate={paid.rate} amount={paid.amount} />
@@ -75,7 +75,7 @@ export function IklanTab({ setTab, can }: ExpensePageProps) {
     return { text: nt(net), tone: net < 0 ? 'red' : 'green', sub: wait || (net < 0 ? 'Belum balik modal' : 'Sudah balik modal') };
   };
   const remove = () => editing && desk.confirm({
-    title: 'Hapus belanja ini?', body: `${editing.buy.docNo}, ${editing.buy.kas === 'idr' ? rpText(editing.buy.amount) : nt(editing.buy.cents)}. Jurnalnya ikut dihapus dan uangnya kembali ke ${KAS_TEXT[editing.buy.kas]}. Pakai hanya kalau salah catat.`, yes: 'Hapus', no: 'Tidak jadi', danger: true,
+    title: 'Hapus belanja ini?', body: `${editing.buy.docNo}, ${editing.buy.kas === 'idr' ? rpText(editing.buy.amount) : nt(editing.buy.cents)}. Jurnalnya ikut dihapus dan ${editing.buy.kas === 'card' ? 'utang kartunya berkurang' : `uangnya kembali ke ${KAS_TEXT[editing.buy.kas]}`}. Pakai hanya kalau salah catat.`, yes: 'Hapus', no: 'Tidak jadi', danger: true,
     run: () => { void desk.track('Belanja iklan dihapus', async () => { await deleteAd(editing.raw); setWin(null); }); },
   });
 
