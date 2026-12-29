@@ -105,6 +105,19 @@ await test('hapus: dokumen dan jurnal bayarnya hilang', async () => {
   await deleteFreight(v.rec);
   assert.deepEqual([(await all('freightIn')).length, (await all('journalEntries')).length], [0, 0]);
 });
+await test('dua kiriman dijurnal bersamaan: buku sisa hanya menanggung ongkir kirimannya sendiri', async () => {
+  await createFreight({ code: 'BX1', date: today, kg: 1, cost: 10000 }, []);
+  await createFreight({ code: 'BX2', date: today, kg: 1, cost: 20000 }, await all('freightIn'));
+  await receive('q1', 'c', 1, 'BX1');
+  await receive('q2', 'c', 1, 'BX2');
+  const old = await one('purchaseOrders', 'q1');
+  await setDoc(doc(db, 'purchaseOrders', 'q1'), { ...old, receipts: [{ ...old.receipts[0], receivedDate: Timestamp.fromMillis(Date.now() - 7 * 864e5) }] });
+  await stock('c', 1); // buku dari BX1 sudah dikirim
+  for (const [code, want] of [['BX1', [['5100', 2000, 0], ['1120', 0, 2000]]], ['BX2', [['1201', 4000, 0], ['1120', 0, 4000]]]] as const) {
+    const id = await postCapital((await view(code)).rec, await all('purchaseOrders'), false);
+    assert.deepEqual(lines(await one('journalEntries', id)), want, code);
+  }
+});
 
 console.log(failed ? `\n${failed} gagal` : '\nSemua lulus');
 process.exit(failed ? 1 : 0);

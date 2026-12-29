@@ -6,7 +6,7 @@ import { FALLBACK_NTD_PER_IDR } from './exchangeRateConstants';
 import { capitalPlan, cleanCode, findJournal, freightCents, nextDocNo, redoPlan, rescalePlan, type CapitalPlan } from './freight-list';
 import { getNextJournalId } from './journalUtils';
 import { formatPeriodName, getYearMonth, isPeriodClosed } from './period-closing-utils';
-import { freightBookAllocations } from './perpetual-inventory';
+import { freightBookAllocations, stockOfFreight } from './perpetual-inventory';
 import { freightCodes } from './purchase-list';
 
 export interface FreightInput { code: string; date: string; kg: number; cost: number }
@@ -137,7 +137,10 @@ const planFrom = async (rec: any, purchaseOrders: any[], redo: boolean, packed: 
   const old = redo ? (await read(journalRef(rec.capitalizationJournalId))).data()?.freightAllocations : null;
   if (redo && !Array.isArray(old)) throw new Error('Jurnal lamanya tidak ditemukan atau tidak punya rincian per buku.');
   const onHand = new Map<string, number>();
-  for (const a of allocs) onHand.set(a.bookId, ((await read(doc(db, 'inventory', a.bookId))).data()?.endingStock || 0) + (packed.get(a.bookId) || 0));
+  for (const a of allocs) {
+    const stock = ((await read(doc(db, 'inventory', a.bookId))).data()?.endingStock || 0) + (packed.get(a.bookId) || 0);
+    onHand.set(a.bookId, stockOfFreight(rec.freightCode, a.bookId, stock, purchaseOrders));
+  }
   return redo ? redoPlan(allocs, old, onHand, cents) : capitalPlan(allocs, onHand, cents);
 };
 

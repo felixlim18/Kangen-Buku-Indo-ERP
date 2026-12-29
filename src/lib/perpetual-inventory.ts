@@ -15,6 +15,7 @@
 // "identik dengan hari ini", bukan "benar".
 
 import { FALLBACK_NTD_PER_IDR } from './exchangeRateConstants';
+import { getTimestampMs } from './order-dates';
 import { soldItems, WRONG_SHIP_REF } from './wrong-ship';
 
 /** Semua koleksi yang dibutuhkan mesin ini, dalam bentuk polos (tanpa tipe SDK). */
@@ -925,8 +926,42 @@ export function freightBookAllocations(fRec: any, purchaseOrders: any[], totalCe
 }
 
 /**
+ * Dari `stock` buku di gudang, berapa yang datang lewat kiriman ini. Buku yang datang lebih dulu dianggap keluar lebih
+ * dulu, jadi stok yang tersisa milik penerimaan terbaru. Tanpa ini, satu buku sisa diaku oleh setiap kiriman yang
+ * dijurnal bersamaan dan menanggung ongkir buku yang sudah terjual (#S261111005: HPP 429,98, seharusnya 285,21).
+ */
+export function stockOfFreight(freightCode: string, bookId: string, stock: number, purchaseOrders: any[]): number {
+  const norm = (c: any) => String(c || '').toUpperCase().trim(), code = norm(freightCode);
+  const lots: { ms: number; key: string; code: string; qty: number }[] = [];
+  for (const po of purchaseOrders) {
+    if (po.status === 'cancelled') continue;
+    if (po.receipts && po.receipts.length > 0) {
+      po.receipts.forEach((r: any, i: number) => {
+        const qty = getBookQtyInReceipt(po, r, bookId);
+        if (qty > 0) lots.push({ ms: getTimestampMs(r.receivedDate) || 0, key: `${po.id}#${i}`, code: norm(r.kodeEkspedisi), qty });
+      });
+      continue;
+    }
+    // PO lama tanpa `receipts`: hanya yang sudah diterima
+    const items = po.items && po.items.length > 0 ? po.items : [po];
+    for (const it of items) {
+      const qty = it.bookId === bookId ? it.qtyReceived || (po.status === 'received' ? it.qty || 0 : 0) : 0;
+      if (qty > 0) lots.push({ ms: getTimestampMs(po.lastUpdated) || getTimestampMs(po.purchaseDate) || 0, key: po.id, code: norm(po.kodeEkspedisi), qty });
+    }
+  }
+  lots.sort((a, b) => b.ms - a.ms || String(b.key).localeCompare(String(a.key)));
+  let left = Math.max(0, stock), mine = 0;
+  for (const lot of lots) {
+    const take = Math.min(lot.qty, left);
+    left -= take;
+    if (lot.code === code) mine += take;
+  }
+  return mine;
+}
+
+/**
  * Pisahkan alokasi freight per buku menjadi bagian persediaan dan HPP menurut stok yang masih di gudang
- * (endingStock, belum dikirim). Buku yang sudah habis/terkirim tidak boleh menahan biaya freight di 1201.
+ * dan datang lewat kiriman ini (`stockOfFreight`). Buku yang sudah habis/terkirim tidak boleh menahan biaya freight di 1201.
  */
 export function splitFreightAllocations(
   allocs: { bookId: string; qty: number; cents: number }[],
