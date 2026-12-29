@@ -142,6 +142,7 @@
 .kbi-bk-bankin:first-child { border-top: 0; }
 .kbi-bk-bankin b { display: block; font-weight: 600; }
 .kbi-bk-bankin small { color: var(--sd-soft); font-size: 12.5px; }
+.kbi-bk-bankin .kbi-bk-calc { display: block; padding: 3px 12px 0 0; text-align: right; }
 .kbi-bk-bankin .kbi-sd-lab { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 
 .kbi-sd-theme .kbi-bk-sum { display: flex; flex-direction: column; padding: 4px 16px; border-radius: 12px; background: var(--sd-row); border: 1px solid var(--sd-edge); }
