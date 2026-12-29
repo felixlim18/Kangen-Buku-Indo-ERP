@@ -40,7 +40,7 @@ const parts = (...x: (string | false | undefined | null | 0)[]) => x.filter(Bool
 const sum = <T>(rows: T[], f: (x: T) => number) => rows.reduce((n, x) => n + f(x), 0);
 
 // ===================================================================== Bank & Kas
-async function cash(today: string) {
+export async function cash(today: string) {
   const [journals, coa, banks, recs, logs] = await Promise.all([all('journalEntries'), all('coa'), all('bankAccounts'), all('bankReconciliations'), all('revaluasiKursLogs')]);
   const code = (key: string, def: string) => String((coa.find((a) => a.systemKey === key) || coa.find((a) => String(a.code) === def))?.code || def);
   const codes: CashCodes = { ntd: code('cash_ntd', '1101'), idr: code('cash_idr', '1102') };
@@ -68,7 +68,7 @@ async function bankKasText({ ym, picked, cari, today, upto }: Ask): Promise<stri
 }
 
 // ===================================================================== Laporan keuangan
-async function ledger(today: string) {
+export async function ledger(today: string) {
   const [journals, coa, loans, pos] = await Promise.all([all('journalEntries'), all('coa'), all('loans'), all('purchaseOrders')]), b = books(journals, coa);
   return { b, loans, debts: debtList(loans, pos, b), today };
 }

@@ -67,8 +67,8 @@ async function cashLines(today: string): Promise<string[]> {
   const rows = checkRows(await all('bankReconciliations'));
   return ([['ntd', 'Kas NTD'], ['idr', 'Kas Rupiah']] as [Kas, string][]).map(([kas, title]) => {
     const last = rows.find((r) => r.kas === kas)?.date, ago = last ? Math.round((Date.parse(today) - Date.parse(last)) / 86_400_000) : 0, name = `Cocokkan saldo ${title} (menu Bank & Kas)`;
-    if (!last) return line('BELUM', name, 'belum pernah dicocokkan.');
-    return line(ago > 30 ? 'BELUM' : 'SELESAI', name, `terakhir ${last}, ${ago} hari lalu.`);
+    if (!last) return line('BELUM', name, 'belum pernah dicocokkan. Bisa dicatat lewat siapkan_cocokkan_saldo.');
+    return line(ago > 30 ? 'BELUM' : 'SELESAI', name, `terakhir ${last}, ${ago} hari lalu.${ago > 30 ? ' Bisa dicatat lewat siapkan_cocokkan_saldo.' : ''}`);
   });
 }
 
