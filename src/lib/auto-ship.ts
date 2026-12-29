@@ -63,6 +63,12 @@ const HILIFE_PROTOCOL_VERSION = 6;
 export const isFamiStoreOrder = (_orderNo: string, platform?: string): boolean =>
   (platform || '').toLowerCase().replace(/[\s\-_.]+/g, '') === 'famistore';
 
+/**
+ * Nomor order FamiStore: L + tahun + bulan (1-9, A-C) + tanggal + 4 karakter, mis. L26C2709N6. Resinya mirip resi FamilyMart
+ * biasa, tetapi pelunasannya hanya ada di 好賣+.
+ */
+export const isFamiStoreOrderNo = (orderNo: string): boolean => /^L\d{2}[1-9A-C]\d{2}[A-Z0-9]{4}$/i.test(orderNo.trim());
+
 export interface PrintLabelsResult {
   steps: PrintStepResult[];
   /** Order modal yang tidak ditemukan di halaman cetak situsnya */
@@ -234,25 +240,26 @@ export const formatPrintResult = ({ steps, missing }: PrintLabelsResult): { text
 };
 
 /** Platform yang pelunasannya bisa dicek lewat extension (dataset diset erp-bridge.js) */
-export type PaymentPlatform = AutoShipPlatform | 'familymart';
+export type PaymentPlatform = AutoShipPlatform | 'familymart' | 'famistore';
 
 export const PAYMENT_PLATFORM_LABELS: Record<PaymentPlatform, string> = {
   shopee: 'Shopee',
   iopen: 'iOPEN Mall',
   familymart: 'FamilyMart',
+  famistore: 'FamiStore',
 };
-const PAYMENT_DATASET: Record<PaymentPlatform, string> = { shopee: 'kbiShopeePayment', iopen: 'kbiIopenPayment', familymart: 'kbiFamilymartPayment' };
-const PAYMENT_MESSAGE: Record<PaymentPlatform, string> = { shopee: 'SHOPEE_PAYMENT', iopen: 'IOPEN_PAYMENT', familymart: 'FAMILYMART_PAYMENT' };
+const PAYMENT_DATASET: Record<PaymentPlatform, string> = { shopee: 'kbiShopeePayment', iopen: 'kbiIopenPayment', familymart: 'kbiFamilymartPayment', famistore: 'kbiFamistorePayment' };
+const PAYMENT_MESSAGE: Record<PaymentPlatform, string> = { shopee: 'SHOPEE_PAYMENT', iopen: 'IOPEN_PAYMENT', familymart: 'FAMILYMART_PAYMENT', famistore: 'FAMISTORE_PAYMENT' };
 
 export const isPaymentCheckAvailable = (platform: PaymentPlatform): boolean =>
   isAutoShipExtensionInstalled() && document.documentElement.dataset[PAYMENT_DATASET[platform]] === '1';
 
 export interface PlatformPaymentInfo {
-  /** Shopee: 訂單歷史 berisi 款項已完成轉帳 · iOPEN: 對帳單 berstatus 匯款成功 · FamilyMart: 匯款狀態 匯款成功 */
+  /** Shopee: 訂單歷史 berisi 款項已完成轉帳 · iOPEN: 對帳單 berstatus 匯款成功 · FamilyMart: 匯款狀態 匯款成功 · FamiStore: 撥款資訊 匯款狀態 撥款成功 */
   transferred: boolean;
-  /** Tanggal 款項已完成轉帳 / 匯款時間 / 匯款成功(…), YYYY-MM-DD */
+  /** Tanggal 款項已完成轉帳 / 匯款時間 / 匯款成功(…) / 執行日期, YYYY-MM-DD */
   paidDate?: string;
-  /** Shopee 原始訂單進帳 / iOPEN 撥款金額 / FamilyMart 金額 (NT$, bukan sen) */
+  /** Shopee 原始訂單進帳 / iOPEN 撥款金額 / FamilyMart 金額 / FamiStore 付款金額 (NT$, bukan sen) */
   amount?: number;
   /** iOPEN 訂單金額: yang dibayar pembeli (NT$). Extension v1.22.0 ke atas */
   orderAmount?: number | null;
@@ -266,6 +273,7 @@ export interface PlatformPaymentInfo {
  * Cek pelunasan order lewat extension. Shopee: detail order (訂單歷史 + 原始訂單進帳).
  * iOPEN Mall: 對帳單 yang memuat order, berstatus 匯款成功 → 對帳單詳情 → 撥款金額.
  * FamilyMart: `orderNo` = nomor resi (寄件編號) → 訂單／匯款查詢 → 匯款狀態 + 金額.
+ * FamiStore: 賣家訂單 → rincian order → 撥款資訊 (匯款狀態, 執行日期) + 付款金額.
  */
 export const requestPlatformPayment = async (platform: PaymentPlatform, orderNo: string): Promise<PlatformPaymentInfo> => {
   const site = PAYMENT_PLATFORM_LABELS[platform];

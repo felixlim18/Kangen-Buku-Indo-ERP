@@ -1,7 +1,8 @@
 // Dua jenis job:
 // - ship : (action 'ship') ambil nomor resi satu order, atau (action 'payment') cek pelunasan satu order:
 //          Shopee (款項已完成轉帳 + 原始訂單進帳 di halaman detail order) / iOPEN Mall (對帳單 匯款成功 + 撥款金額) /
-//          FamilyMart 店到店取貨付款 (訂單／匯款查詢: 匯款成功(tanggal) + 金額, dicari lewat nomor resi).
+//          FamilyMart 店到店取貨付款 (訂單／匯款查詢: 匯款成功(tanggal) + 金額, dicari lewat nomor resi) /
+//          FamiStore 好賣+ (賣家訂單 → rincian order: 撥款資訊 + 付款金額).
 //          Ambil nomor resi (Shopee 安排出貨 / iOPEN Mall 取寄件編號), maks MAX_PARALLEL_SHIP order bersamaan
 //          per platform, masing-masing di tab kerja sendiri yang dipakai ulang (cek pelunasan tetap satu per satu
 //          per platform). Shopee: order berikutnya dicari langsung di halaman yang sudah terbuka TANPA refresh
@@ -21,6 +22,7 @@ const SITES = {
   shopee: { label: 'Shopee Seller Center' },
   iopen: { label: 'iOPEN Mall 賣家中心' },
   familymart: { label: 'FamilyMart 取貨付款匯款查詢' },
+  famistore: { label: 'FamiStore 好賣+ (famistore.famiport.com.tw)' },
 };
 
 // iOPEN: cek pelunasan dimulai dari 帳務管理 → 對帳單 (iopen.js membaca semua 對帳單 sekali, dipakai untuk semua order)
@@ -29,6 +31,7 @@ const IOPEN_STATEMENT_URL = `${IOPEN_ADMWEB}?action=account_statement_pic`;
 const FAMILYMART_QUERY_URL = 'https://fmec.famiport.com.tw/FP_Entrance/QueryPay';
 const jobUrl = (job) => {
   if (job.platform === 'familymart') return FAMILYMART_QUERY_URL;
+  if (job.platform === 'famistore') return FAMISTORE_ORDERS_URL;
   if (job.platform === 'iopen' && job.action === 'payment') return IOPEN_STATEMENT_URL;
   return SHIP_URL[job.platform](job.orderNo);
 };
@@ -49,7 +52,7 @@ const IOPEN_BATCH_URL = `${IOPEN_ADMWEB}?action=order_control_batch_pic&order_st
 const MAX_PARALLEL_SHIP = 3;
 const WORKER_IDLE_CLOSE_MS = 60000;
 const LOGIN_CHECK_MS = 6000; // halaman selesai dimuat tapi skrip tidak aktif -> kemungkinan halaman login
-const workerTabs = { shopee: [], iopen: [], familymart: [] }; // platform -> [{ tabId, job }] tab kerja
+const workerTabs = { shopee: [], iopen: [], familymart: [], famistore: [] }; // platform -> [{ tabId, job }] tab kerja
 const shipQueue = [];
 const shipActive = new Set(); // job ship yang sedang berjalan
 let workerIdleTimer = null;
@@ -81,7 +84,7 @@ function setKeepAlive(on) {
   }
 }
 
-const PAYMENT_PLATFORM = { SHOPEE_PAYMENT: 'shopee', IOPEN_PAYMENT: 'iopen', FAMILYMART_PAYMENT: 'familymart' };
+const PAYMENT_PLATFORM = { SHOPEE_PAYMENT: 'shopee', IOPEN_PAYMENT: 'iopen', FAMILYMART_PAYMENT: 'familymart', FAMISTORE_PAYMENT: 'famistore' };
 
 const stepOfTab = (tabId) => (current?.kind === 'print' ? current.steps.find((s) => s.tabId === tabId && !s.result) : null);
 
@@ -342,7 +345,7 @@ async function startShip(job) {
   shipActive.add(job);
   clearTimeout(workerIdleTimer);
   syncKeepAlive();
-  if (!SITES[job.platform] || (job.platform === 'familymart' && job.action !== 'payment')) {
+  if (!SITES[job.platform] || ((job.platform === 'familymart' || job.platform === 'famistore') && job.action !== 'payment')) {
     finishShip(job, { ok: false, error: `Platform tidak didukung: ${job.platform}` });
     return;
   }

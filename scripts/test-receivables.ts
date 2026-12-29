@@ -24,7 +24,10 @@ test('baca order: kode tanpa #, nama rapi, sisa sama dengan saldo 1110', () => {
   assert.equal(isReceivableOrder({ status: 'completed', paymentStatus: 'paid' }), false);
   assert.equal(isReceivableOrder({ status: 'completed', paymentStatus: 'paid', wasPiutang: true }), true);
 });
-test('situs cek: Shopee dan iOPEN dari nomor order, FamilyMart dari resi', () => {
+test('situs cek: Shopee, iOPEN, dan FamiStore dari nomor order, FamilyMart dari resi', () => {
+  const shipment = { shippingNumber: '16357410038' };
+  assert.equal(siteOf(so({ orderNumber: 'L26C141E9X', shipment })), 'famistore');
+  assert.equal(siteOf(so({ orderNumber: '#S261030002', shipment })), 'familymart');
   assert.equal(siteOf(so()), 'iopen');
   assert.equal(siteOf(so({ orderNumber: '261130PH3B4R6P' })), 'shopee');
   assert.equal(siteOf(so({ orderNumber: '' })), null);

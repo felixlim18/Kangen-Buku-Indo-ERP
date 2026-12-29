@@ -1,15 +1,13 @@
-// Cek pelunasan: pilih platform, Mulai, lalu hasilnya. Pengecekannya di PiutangTab, jadi tetap jalan kalau jendela ini ditutup.
+// Cek pelunasan: pilih platform, Mulai, lalu hasilnya. Pengecekannya di lib/payment-check-context, jadi tetap jalan kalau jendela atau halaman ini ditutup.
 import React, { useId, useState } from 'react';
 import { X } from 'lucide-react';
 import { PAYMENT_PLATFORM_LABELS, type PaymentPlatform } from '../../lib/auto-ship';
-import { amt, checkState, dayText, kindOf, leftOf, ntd, SITE, type Receivable } from '../../lib/receivables';
+import { SITES, type Scope } from '../../lib/payment-check';
+import type { CheckRun } from '../../lib/payment-check-context';
+import { amt, checkState, dayText, kindOf, leftOf, ntd, SITE, siteOf, type Receivable } from '../../lib/receivables';
 import { BigWindow } from '../sales/desktop/parts';
 import { codes } from './ReceivableWindows';
 
-export type Scope = 'all' | PaymentPlatform;
-export interface CheckResult { r: Receivable; state: 'posted' | 'seen' | 'wait' | 'error'; text: string }
-export interface CheckRun { scope: Scope; /** Satu order dari tombol di baris */ only?: string; done: number; total: number; now: string; running: boolean; stopping?: boolean; results: CheckResult[] }
-export const SITES: PaymentPlatform[] = ['shopee', 'iopen', 'familymart'];
 const SHOWN = 5;
 
 export const CheckWindow: React.FC<{
@@ -26,8 +24,10 @@ export const CheckWindow: React.FC<{
   onAgain: () => void;
   onNominal: (r: Receivable) => void;
   onSettle: (list: Receivable[]) => void;
+  /** Hasilnya sudah dilihat */
+  onDone: () => void;
   onClose: () => void;
-}> = ({ run, targets, ready, latest, today, canAdjust, onStart, onStop, onAgain, onNominal, onSettle, onClose }) => {
+}> = ({ run, targets, ready, latest, today, canAdjust, onStart, onStop, onAgain, onDone, onNominal, onSettle, onClose }) => {
   const id = useId();
   const listOf = (s: Scope) => (s === 'all' ? ready : ready.filter((x) => x === s)).flatMap((x) => targets[x]);
   const [scope, setScope] = useState<Scope>('all');
@@ -51,7 +51,7 @@ export const CheckWindow: React.FC<{
 
   return (
     <BigWindow className="kbi-po-win kbi-ar-win kbi-ar-win--cek" labelledBy={id} onClose={onClose}>
-      <form onSubmit={(e) => { e.preventDefault(); if (!run) { if (chosen) onStart(scope); } else if (run.running) onStop(); else onClose(); }}>
+      <form onSubmit={(e) => { e.preventDefault(); if (!run) { if (chosen) onStart(scope); } else if (run.running) onStop(); else onDone(); }}>
         <header className="kbi-po-win__head">
           <div>
             <h2 id={id}>Cek pelunasan</h2>
@@ -76,15 +76,15 @@ export const CheckWindow: React.FC<{
                   );
                 })}
               </div>
-              {unready.length > 0 && <p className="kbi-sd-note">Extension KBI Auto 出貨 belum aktif di browser ini. Buka chrome://extensions, klik reload di kartu KBI Auto 出貨, lalu refresh halaman ERP.</p>}
+              {unready.length > 0 && <p className="kbi-sd-note">{ready.length ? `${unready.map((s) => PAYMENT_PLATFORM_LABELS[s]).join(' dan ')} perlu extension KBI Auto 出貨 versi terbaru.` : 'Extension KBI Auto 出貨 belum aktif di browser ini.'} Buka chrome://extensions, klik reload di kartu KBI Auto 出貨, lalu refresh halaman ERP.</p>}
               <p className="kbi-sd-soft">Yang jumlahnya cocok langsung dicatat lunas dengan tanggal cairnya. Yang beda ditampilkan dulu, kamu yang memutuskan.</p>
             </>
           )}
           {run?.running && (
             <div className="kbi-ar-run" role="status">
-              <p><span>{run.stopping ? 'Berhenti setelah order ini' : run.now}</span><span className="kbi-sd-num">{run.done} dari {run.total}</span></p>
+              <p><span>{run.stopping ? 'Berhenti setelah order ini' : run.now ? `${SITE[siteOf(run.now)!]}, ${run.now.name}` : ''}</span><span className="kbi-sd-num">{run.done} dari {run.total}</span></p>
               <progress max={run.total} value={run.done} aria-label="Kemajuan" />
-              <span className="kbi-sd-sub">Jendela ini boleh ditutup, tetapi jangan pindah dari halaman Piutang Usaha.</span>
+              <span className="kbi-sd-sub">Boleh ditutup dan buka halaman lain. Kabarnya muncul di bubble sebelah kanan.</span>
             </div>
           )}
           {run && !run.running && !groups.length && <p className="kbi-sd-note">Belum ada order yang dicek.</p>}
