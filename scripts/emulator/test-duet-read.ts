@@ -64,7 +64,7 @@ const before = await stamp();
 
 await test('Bank & Kas: saldo, masuk, keluar, rekening, dan cari', async () => {
   // NTD: 10,000 - 200 - 50 + 100 = 9,850. Rupiah: 1,000,000 - 100,000 = 900,000, di buku 2,000 - 200 = 1,800
-  const t = await shows('bank_kas', {}, `Kas NTD: saldo NT$ 9,850 per ${today}`, 'awal NT$ 10,000, masuk NT$ 100, keluar NT$ 250, 3 transaksi', `Kas Rupiah: saldo Rp 900,000 per ${today} (nilai di buku NT$ 1,800)`, 'awal Rp 1,000,000, masuk Rp 0, keluar Rp 100,000, 1 transaksi', `Terakhir dicocokkan ${old}: di rekening NT$ 9,990, di buku NT$ 10,000`, 'Bank Uji: NT$ 9,990', adJu);
+  const t = await shows('bank_kas', {}, `Kas NTD: saldo NT$ 9,850 per ${today}`, 'awal NT$ 10,000, masuk NT$ 100, keluar NT$ 250, 3 transaksi', `Kas Rupiah: saldo Rp 900,000 per ${today} (nilai di buku NT$ 1,800)`, 'awal Rp 1,000,000, masuk Rp 0, keluar Rp 100,000, 1 transaksi', `Terakhir dicocokkan ${old}: jumlah semua rekening NT$ 9,990, selisih dengan buku per ${today} NT$ 140. Ada 3 transaksi sesudah dicocokkan.`, 'Bank Uji: NT$ 9,990', adJu);
   assert.doesNotMatch(t, /9998887776|Rahasia|Bank Mati|Setoran awal/);
   await shows('bank_kas', { bulan: prev }, 'Kas NTD: saldo NT$ 10,000', 'Kas Rupiah: saldo Rp 1,000,000', 'Setoran awal');
   const cari = await shows('bank_kas', { cari: 'setoran' }, 'Setoran awal'); assert.doesNotMatch(cari, /Prive Felix/); assert.doesNotMatch(await see('bank_kas', { cari: 'setoran', bulan: ym }), /Setoran awal/);

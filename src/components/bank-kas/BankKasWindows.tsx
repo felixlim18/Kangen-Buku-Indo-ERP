@@ -96,7 +96,9 @@ export const CheckWindow: React.FC<{
   const [mode, setMode] = useState<'save' | 'adjust'>('save');
   const [counter, setCounter] = useState('');
   const list = banks.filter((b) => b.isActive !== false && bankKas(b) === kas);
-  const filled = list.filter((b) => (vals[b.id] ?? '').trim() !== '');
+  const filled = list.filter((b) => /\d/.test(vals[b.id] ?? ''));
+  // Jumlah sebagian rekening tidak bisa dibandingkan dengan seluruh buku
+  const left = list.length - filled.length, ready = list.length > 0 && !left;
   const total = filled.reduce((s, b) => s + toUnit(kas, vals[b.id]), 0);
   const book = bookAt(kas, date);
   const diff = total - book;
@@ -108,11 +110,11 @@ export const CheckWindow: React.FC<{
   const pick = (k: Kas) => { setKas(k); setVals({}); setMode('save'); };
   return (
     <Win
-      title="Cocokkan saldo" sub="Isi saldo tiap rekening sesuai m-banking, lalu bandingkan dengan buku."
+      title="Cocokkan saldo" sub="Isi saldo semua rekening sesuai m-banking. Tulis 0 kalau kosong."
       className="kbi-bk-win--wide" button={mode === 'adjust' && diff ? 'Simpan & buat jurnal' : 'Simpan hasil'}
-      disabled={!filled.length || (mode === 'adjust' && !!diff && !acc)}
-      foot={filled.length ? <><span>{diff ? `${diff > 0 ? 'Rekening lebih' : 'Rekening kurang'}` : 'Cocok'}</span><b className="kbi-sd-num" data-tone={diff ? 'amber' : 'green'}>{diff ? moneyText(kas, Math.abs(diff)) : '✓'}</b></> : undefined}
-      onSubmit={() => save({ kas, date, banks: filled.map((b) => ({ id: b.id, name: b.bankName, value: toUnit(kas, vals[b.id]) })), book, note, adjust: mode === 'adjust' && diff && acc ? { ...acc, rate } : undefined })}
+      disabled={!ready || (mode === 'adjust' && !!diff && !acc)}
+      foot={!ready ? (left ? <span>{left} rekening belum diisi</span> : undefined) : <><span>{diff ? `${diff > 0 ? 'Rekening lebih' : 'Rekening kurang'}` : 'Cocok'}</span><b className="kbi-sd-num" data-tone={diff ? 'amber' : 'green'}>{diff ? moneyText(kas, Math.abs(diff)) : '✓'}</b></>}
+      onSubmit={() => save({ kas, date, banks: list.map((b) => ({ id: b.id, name: b.bankName, value: toUnit(kas, vals[b.id]) })), book, note, adjust: mode === 'adjust' && diff && acc ? { ...acc, rate } : undefined })}
       onClose={onClose}
     >
       <div className="kbi-bk-row2">
@@ -131,7 +133,7 @@ export const CheckWindow: React.FC<{
       <dl className="kbi-bk-sum kbi-sd-num">
         <div><dt>Jumlah semua rekening</dt><dd>{filled.length ? moneyText(kas, total) : '–'}</dd></div>
         <div><dt>Saldo di buku, {short(date)}</dt><dd>{moneyText(kas, book)}</dd></div>
-        <div className="is-total"><dt>Selisih</dt><dd data-tone={!filled.length ? undefined : diff ? 'amber' : 'green'}>{!filled.length ? '–' : diff ? `${diff > 0 ? '+' : '-'}${moneyText(kas, Math.abs(diff))}` : 'Cocok'}</dd></div>
+        <div className="is-total"><dt>Selisih</dt><dd data-tone={!ready ? undefined : diff ? 'amber' : 'green'}>{!ready ? '–' : diff ? `${diff > 0 ? '+' : '-'}${moneyText(kas, Math.abs(diff))}` : 'Cocok'}</dd></div>
       </dl>
       {prev.length > 0 && (
         <div className="kbi-bk-trend">
@@ -147,7 +149,7 @@ export const CheckWindow: React.FC<{
           </ul>
         </div>
       )}
-      {filled.length > 0 && !!diff && (
+      {ready && !!diff && (
         <div className="kbi-bk-choice">
           <p className="kbi-sd-lab">Selisihnya mau diapakan?</p>
           <label><input type="radio" name="mode" checked={mode === 'save'} onChange={() => setMode('save')} /><span><b>Simpan saja</b><small>Buku tidak berubah. Selisihnya dicari dulu.</small></span></label>

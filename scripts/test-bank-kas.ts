@@ -2,7 +2,7 @@
 // Jalankan: npx tsx scripts/test-bank-kas.ts
 import assert from 'node:assert/strict';
 import {
-  balanceAt, calendarCells, cashLines, checkRows, daysOf, idrOfLine, kasOfLine, kindOf, lastBankValues, monthKas, revalCalc, revalMonths, shortText, tinyText, toCsv,
+  balanceAt, calendarCells, cashCheck, cashLines, checkRows, daysOf, idrOfLine, kasOfLine, kindOf, lastBankValues, monthKas, revalCalc, revalMonths, shortText, tinyText, toCsv,
 } from '../src/lib/bank-kas';
 
 let failed = 0;
@@ -124,6 +124,44 @@ test('riwayat cocokkan: NT$ tersimpan dalam dolar, dibaca sen; data lama satu re
   assert.deepEqual(last.b2, { value: 500000, date: '2026-11-25' });
   assert.deepEqual(last.b4, { value: 5000, date: '2026-09-01' });
   assert.equal(last.b5, undefined);
+});
+
+// Kasus 29-30 Des 2026: rekening NTD disimpan satu per satu, lalu Kas Rupiah disamakan dengan jurnal sehari sesudah dicocokkan
+const caseBanks = [{ id: 'cash', bankName: 'CASH', currency: 'NTD' }, { id: 'first', bankName: 'First', currency: 'NTD' }, { id: 'post', bankName: 'Post', currency: 'NTD' }, { id: 'jago', bankName: 'Jago', currency: 'IDR' }, { id: 'old', bankName: 'Lama', currency: 'NTD', isActive: false }];
+const one = (id: string, bank: string, value: number, currency = 'NTD', date = '2026-12-29') => ({ id, reconciliationDate: date, currency, banks: [{ id: bank, name: bank, value }], bookBalance: 0 });
+const caseLines = cashLines([
+  j('A', '2026-12-29', [ntd('1101', 10174200), ntd('3100', 0, 10174200)]),
+  j('B', '2026-12-29', [idr(2500000, 0, 13587868, 0), ntd('3100', 0, 2500000)]),
+  j('C', '2026-12-30', [idr(4966700, 0, 27813193, 0), ntd('1101', 0, 4966700)], { refType: 'Transfer Valas' }),
+  j('D', '2026-12-30', [ntd('1130', 90200), ntd('1101', 0, 90200)]),
+], 560);
+const caseRows = checkRows([one('rec-1', 'jago', 41401061, 'IDR'), one('rec-2', 'first', 21979), one('rec-3', 'cash', 5808), one('rec-4', 'post', 0)]);
+
+test('Selisih kartu: semua rekening dijumlah walau disimpan terpisah, dibanding buku yang tampil', () => {
+  const c = cashCheck(caseLines, caseRows, caseBanks, 'ntd', '2026-12-30');
+  assert.deepEqual([c.total, c.diff, c.bad, c.since, c.date], [2778700, 2778700 - 5117300, true, 2, '2026-12-29']);
+  assert.deepEqual(c.banks.map((b) => b.value), [580800, 2197900, 0]);
+});
+test('Selisih kartu: jurnal sesudah tanggal cocokkan ikut dihitung', () => {
+  const c = cashCheck(caseLines, caseRows, caseBanks, 'idr', '2026-12-30');
+  assert.deepEqual([c.diff, c.bad, c.since], [0, false, 1]);
+});
+test('Selisih kartu: cocok waktu dicek lalu ada transaksi baru = bukan masalah', () => {
+  const rows = checkRows([{ id: 'r', reconciliationDate: '2026-12-29', currency: 'NTD', banks: [{ id: 'cash', value: 101742 }, { id: 'first', value: 0 }, { id: 'post', value: 0 }] }]);
+  const c = cashCheck(caseLines, rows, caseBanks, 'ntd', '2026-12-30');
+  assert.deepEqual([c.diff, c.matched, c.bad, c.since], [5056900, true, false, 2]);
+});
+test('Selisih kartu: rekening yang belum pernah diisi = belum lengkap, tidak ada selisih', () => {
+  const c = cashCheck(caseLines, caseRows.filter((r) => r.id !== 'rec-3'), caseBanks, 'ntd', '2026-12-30');
+  assert.deepEqual([c.missing, c.diff, c.bad], [['CASH'], undefined, false]);
+  const none = cashCheck(caseLines, [], caseBanks, 'ntd', '2026-12-30');
+  assert.deepEqual([none.date, none.diff, none.missing.length], ['', undefined, 3]);
+});
+test('Selisih kartu: melihat bulan lama tidak memakai saldo rekening sesudahnya; tanggal berbeda dihitung dari yang terlama', () => {
+  assert.equal(cashCheck(caseLines, caseRows, caseBanks, 'ntd', '2026-11-30').date, '');
+  const rows = [...caseRows.filter((r) => r.id !== 'rec-3'), ...checkRows([one('rec-0', 'cash', 5808, 'NTD', '2026-12-28')])];
+  const c = cashCheck(caseLines, rows, caseBanks, 'ntd', '2026-12-30');
+  assert.deepEqual([c.date, c.since, c.banks[0].date], ['2026-12-29', 3, '2026-12-28']);
 });
 
 test('CSV: BOM, tanda kutip, angka tanpa pemisah ribuan', () => {

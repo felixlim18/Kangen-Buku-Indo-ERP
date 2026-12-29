@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { sidePanel } from '../../lib/side-panel';
 import { ArrowLeftRight, ChevronLeft, ChevronRight, MoreHorizontal, Search } from 'lucide-react';
-import { calendarCells, moneyText, monthName, ntdText, shortText, tinyText, type CashLine, type Day, type Kas } from '../../lib/bank-kas';
+import { calendarCells, moneyText, monthName, ntdText, shortText, tinyText, type CashCheck, type CashLine, type Day, type Kas } from '../../lib/bank-kas';
 import { Menu } from '../sales/desktop/parts';
 
 export interface Card {
@@ -16,11 +16,8 @@ export interface Card {
   ntdBook: number;
   in: number;
   out: number;
-  banks: { id: string; name: string; value?: number }[];
-  /** Tanggal saldo rekening terakhir dicek */
-  checked: string;
-  /** Rekening dikurangi buku pada tanggal dicek; undefined = belum pernah dicek */
-  diff?: number;
+  /** Rekening dibanding saldo buku yang tampil di kartu */
+  check: CashCheck;
 }
 export interface Todo { key: string; tone: 'red' | 'amber' | 'gray'; title: string; cta: string; run: () => void }
 export type View = 'all' | Kas;
@@ -58,6 +55,19 @@ const dayTitle = (ym: string, d: number) => {
   return `${HARI[new Date(y, m - 1, d).getDay()]}, ${d} ${monthName(ym).split(' ')[0]}`;
 };
 const shortDate = (iso: string) => (iso ? `${Number(iso.slice(8, 10))} ${monthName(iso.slice(0, 7)).slice(0, 3)}${iso.slice(0, 4) === new Date().getFullYear().toString() ? '' : ` ${iso.slice(0, 4)}`}` : '');
+const diffText = (c: Card, upto: string, today: string) => {
+  const { date, missing, diff } = c.check;
+  if (!date) return upto < today ? `Belum dicocokkan sampai ${shortDate(upto)}` : 'Belum pernah dicocokkan';
+  if (missing.length) return 'Belum lengkap';
+  return !diff ? 'Sama' : `${diff > 0 ? 'Lebih' : 'Kurang'} ${moneyText(c.kas, Math.abs(diff))}`;
+};
+/** Baris kecil di bawah selisih: kenapa belum bisa dibandingkan, atau berapa transaksi sesudah rekening dicek */
+const diffNote = ({ date, missing, since, matched }: CashCheck) => {
+  if (!date) return '';
+  if (missing.length) return `${missing.join(', ')} belum diisi`;
+  if (!since) return '';
+  return `${matched ? 'Cocok waktu dicek, lalu ada' : 'Ada'} ${since} transaksi sesudah ${shortDate(date)}`;
+};
 const valueOf = (view: View, d?: Day) => (!d ? 0 : view === 'ntd' ? d.ntd : view === 'idr' ? d.idr : d.ntd + d.idrNtd);
 
 export const BankKasScreen: React.FC<Props> = (p) => {
@@ -127,7 +137,7 @@ export const BankKasScreen: React.FC<Props> = (p) => {
 
       <div className="kbi-bk-cards">
         {p.cards.map((c) => (
-          <section key={c.kas} className="kbi-bk-card" data-kas={c.kas} data-bad={c.diff !== undefined && Math.abs(c.diff) >= (c.kas === 'idr' ? 1_000_000 : 100_000) ? '' : undefined} aria-label={c.name}>
+          <section key={c.kas} className="kbi-bk-card" data-kas={c.kas} data-bad={!p.loading && c.check.bad ? '' : undefined} aria-label={c.name}>
             <div className="kbi-bk-card__top">
               <div className="kbi-bk-card__name"><i>{c.kas === 'idr' ? 'Rp' : 'NT$'}</i><span>{c.name}</span><small className="kbi-sd-num">{c.code}</small></div>
               <p>Saldo di buku, {shortDate(p.upto)}</p>
@@ -138,15 +148,16 @@ export const BankKasScreen: React.FC<Props> = (p) => {
               </p>
             </div>
             <div className="kbi-bk-card__banks">
-              <p>Rekening{c.checked ? ` · saldo saat dicocokkan ${shortDate(c.checked)}` : ''}</p>
-              {c.banks.length ? c.banks.map((b) => (
-                <div key={b.id}><span className="kbi-sd-cut">{b.name}</span><span className="kbi-sd-num">{b.value === undefined ? 'belum dicek' : moneyText(c.kas, b.value)}</span></div>
+              <p>Rekening{c.check.date ? ` · saldo saat dicocokkan ${shortDate(c.check.date)}` : ''}</p>
+              {c.check.banks.length ? c.check.banks.map((b) => (
+                <div key={b.id}><span className="kbi-sd-cut">{b.name}{b.date && b.date !== c.check.date ? <small> · {shortDate(b.date)}</small> : null}</span><span className="kbi-sd-num">{b.value === undefined ? 'belum dicek' : moneyText(c.kas, b.value)}</span></div>
               )) : <div><span>Belum ada rekening.</span><button type="button" className="kbi-sd-link" onClick={p.onBanks}>Tambah</button></div>}
             </div>
             <footer className="kbi-bk-card__foot">
               <div>
-                <p>Rekening dibanding buku{c.diff && c.kas === 'idr' && Math.abs(c.diff) >= 1_000_000 ? ' · perlu dicari' : ''}</p>
-                <b className="kbi-sd-num">{c.diff === undefined ? 'Belum pernah dicocokkan' : !c.diff ? 'Sama' : `${c.diff > 0 ? 'Lebih' : 'Kurang'} ${moneyText(c.kas, Math.abs(c.diff))}`}</b>
+                <p>Rekening dibanding buku{!p.loading && c.check.bad ? ' · perlu dicari' : ''}</p>
+                <b className="kbi-sd-num">{p.loading ? '…' : diffText(c, p.upto, p.today)}</b>
+                {!p.loading && diffNote(c.check) && <p>{diffNote(c.check)}</p>}
               </div>
               {c.kas === 'idr' && p.canKurs && <button type="button" className="kbi-sd-btn kbi-sd-btn--big" onClick={p.onKurs}>Revaluasi kurs</button>}
               <button type="button" className="kbi-sd-btn kbi-sd-btn--big kbi-sd-btn--solid" onClick={() => p.onCheck(c.kas)}>Cocokkan saldo</button>
