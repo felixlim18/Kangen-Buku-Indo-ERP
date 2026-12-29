@@ -7,7 +7,7 @@ import { toLocalDateStr } from '../../lib/date-utils';
 import { formatInputWithCommas } from '../../lib/decimal-utils';
 import { useModalEsc } from '../../lib/use-modal-esc';
 import {
-  bankKas, dateOf, KIND_LABEL, moneyText, monthEnd, monthName, ntdText, revalCalc, rpText, shiftYm, shortText,
+  bankKas, calcInput, dateOf, formatCalc, KIND_LABEL, moneyText, monthEnd, monthName, ntdText, revalCalc, rpText, shiftYm, shortText,
   type CashLine, type CheckRow, type Kas, type RevalMonth,
 } from '../../lib/bank-kas';
 import type { BankValues, CheckValues, TransferValues } from '../../lib/bank-kas-posting';
@@ -20,6 +20,8 @@ const KAS_CODE: Record<Kas, string> = { ntd: '1101', idr: '1102' };
 const num = (s: string) => Number(String(s).replace(/,/g, '')) || 0;
 /** Isian ke satuan simpan: sen untuk NT$, rupiah utuh untuk Rp */
 const toUnit = (kas: Kas, s: string) => (kas === 'ntd' ? Math.round(num(s) * 100) : Math.round(num(s)));
+/** Isian yang boleh berupa hitungan; null = kosong atau hitungannya belum lengkap */
+const calcUnit = (kas: Kas, s = '') => { const v = calcInput(s); return v === null ? null : Math.round(kas === 'ntd' ? v * 100 : v); };
 const fromUnit = (kas: Kas, v: number) => formatInputWithCommas(String(kas === 'ntd' ? v / 100 : v));
 const short = (iso: string) => (iso ? `${Number(iso.slice(8, 10))} ${monthName(iso.slice(0, 7)).slice(0, 3)} ${iso.slice(0, 4)}` : '');
 
@@ -59,15 +61,22 @@ const KasTabs: React.FC<{ value: Kas; onPick: (k: Kas) => void }> = ({ value, on
     {(['ntd', 'idr'] as Kas[]).map((k) => <button key={k} type="button" aria-pressed={value === k} onClick={() => onPick(k)}>{KAS_NAME[k]}</button>)}
   </div>
 );
-const Money: React.FC<{ label: string; kas: Kas; value: string; autoFocus?: boolean; minus?: boolean; placeholder?: string; onChange: (v: string) => void }> = ({ label, kas, value, autoFocus, minus, placeholder = '0', onChange }) => (
-  <label className="kbi-sd-field"><span className="kbi-sd-lab">{label}</span>
-    <span className="kbi-bk-amount kbi-sd-num">
-      <span>{kas === 'idr' ? 'Rp' : 'NT$'}</span>
-      <input inputMode="decimal" autoFocus={autoFocus} value={value} placeholder={placeholder} onFocus={(e) => e.target.select()}
-        onChange={(e) => { const raw = e.target.value; const neg = minus && raw.trim().startsWith('-'); onChange((neg ? '-' : '') + formatInputWithCommas(raw.replace(/-/g, ''))); }} />
-    </span>
-  </label>
-);
+/** `calc` = boleh minus dan boleh berupa hitungan (5,000+2,278); hasilnya tampil di bawah, Enter menggantinya dengan hasil */
+const Money: React.FC<{ label: string; kas: Kas; value: string; autoFocus?: boolean; calc?: boolean; placeholder?: string; onChange: (v: string) => void }> = ({ label, kas, value, autoFocus, calc, placeholder = '0', onChange }) => {
+  const sum = calc && /\d.*[+\-*/]/.test(value), result = sum ? calcUnit(kas, value) : null;
+  return (
+    <label className="kbi-sd-field"><span className="kbi-sd-lab">{label}</span>
+      <span className="kbi-bk-amount kbi-sd-num">
+        <span>{kas === 'idr' ? 'Rp' : 'NT$'}</span>
+        {/* Keyboard angka di HP tidak punya + - * /, jadi isian hitungan memakai keyboard biasa */}
+        <input inputMode={calc ? 'text' : 'decimal'} autoComplete="off" autoFocus={autoFocus} value={value} placeholder={placeholder} onFocus={(e) => e.target.select()}
+          onKeyDown={(e) => { if (e.key !== 'Enter' || !sum) return; e.preventDefault(); if (result !== null) onChange(fromUnit(kas, result)); }}
+          onChange={(e) => onChange(calc ? formatCalc(e.target.value) : formatInputWithCommas(e.target.value.replace(/-/g, '')))} />
+      </span>
+      {sum && <small className="kbi-bk-calc kbi-sd-num" role="status">{result === null ? 'Hitungan belum lengkap' : `= ${moneyText(kas, result, result % 100 !== 0)}`}</small>}
+    </label>
+  );
+};
 const DateField: React.FC<{ label: string; value: string; onChange: (v: string) => void }> = ({ label, value, onChange }) => (
   <label className="kbi-sd-field"><span className="kbi-sd-lab">{label}</span><input type="date" required className="kbi-sd-in" value={value} max={toLocalDateStr()} onChange={(e) => onChange(e.target.value)} /></label>
 );
@@ -96,10 +105,10 @@ export const CheckWindow: React.FC<{
   const [mode, setMode] = useState<'save' | 'adjust'>('save');
   const [counter, setCounter] = useState('');
   const list = banks.filter((b) => b.isActive !== false && bankKas(b) === kas);
-  const filled = list.filter((b) => /\d/.test(vals[b.id] ?? ''));
+  const filled = list.filter((b) => calcUnit(kas, vals[b.id]) !== null);
   // Jumlah sebagian rekening tidak bisa dibandingkan dengan seluruh buku
   const left = list.length - filled.length, ready = list.length > 0 && !left;
-  const total = filled.reduce((s, b) => s + toUnit(kas, vals[b.id]), 0);
+  const total = filled.reduce((s, b) => s + calcUnit(kas, vals[b.id])!, 0);
   const book = bookAt(kas, date);
   const diff = total - book;
   const prev = rows.filter((r) => r.kas === kas).slice(0, 6);
@@ -110,11 +119,11 @@ export const CheckWindow: React.FC<{
   const pick = (k: Kas) => { setKas(k); setVals({}); setMode('save'); };
   return (
     <Win
-      title="Cocokkan saldo" sub="Isi saldo semua rekening sesuai m-banking. Tulis 0 kalau kosong."
+      title="Cocokkan saldo" sub="Isi saldo semua rekening sesuai m-banking. Tulis 0 kalau kosong. Boleh pakai hitungan, mis. 5000+2278."
       className="kbi-bk-win--wide" button={mode === 'adjust' && diff ? 'Simpan & buat jurnal' : 'Simpan hasil'}
       disabled={!ready || (mode === 'adjust' && !!diff && !acc)}
       foot={!ready ? (left ? <span>{left} rekening belum diisi</span> : undefined) : <><span>{diff ? `${diff > 0 ? 'Rekening lebih' : 'Rekening kurang'}` : 'Cocok'}</span><b className="kbi-sd-num" data-tone={diff ? 'amber' : 'green'}>{diff ? moneyText(kas, Math.abs(diff)) : '✓'}</b></>}
-      onSubmit={() => save({ kas, date, banks: list.map((b) => ({ id: b.id, name: b.bankName, value: toUnit(kas, vals[b.id]) })), book, note, adjust: mode === 'adjust' && diff && acc ? { ...acc, rate } : undefined })}
+      onSubmit={() => save({ kas, date, banks: list.map((b) => ({ id: b.id, name: b.bankName, value: calcUnit(kas, vals[b.id])! })), book, note, adjust: mode === 'adjust' && diff && acc ? { ...acc, rate } : undefined })}
       onClose={onClose}
     >
       <div className="kbi-bk-row2">
@@ -125,7 +134,7 @@ export const CheckWindow: React.FC<{
         {list.map((b) => (
           <div key={b.id} className="kbi-bk-bankin">
             <div><b>{b.bankName}</b><small>{b.accountNumber && b.accountNumber !== '-' ? b.accountNumber : 'Tanpa nomor'}{last[b.id] ? ` · terakhir ${moneyText(kas, last[b.id]!.value)} (${short(last[b.id]!.date)})` : ''}</small></div>
-            <Money label={`Saldo ${b.bankName}`} kas={kas} value={vals[b.id] ?? ''} minus placeholder="belum diisi" onChange={(v) => setVals({ ...vals, [b.id]: v })} />
+            <Money label={`Saldo ${b.bankName}`} kas={kas} value={vals[b.id] ?? ''} calc placeholder="belum diisi" onChange={(v) => setVals({ ...vals, [b.id]: v })} />
           </div>
         ))}
         {!list.length && <p className="kbi-bk-none">Belum ada rekening {KAS_NAME[kas]}. <button type="button" className="kbi-sd-link" onClick={onBanks}>Tambah rekening</button></p>}

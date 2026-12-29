@@ -1,6 +1,8 @@
 // Bank & Kas: membaca baris kas dari jurnal, saldo per tanggal, angka per hari, revaluasi per bulan, dan CSV.
 // Tidak menyentuh Firestore; tampilannya di components/bank-kas, pencatatannya di bank-kas-posting.ts.
 
+import { formatInputWithCommas } from './decimal-utils';
+
 export type Kas = 'ntd' | 'idr';
 export type Kind = 'jual' | 'beli' | 'ongkir' | 'beban' | 'kartu' | 'pinjam' | 'modal' | 'transfer' | 'kurs' | 'lain';
 export interface CashCodes { ntd: string; idr: string }
@@ -248,6 +250,24 @@ export const checkRows = (recs: any[]): CheckRow[] => recs.map((r) => {
   const book = val(r.bookBalance);
   return { id: r.id, date: String(r.reconciliationDate || ''), kas, banks, total, book, diff: total - book, by: r.performedBy, note: r.notes, adjusted: r.status === 'Adjusted', journalId: r.journalId };
 }).sort((a, b) => (b.date === a.date ? b.id.localeCompare(a.id) : b.date.localeCompare(a.date)));
+
+/** Isian saldo boleh berupa hitungan: 5,000+2,278. Huruf lebar dari keyboard Mandarin serta × ÷ ikut dibaca. */
+const calcChars = (s: string) => s.normalize('NFKC').replace(/[×xX]/g, '*').replace(/÷/g, '/').replace(/[−–—]/g, '-').replace(/[^\d.+\-*/]/g, '');
+/** Tampilan selagi mengetik: tiap angka diberi pemisah ribuan, tanda hitung dibiarkan */
+export const formatCalc = (s: string): string => calcChars(s).replace(/[\d.]+/g, formatInputWithCommas);
+/** Hasil hitungan + - * / (kali dan bagi didahulukan). null = kosong, belum lengkap, atau dibagi nol */
+export const calcInput = (s: string): number | null => {
+  const t = calcChars(s);
+  if (!/^[+-]?(\d+\.?\d*|\.\d+)([+\-*/][+-]?(\d+\.?\d*|\.\d+))*$/.test(t)) return null;
+  let sum = 0, term = 0;
+  for (const [, op, n] of t.matchAll(/([+\-*/]?)([+-]?(?:\d+\.?\d*|\.\d+))/g)) {
+    const v = Number(n);
+    if (op === '*') term *= v;
+    else if (op === '/') term /= v;
+    else { sum += term; term = op === '-' ? -v : v; }
+  }
+  return Number.isFinite(sum + term) ? sum + term : null;
+};
 
 export const bankKas = (b: any): Kas => (b?.currency === 'IDR' || b?.linkedCoaCode === '1102' ? 'idr' : 'ntd');
 

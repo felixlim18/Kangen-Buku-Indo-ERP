@@ -2,7 +2,7 @@
 // Jalankan: npx tsx scripts/test-bank-kas.ts
 import assert from 'node:assert/strict';
 import {
-  balanceAt, calendarCells, cashCheck, cashLines, checkRows, daysOf, idrOfLine, kasOfLine, kindOf, lastBankValues, monthKas, revalCalc, revalMonths, shortText, tinyText, toCsv,
+  balanceAt, calcInput, calendarCells, cashCheck, cashLines, checkRows, daysOf, formatCalc, idrOfLine, kasOfLine, kindOf, lastBankValues, monthKas, revalCalc, revalMonths, shortText, tinyText, toCsv,
 } from '../src/lib/bank-kas';
 
 let failed = 0;
@@ -182,6 +182,15 @@ test('angka singkat kalender', () => {
   assert.equal(tinyText('ntd', 36600), '+366');
   assert.equal(tinyText('ntd', 300000), '+3rb');
   assert.equal(tinyText('idr', -1180000), '-1,2jt');
+});
+
+test('isian saldo boleh berupa hitungan', () => {
+  const ok: [string, number][] = [['7,278', 7278], ['5,000+2,278', 7278], ['100-250', -150], ['2+3*4', 14], ['10-4/2-1', 7], ['-5*2+1', -9], ['5*-3', -15], ['5--3', 8], ['1.5*2', 3], ['.5+1', 1.5], ['0', 0], ['５０００＋２２７８', 7278], ['3×4÷2', 6], [' 5000 + 2278 ', 7278]];
+  for (const [s, n] of ok) assert.equal(calcInput(s), n, s);
+  for (const s of ['', '-', '5+', '*5', '5/0', '5+*3', '1.2.3', 'abc']) assert.equal(calcInput(s), null, s);
+  assert.equal(formatCalc('5000+2278'), '5,000+2,278');
+  assert.equal(formatCalc('-1234567'), '-1,234,567');
+  assert.equal(formatCalc('5000+'), '5,000+');
 });
 
 console.log(failed ? `\n${failed} gagal` : '\nSemua lulus');
