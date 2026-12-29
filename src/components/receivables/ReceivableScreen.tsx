@@ -7,7 +7,7 @@ import { shortDate } from '../../lib/order-dates';
 import { useModalEsc } from '../../lib/use-modal-esc';
 import { amt, isOpen, kindOf, leftOf, matches, ntd, OPEN_KINDS, rowText, SITE, siteOf, sortDone, sortOpen, type Kind, type Log, type Receivable } from '../../lib/receivables';
 import type { PaymentPlatform } from '../../lib/auto-ship';
-import type { CheckRun } from './CheckWindow';
+import type { CheckRun } from '../../lib/payment-check-context';
 import { codes } from './ReceivableWindows';
 import '../sales/desktop/SalesDesktop.css';
 import '../sales/desktop/OrderWindows.css';

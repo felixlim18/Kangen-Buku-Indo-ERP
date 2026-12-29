@@ -8,6 +8,7 @@ import { Lock, Sparkles, BookOpen } from 'lucide-react';
 import { IopenAutoOrderWatcher } from './components/IopenAutoOrderWatcher';
 import { TransferResiCollector } from './components/TransferResiCollector';
 import { LabelBooksResponder } from './components/LabelBooksResponder';
+import { PaymentCheckProvider, usePaymentCheck } from './lib/payment-check-context';
 import { NotesPopup } from './components/notes/NotesPopup';
 import { useMediaQuery } from './lib/use-media-query';
 import type { ThemePref } from './components/SettingsTab';
@@ -44,6 +45,8 @@ const BankKasTab = lazyNamed(() => import('./components/BankKasTab'), 'BankKasTa
 const SettingsTab = lazyNamed(() => import('./components/SettingsTab'), 'SettingsTab');
 const LaporanTab = lazyNamed(() => import('./components/laporan/LaporanTab'), 'LaporanTab');
 
+const CheckBubble = lazyNamed(() => import('./components/receivables/CheckBubble'), 'CheckBubble');
+
 const TabLoader: React.FC = () => (
   <div className="flex flex-col items-center justify-center py-24" role="status" aria-label="Memuat modul">
     <div className="h-8 w-8 animate-spin rounded-full border-4 border-indigo-650 border-t-transparent"></div>
@@ -51,11 +54,15 @@ const TabLoader: React.FC = () => (
   </div>
 );
 
+/** Bubble Cek pelunasan, di halaman mana pun */
+const CheckBubbleHost: React.FC<{ onResults: () => void }> = ({ onResults }) => (usePaymentCheck().run ? <Suspense fallback={null}><CheckBubble onResults={onResults} /></Suspense> : null);
+
 const MainAppContent: React.FC = () => {
   const { user, profile, loading, signInWithGoogle, loginWithEmailPassword, authError } = useAuth();
   const { sidebarHidden, setSidebarHidden } = useSidebar();
   const [activeTab, setActiveTab ] = useState('dashboard');
   const [askNotes, setAskNotes] = useState(false);
+  const [askCheck, setAskCheck] = useState(false);
   const [activeSubTab, setActiveSubTab] = useState<AccountingSub>('laporan');
 
   const [showEmailForm, setShowEmailForm] = useState(false);
@@ -294,6 +301,7 @@ const MainAppContent: React.FC = () => {
       <LabelBooksResponder />
       <TransferResiCollector />
       <NotesPopup onOpenNotes={() => { setActiveTab('dashboard'); setAskNotes(true); }} />
+      <CheckBubbleHost onResults={() => { setActiveTab('piutang'); setAskCheck(true); }} />
       
       {/* Main panel viewport content wrapper */}
       <main className={`kbi-main ${activeTab === 'purchases' ? 'kbi-main--po ' : ''}flex-1 p-3 sm:p-6 md:p-8 lg:p-10 max-w-full px-4 sm:px-6 md:px-8 space-y-6 overflow-y-auto h-[calc(100vh-57px)] md:h-screen relative z-10 bg-[#FAF8F3] dark:bg-[#0c0a12] pb-28 md:pb-10`}>
@@ -314,7 +322,7 @@ const MainAppContent: React.FC = () => {
             {(activeTab === 'coa' || activeTab === 'journal' || activeTab === 'closing') && <DoubleEntryTab tab={activeTab} setTab={openTab} can={hasPerm} />}
             {activeTab === 'fixed-assets' && <AssetsTab />}
             {activeTab === 'income' && <IncomeTab setTab={setActiveTab} />}
-            {activeTab === 'piutang' && <PiutangTab setTab={setActiveTab} />}
+            {activeTab === 'piutang' && <PiutangTab setTab={setActiveTab} askCheck={askCheck} onCheckShown={() => setAskCheck(false)} />}
             {activeTab === 'perlengkapan' && <PerlengkapanTab />}
             {activeTab === 'iklan' && <IklanTab setTab={setActiveTab} can={hasPerm} />}
             {activeTab === 'beban-lainnya' && <BebanLainnyaTab setTab={setActiveTab} can={hasPerm} />}
@@ -345,7 +353,9 @@ export default function App() {
   return (
     <SidebarProvider>
       <AuthProvider>
-        <MainAppContent />
+        <PaymentCheckProvider>
+          <MainAppContent />
+        </PaymentCheckProvider>
       </AuthProvider>
     </SidebarProvider>
   );

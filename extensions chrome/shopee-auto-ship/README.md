@@ -20,8 +20,8 @@ Maks **3 order sekaligus per platform**, masing-masing di **tab kerja sendiri** 
 5. Ambil nomor resi dari dialog 查看寄件編號.
 
 ## Cek pelunasan (halaman Piutang Usaha)
-Tombol **Cek Shopee** / **Cek iOPEN** / **Cek FamilyMart** (per baris) dan **Cek Pelunasan** dengan pilihan
-Semua / Shopee / iOPEN Mall / FamilyMart
+Tombol **Cek Shopee** / **Cek iOPEN** / **Cek FamilyMart** / **Cek FamiStore** (per baris) dan **Cek Pelunasan** dengan pilihan
+Semua / Shopee / iOPEN Mall / FamilyMart / FamiStore
 (semua order platform itu yang berstatus *Belum Dibayar*). Kalau nominal sama dengan sisa outstanding ERP, ERP langsung
 memposting pelunasan (akun 1101 Cash: NTD); kalau berbeda, baris ditandai selisihnya dan tidak diposting.
 
@@ -49,6 +49,13 @@ Order non-Shopee/iOPEN dengan resi FamilyMart (11 digit angka), dicari lewat nom
 3. Kartu dengan 寄件編號 = resi: 匯款狀態 harus **匯款成功(YYYY/MM/DD)** → tanggal posting.
 4. **金額** di 明細 dibandingkan dengan sisa outstanding ERP.
 Order yang 訂單成立日-nya lebih dari 90 hari lalu tidak ketemu (ditandai), cek manual.
+
+### FamiStore 好賣+
+Order dengan nomor FamiStore (mis. L26C2709N6). Tidak lewat 訂單／匯款查詢 FamilyMart, karena order 好賣+ tidak ada di sana:
+1. Buka 賣家訂單 di famistore.famiport.com.tw (harus sudah login), cari 訂單編號, lalu buka rincian ordernya.
+2. 撥款資訊: 匯款狀態 harus **撥款成功**; 執行日期 = tanggal posting. Selain itu dianggap belum cair (預計撥款日 ikut ditampilkan).
+3. **付款金額** (yang dibayar pembeli di toko) dibandingkan dengan sisa outstanding ERP.
+Ongkir seller dan 跨行匯費 NT$ 10 dipotong 好賣+ per pencairan, bukan per order, jadi tidak ikut dicatat di sini.
 
 Cek pelunasan tetap satu per satu per platform, di tab kerja yang sama dengan Action (安排出貨 / 取寄件編號).
 

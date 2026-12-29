@@ -3,14 +3,16 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { useAuth } from '../lib/auth-context';
-import { isPaymentCheckAvailable, PAYMENT_PLATFORM_LABELS, requestPlatformPayment, unrecordedPlatformFeeCents, type PaymentPlatform } from '../lib/auto-ship';
+import { isPaymentCheckAvailable, type PaymentPlatform } from '../lib/auto-ship';
 import { toLocalDateStr } from '../lib/date-utils';
 import { FALLBACK_IDR_PER_NTD } from '../lib/exchangeRateConstants';
 import { db } from '../lib/firebase';
+import { SITES, type Scope } from '../lib/payment-check';
+import { usePaymentCheck } from '../lib/payment-check-context';
 import { fetchCurrentExchangeRate } from '../lib/period-closing-utils';
-import { addManualReceivable, postEntries, savePlatformPayment, undoEntry, undoPosted, type ManualValues } from '../lib/receivable-posting';
-import { amt, compare, dayText, fromManual, fromOrder, historyOf, isOpen, isReceivableOrder, leftOf, ntd, SITE, siteOf, type Log, type Receivable } from '../lib/receivables';
-import { CheckWindow, SITES, type CheckResult, type CheckRun, type Scope } from './receivables/CheckWindow';
+import { addManualReceivable, postEntries, undoEntry, undoPosted, type ManualValues } from '../lib/receivable-posting';
+import { compare, fromManual, fromOrder, historyOf, isOpen, isReceivableOrder, leftOf, ntd, siteOf, type Log, type Receivable } from '../lib/receivables';
+import { CheckWindow } from './receivables/CheckWindow';
 import { ReceivableScreen } from './receivables/ReceivableScreen';
 import { BulkWindow, ManualWindow, NominalWindow, PayWindow, SettleWindow, WriteOffWindow, type Save } from './receivables/ReceivableWindows';
 import { AskDialog, Toast, type Ask, type ToastState } from './sales/desktop/parts';
@@ -21,7 +23,7 @@ type Win =
   | { kind: 'pay' | 'off'; r: Receivable }
   | { kind: 'settle'; list: Receivable[]; back?: boolean };
 
-export const PiutangTab: React.FC<{ setTab?: (tab: string) => void }> = ({ setTab }) => {
+export const PiutangTab: React.FC<{ setTab?: (tab: string) => void; askCheck?: boolean; onCheckShown?: () => void }> = ({ setTab, askCheck, onCheckShown }) => {
   const { user, profile } = useAuth();
   const canAdjust = profile?.role === 'owner' || profile?.permissions?.['piutang.adjust'] === true;
   const by = profile?.name || user?.displayName || user?.email || '';
@@ -38,7 +40,6 @@ export const PiutangTab: React.FC<{ setTab?: (tab: string) => void }> = ({ setTa
   const setWin = (w: Win | null) => { if (w && !('back' in w) && w.kind !== 'cek') setToast(null); setWinRaw(w); };
   const [ask, setAsk] = useState<Ask | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
-  const [run, setRun] = useState<CheckRun | null>(null);
 
   useEffect(() => {
     const failed = (what: string) => (err: Error) => setToast({ text: `Gagal memuat ${what}: ${err.message}`, error: true });
@@ -62,14 +63,14 @@ export const PiutangTab: React.FC<{ setTab?: (tab: string) => void }> = ({ setTa
   const list = useMemo(() => [...(orders || []), ...(manuals || [])], [orders, manuals]);
   const today = toLocalDateStr();
   const targets = useMemo(() => {
-    const out: Record<PaymentPlatform, Receivable[]> = { shopee: [], iopen: [], familymart: [] };
+    const out: Record<PaymentPlatform, Receivable[]> = { shopee: [], iopen: [], familymart: [], famistore: [] };
     list.filter(isOpen).forEach((r) => { const s = siteOf(r); if (s) out[s].push(r); });
     return out;
   }, [list]);
   const ready = SITES.filter(isPaymentCheckAvailable);
-  // Pengecekan berjalan beberapa menit: selalu pakai data terbaru, bukan yang ada waktu tombolnya ditekan
-  const now = useRef({ list, closed, fx });
-  now.current = { list, closed, fx };
+  // Urungkan bisa ditekan belakangan: pakai periode tutup buku yang terbaru
+  const now = useRef({ closed });
+  now.current = { closed };
 
   // ===== Riwayat piutang yang dibuka =====
   const current = list.find((r) => r.id === openId);
@@ -102,48 +103,18 @@ export const PiutangTab: React.FC<{ setTab?: (tab: string) => void }> = ({ setTa
     run: () => { attempt(async () => { await undoEntry(r, log.id, closed, log.amount); return { text: log.kind === 'nominal' ? 'Nominal dikembalikan. Sales Order ikut berubah.' : `${ntd(log.amount)} dibatalkan.` }; }); },
   });
 
-  // ===== Cek pelunasan =====
-  const stopped = useRef(false);
-  useEffect(() => { stopped.current = false; return () => { stopped.current = true; }; }, []);
-  const checkOne = async (id: string): Promise<CheckResult | null> => {
-    const r = now.current.list.find((x) => x.id === id), site = r && siteOf(r);
-    if (!r || !site || !isOpen(r)) return null; // sudah lunas sewaktu menunggu giliran
-    try {
-      const info = await requestPlatformPayment(site, site === 'familymart' ? r.fmResi : r.orderNo);
-      if (!info.transferred || !info.paidDate) return { r, state: 'wait', text: info.status || 'Belum cair' };
-      const cents = Math.round((info.amount || 0) * 100), paidDate = info.paidDate;
-      if (cents <= 0) return { r, state: 'error', text: `Jumlah uangnya tidak terbaca di ${PAYMENT_PLATFORM_LABELS[site]}.` };
-      const fee = site === 'iopen' ? unrecordedPlatformFeeCents({ totalPrice: r.total, platformFee: r.fee, amountPaid: r.paid, writtenOff: r.off }, info) : 0;
-      const state = fee ? 'match' : compare(r, cents);
-      if (state !== 'match') {
-        if (site === 'iopen' && info.platformFee === undefined) return { r, state: 'error', text: 'Extension KBI Auto 出貨 perlu versi 1.22.0. Reload di chrome://extensions, refresh ERP, lalu cek lagi.' };
-        await savePlatformPayment(r, { platform: site, amount: cents, paidDate });
-        return { r: { ...r, platformPayment: { platform: site, amount: cents, paidDate } }, state: 'seen', text: '' };
-      }
-      const pay = fee ? cents : leftOf(r);
-      await postEntries([{ r, entry: { pay, fee, expectTotal: r.total } }], { date: paidDate, cash: '1101', fx: now.current.fx, by, closedPeriods: now.current.closed });
-      return { r, state: 'posted', text: `${ntd(pay)}, cair ${dayText(paidDate)}${fee ? `, biaya ${SITE[site]} ${amt(fee)} dicatat` : ''}` };
-    } catch (err: any) {
-      return { r, state: 'error', text: err?.message || String(err) };
-    }
+  // ===== Cek pelunasan: antreannya di App, jadi tetap berjalan di halaman lain =====
+  const { run, start, stop, clear } = usePaymentCheck();
+  const begin = (scope: Scope) => {
+    start(ready.filter((s) => scope === 'all' || s === scope).flatMap((s) => targets[s]), scope);
+    setWin(null);
   };
-  const start = async (scope: Scope, only?: Receivable) => {
-    if (run?.running) return;
-    const ids = (only ? [only] : ready.filter((s) => scope === 'all' || s === scope).flatMap((s) => targets[s])).map((r) => r.id);
-    if (!ids.length) return;
-    stopped.current = false;
+  // "Lihat hasil" di bubble membuka jendela hasilnya di sini
+  useEffect(() => {
+    if (!askCheck) return;
     setWin({ kind: 'cek' });
-    setRun({ scope, only: only?.id, done: 0, total: ids.length, now: '', running: true, results: [] });
-    // Satu per satu: extension hanya punya satu tab kerja per platform
-    for (const id of ids) {
-      const r = now.current.list.find((x) => x.id === id), site = r && siteOf(r);
-      setRun((v) => v && { ...v, now: r && site ? `${PAYMENT_PLATFORM_LABELS[site]}, ${r.name}` : '' });
-      const result = await checkOne(id);
-      setRun((v) => v && { ...v, done: v.done + 1, results: result ? [...v.results, result] : v.results });
-      if (stopped.current) break;
-    }
-    setRun((v) => v && { ...v, running: false, stopping: false });
-  };
+    onCheckShown?.();
+  }, [askCheck]);
 
   const close = () => setWin(null);
   // Jendela yang dibuka dari hasil cek kembali ke hasilnya
@@ -155,8 +126,8 @@ export const PiutangTab: React.FC<{ setTab?: (tab: string) => void }> = ({ setTa
       <ReceivableScreen
         list={list} loading={!orders || !manuals} mobile={mobile} today={today} canAdjust={canAdjust} ready={ready} run={run} targets={SITES.reduce((n, s) => n + targets[s].length, 0)}
         openId={openId} logs={logs} onOpen={setOpenId}
-        onCheck={() => { if (!run?.running) setRun(null); setWin({ kind: 'cek' }); }}
-        onCheckOne={(r) => start(siteOf(r)!, r)}
+        onCheck={() => { clear(); setWin({ kind: 'cek' }); }}
+        onCheckOne={(r) => start([r], siteOf(r)!, r.id)}
         onBulk={() => setWin({ kind: 'bulk' })} onManual={() => setWin({ kind: 'manual' })}
         onNominal={(r, to) => setWin({ kind: 'nominal', r, to })} onPay={(r) => setWin({ kind: 'pay', r })} onWriteOff={(r) => setWin({ kind: 'off', r })}
         onSettle={(l) => setWin({ kind: 'settle', list: l })} onUndo={undo} onOrder={setTab ? openOrder : undefined}
@@ -164,7 +135,7 @@ export const PiutangTab: React.FC<{ setTab?: (tab: string) => void }> = ({ setTa
       {win?.kind === 'cek' && (
         <CheckWindow
           run={run} targets={targets} ready={ready} latest={(id) => list.find((r) => r.id === id)} today={today} canAdjust={canAdjust}
-          onStart={(s) => start(s)} onStop={() => { stopped.current = true; setRun((v) => v && { ...v, stopping: true }); }} onAgain={() => setRun(null)}
+          onStart={begin} onStop={stop} onAgain={clear} onDone={() => { close(); clear(); }}
           onNominal={(r) => setWin({ kind: 'nominal', r, to: compare(r, r.platformPayment!.amount) === 'settled' ? r.paid + r.off : undefined, back: true })}
           onSettle={(l) => setWin({ kind: 'settle', list: l, back: true })} onClose={close}
         />

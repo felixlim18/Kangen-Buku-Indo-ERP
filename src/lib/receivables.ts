@@ -1,7 +1,7 @@
 // Aturan Piutang Usaha tanpa Firestore dan React: daftar, kelompok, hasil cek platform, dan hitungan pembayaran.
 // Yang menulis ke Firestore: receivable-posting.ts.
 import type { SalesOrder } from '../types';
-import { getAutoShipPlatform, type PaymentPlatform } from './auto-ship';
+import { getAutoShipPlatform, isFamiStoreOrderNo, type PaymentPlatform } from './auto-ship';
 import { getTimestampMs, shortDate } from './order-dates';
 import { detectLogisticsFromResi, sanitizeResiNumber } from './sales-logistics-utils';
 import { displayName } from './sales-row-view';
@@ -67,9 +67,9 @@ export const fromManual = (id: string, m: any): Receivable => ({
 export const leftOf = (r: Pick<Receivable, 'total' | 'paid' | 'off'>): number => r.total - r.paid - r.off;
 export const isOpen = (r: Receivable): boolean => leftOf(r) > ROUNDING;
 
-/** Situs tempat pelunasan order ini bisa dicek. Shopee dan iOPEN dari nomor order, FamilyMart dari nomor resi. */
-export const siteOf = (r: Receivable): PaymentPlatform | null => (r.source === 'so' ? getAutoShipPlatform(r.orderNo) || (r.fmResi ? 'familymart' : null) : null);
-export const SITE: Record<PaymentPlatform, string> = { shopee: 'Shopee', iopen: 'iOPEN', familymart: 'FamilyMart' };
+/** Situs tempat pelunasan order ini bisa dicek. Shopee, iOPEN, dan FamiStore dari nomor order, FamilyMart dari nomor resi. */
+export const siteOf = (r: Receivable): PaymentPlatform | null => (r.source === 'so' ? getAutoShipPlatform(r.orderNo) || (isFamiStoreOrderNo(r.orderNo) ? 'famistore' : null) || (r.fmResi ? 'familymart' : null) : null);
+export const SITE: Record<PaymentPlatform, string> = { shopee: 'Shopee', iopen: 'iOPEN', familymart: 'FamilyMart', famistore: 'FamiStore' };
 
 /**
  * Uang yang cair di platform dibanding catatan. match = sisanya persis tertutup uang itu; settled = uang itu yang sudah

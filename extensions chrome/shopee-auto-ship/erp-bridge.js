@@ -4,6 +4,7 @@ document.documentElement.dataset.kbiAutoShipExt = '6'; // versi protokol: 3 = PR
 document.documentElement.dataset.kbiShopeePayment = '1'; // cek pelunasan Shopee (款項已完成轉帳 + 原始訂單進帳) tersedia
 document.documentElement.dataset.kbiIopenPayment = '1'; // cek pelunasan iOPEN Mall (對帳單 匯款成功 + 撥款金額) tersedia
 document.documentElement.dataset.kbiFamilymartPayment = '1'; // cek pelunasan FamilyMart (匯款成功 + 金額, per nomor resi) tersedia
+document.documentElement.dataset.kbiFamistorePayment = '1'; // cek pelunasan FamiStore 好賣+ (撥款成功 + 付款金額) tersedia
 
 document.documentElement.dataset.kbiShopeeImport = '2'; // tarik order 待出貨 Shopee ke Sales Orders (2 = progres + Batal)
 
@@ -11,7 +12,7 @@ document.documentElement.dataset.kbiIopenOrder = '1'; // Auto Order iOPEN Mall u
 
 document.documentElement.dataset.kbiTransferResi = '1'; // buat resi 7-ELEVEN / FamilyMart untuk order yang bukan COD (transfer-resi-bg.js)
 
-const FORWARDED = ['AUTO_SHIP', 'PRINT_LABELS', 'SHOPEE_PAYMENT', 'IOPEN_PAYMENT', 'FAMILYMART_PAYMENT', 'SHOPEE_IMPORT', 'SHOPEE_IMPORT_CANCEL', 'IOPEN_ORDER', 'IOPEN_ORDER_PENDING', 'IOPEN_ORDER_ACK', 'TRANSFER_RESI', 'TRANSFER_RESI_PENDING', 'TRANSFER_RESI_ACK'];
+const FORWARDED = ['AUTO_SHIP', 'PRINT_LABELS', 'SHOPEE_PAYMENT', 'IOPEN_PAYMENT', 'FAMILYMART_PAYMENT', 'FAMISTORE_PAYMENT', 'SHOPEE_IMPORT', 'SHOPEE_IMPORT_CANCEL', 'IOPEN_ORDER', 'IOPEN_ORDER_PENDING', 'IOPEN_ORDER_ACK', 'TRANSFER_RESI', 'TRANSFER_RESI_PENDING', 'TRANSFER_RESI_ACK'];
 
 window.addEventListener('message', (event) => {
   if (event.source !== window) return;
