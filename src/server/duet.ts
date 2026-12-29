@@ -1,6 +1,6 @@
 // Sambungan ERP untuk Claude Duet: server MCP kecil (Streamable HTTP, tanpa sesi) di POST /api/duet/mcp.
 //
-// Membaca: duet-read.ts (seluruh ERP) dan duet-check.ts (isian bulanan). Mencatat: duet-posting.ts. Mengubah dan membatalkan catatan buatan Duet: duet-change.ts.
+// Membaca: duet-read.ts (seluruh ERP) dan duet-check.ts (isian bulanan). Mencatat: duet-posting.ts, duet-modal.ts, duet-utang.ts, duet-terima.ts, dan duet-kas.ts. Mengubah dan membatalkan catatan buatan Duet: duet-change.ts.
 // Yang menulis selalu dua langkah: draft, lalu simpan (duet-save.ts) sesudah pengguna setuju.
 // Kuncinya DUET_API_KEY, dikirim Claude sebagai "Authorization: Bearer ...". Pembuatannya: npm run duet:setup.
 import crypto from 'node:crypto';
@@ -8,9 +8,13 @@ import express from 'express';
 import { BEBAN_KIND } from '../lib/expense-list';
 import { ongkirText, pendingText } from './duet-check';
 import { madeText, prepareCancel, prepareEdit } from './duet-change';
+import { prepareCheck, prepareMove } from './duet-kas';
+import { prepareEquity } from './duet-modal';
 import { KINDS, prepareAd, prepareBeban, prepareOngkir, prepareSalary } from './duet-posting';
 import { readErp, SECTIONS } from './duet-read';
 import { saveDraft } from './duet-save';
+import { prepareReceive } from './duet-terima';
+import { prepareDebt } from './duet-utang';
 
 const text = (description: string) => ({ type: 'string', description }), object = (required: string[], properties: Record<string, unknown>) => ({ type: 'object', additionalProperties: false, required, properties });
 const DAY = text('Tanggal dibayar, YYYY-MM-DD. Kosong = hari ini di Taiwan.');
@@ -20,7 +24,7 @@ const MONEY = {
 };
 const FROM = { type: 'string', enum: ['NTD', 'IDR'], description: 'Kas yang dipakai: NTD = Cash NT$, IDR = Cash Rupiah. Tanyakan kalau tidak disebut.' };
 const READ = { readOnlyHint: true, openWorldHint: false }, DRAFT = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
-const NOMOR = text('Nomor dari daftar_catatan: JU... (jurnal), AD... (iklan), atau OKB... (ongkir).');
+const NOMOR = text('Nomor dari daftar_catatan: JU... (jurnal), AD... (iklan), OKB... (ongkir), PY... (pinjaman), atau REC-... (cocokkan saldo).');
 const KATEGORI = { type: 'string', enum: KINDS, description: KINDS.map((k) => `${k} = ${BEBAN_KIND[k]}`).join(', ') };
 const NOT_YET = 'BELUM masuk pembukuan. Jangan mengarang angka: tanyakan yang tidak disebut.';
 
@@ -41,7 +45,7 @@ const TOOLS = [
   },
   {
     name: 'siapkan_beban', title: 'Siapkan draft beban', annotations: DRAFT, run: prepareBeban,
-    description: `Siapkan draft satu pengeluaran kecil untuk Beban Lainnya, misalnya internet, listrik, sewa, admin bank, pajak, atau sumbangan. ${NOT_YET} JANGAN dipakai untuk iklan, gaji, ongkir, Freight In, komisi, cicilan, atau stok buku.`,
+    description: `Siapkan draft satu pengeluaran kecil untuk Beban Lainnya, misalnya internet, listrik, sewa, admin bank, pajak, atau sumbangan. ${NOT_YET} JANGAN dipakai untuk iklan, gaji, ongkir, prive, Freight In, komisi, cicilan, atau stok buku.`,
     inputSchema: object(['keterangan', 'kategori', 'mata_uang', 'jumlah'], {
       tanggal: DAY, keterangan: text('Untuk apa, singkat. Untuk beban rutin pakai nama yang persis sama dengan di cek_belum_diisi.'), kategori: KATEGORI, ...MONEY,
     }),
@@ -64,18 +68,61 @@ const TOOLS = [
     }),
   },
   {
+    name: 'siapkan_modal', title: 'Siapkan draft prive atau setoran modal', annotations: DRAFT, run: prepareEquity,
+    description: `Siapkan draft prive (Felix mengambil uang usaha untuk keperluan pribadi) atau setoran modal (Felix menambah uang ke usaha dan tidak minta dikembalikan). ${NOT_YET} Kalau pengguna hanya bilang "ambil uang" atau "masukkan uang", TANYAKAN dulu: uang keluar bisa berarti prive, beban toko, atau bayar utang; uang masuk bisa berarti setoran modal atau pinjaman. Pinjaman dan pembayaran utang memakai siapkan_utang.`,
+    inputSchema: object(['jenis', 'mata_uang', 'jumlah'], {
+      jenis: { type: 'string', enum: ['prive', 'setoran'], description: 'prive = uang usaha diambil pemilik. setoran = uang pemilik masuk ke usaha.' }, tanggal: text('Tanggal uangnya diambil atau disetor, YYYY-MM-DD. Kosong = hari ini di Taiwan.'),
+      ...MONEY, mata_uang: { ...MONEY.mata_uang, description: 'Kas yang berubah: NTD = Cash NT$, IDR = Cash Rupiah. Tanyakan kalau tidak disebut.' }, catatan: text('Boleh kosong.'),
+    }),
+  },
+  {
+    name: 'siapkan_utang', title: 'Siapkan draft pinjaman atau bayar utang', annotations: DRAFT, run: prepareDebt,
+    description: `Siapkan draft pinjaman baru yang uangnya masuk ke usaha, atau pembayaran utang: pinjaman (misalnya ke Felix) atau PO yang belum dibayar. Sisa utangnya bisa dilihat di lihat_erp bagian utang. ${NOT_YET} Pembayaran dibagi ke utang terlama dulu; tunjukkan pembagiannya. Uang pemilik yang tidak minta dikembalikan = siapkan_modal.`,
+    inputSchema: object(['jenis', 'mata_uang', 'jumlah'], {
+      jenis: { type: 'string', enum: ['pinjam', 'bayar'], description: 'pinjam = pinjaman masuk ke kas. bayar = kas keluar untuk melunasi utang.' }, siapa: text('Nama yang meminjamkan atau yang dibayar. Wajib untuk pinjam.'), kode: text('Hanya bayar, kalau pengguna menunjuk satu utang: kode PY... atau PO...'),
+      tanggal: text('Tanggal uangnya masuk atau dibayar, YYYY-MM-DD. Kosong = hari ini di Taiwan.'), ...MONEY, mata_uang: { ...MONEY.mata_uang, description: 'Kas yang berubah: NTD = Cash NT$, IDR = Cash Rupiah. Tanyakan kalau tidak disebut.' },
+      kurs: { type: 'number', description: 'Rp per NT$ 1, hanya kalau Rupiah terlibat dan hanya kalau disebut. Kosong = kurs ERP.' }, catatan: text('Boleh kosong.'),
+    }),
+  },
+  {
+    name: 'siapkan_transfer', title: 'Siapkan draft transfer masuk dari pembeli', annotations: DRAFT, run: prepareReceive,
+    description: `Siapkan draft uang transfer pembeli yang sudah masuk, untuk satu atau banyak order. Kode order dan sisa tagihannya ada di lihat_erp bagian transfer. Kalau pengguna hanya menyebut nama dan ordernya lebih dari satu, tanyakan yang mana. ${NOT_YET} Bukan untuk COD, Shopee, atau pengembalian uang ke pembeli: itu diisi di ERP.`,
+    inputSchema: object(['order', 'masuk_ke'], {
+      masuk_ke: { type: 'string', enum: ['NTD', 'IDR'], description: 'Kas yang menerima: NTD = rekening Taiwan, IDR = rekening Indonesia. Tanyakan kalau tidak disebut.' }, tanggal: text('Tanggal uangnya masuk, YYYY-MM-DD. Kosong = hari ini di Taiwan.'),
+      order: { type: 'array', minItems: 1, maxItems: 50, items: object(['kode', 'jumlah'], {
+        kode: text('Kode order lengkap, misalnya #S261228011.'), jumlah: { type: 'number', description: 'Uang yang benar-benar masuk, dalam mata uang masuk_ke.' }, anggap_lunas: { type: 'boolean', description: 'true HANYA kalau pengguna bilang kekurangannya diikhlaskan. Kosong = sisanya tetap ditagih.' },
+      }) }, kurs: { type: 'number', description: 'Rp per NT$ 1, hanya untuk IDR dan hanya kalau disebut. Kosong = kurs ERP.' }, catatan: text('Misalnya 5 digit akhir rekening pengirim. Boleh kosong.'),
+    }),
+  },
+  {
+    name: 'siapkan_pindah_kas', title: 'Siapkan draft pindah uang antar kas', annotations: DRAFT, run: prepareMove,
+    description: `Siapkan draft tukar uang dari Kas NTD ke Kas Rupiah atau sebaliknya. ${NOT_YET} Jumlah yang diterima harus dari pengguna, jangan dihitung sendiri dari kurs. Pindah antar rekening dengan mata uang yang sama tidak perlu dicatat karena saldo bukunya tidak berubah.`,
+    inputSchema: object(['dari', 'dikirim', 'diterima'], {
+      dari: { type: 'string', enum: ['NTD', 'IDR'], description: 'Kas asal. Tujuannya otomatis kas yang satunya.' }, dikirim: { type: 'number', description: 'Jumlah keluar dari kas asal, di luar biaya.' }, diterima: { type: 'number', description: 'Jumlah yang sampai di kas tujuan, dalam mata uang kas tujuan.' },
+      biaya: { type: 'number', description: 'Biaya transfer dalam mata uang kas asal. Kosong = tidak ada.' }, tanggal: text('YYYY-MM-DD. Kosong = hari ini di Taiwan.'), catatan: text('Misalnya tukar di Wise. Boleh kosong.'),
+    }),
+  },
+  {
+    name: 'siapkan_cocokkan_saldo', title: 'Siapkan draft cocokkan saldo', annotations: DRAFT, run: prepareCheck,
+    description: 'Bandingkan saldo rekening di m-banking dengan saldo buku, lalu siapkan catatan hasilnya. Tidak mengubah buku, walaupun ada selisih. Butuh saldo SEMUA rekening di kas itu; nama rekeningnya ada di lihat_erp bagian bank_kas. Jangan mengarang saldo.',
+    inputSchema: object(['kas', 'rekening'], {
+      kas: { type: 'string', enum: ['NTD', 'IDR'], description: 'NTD = Kas NTD, IDR = Kas Rupiah.' }, tanggal: text('Saldo per tanggal, YYYY-MM-DD. Kosong = hari ini di Taiwan.'),
+      rekening: { type: 'array', minItems: 1, items: object(['nama', 'saldo'], { nama: text('Nama rekening seperti di ERP.'), saldo: { type: 'number', description: 'Saldo di m-banking.' } }) }, catatan: text('Boleh kosong.'),
+    }),
+  },
+  {
     name: 'daftar_catatan', title: 'Lihat catatan buatan Duet', annotations: READ, run: madeText,
     description: 'Daftar catatan yang dibuat lewat Duet dalam satu bulan, dengan nomornya. Hanya catatan ini yang bisa diubah atau dibatalkan. Hanya membaca.',
     inputSchema: object([], { bulan: text('YYYY-MM. Kosong = bulan ini.'), karyawan: text('Nama, hanya untuk mencari gaji satu orang.') }),
   },
   {
     name: 'siapkan_ubah', title: 'Siapkan draft perubahan', annotations: DRAFT, run: prepareEdit,
-    description: 'Siapkan perubahan satu catatan Beban Lainnya atau iklan buatan Duet yang sudah tersimpan. Isi hanya bagian yang diubah. Tunjukkan SEBELUM dan SESUDAH ke pengguna. BELUM mengubah pembukuan. Gaji dan ongkir tidak bisa diubah: batalkan lalu catat ulang.',
-    inputSchema: object(['nomor'], { nomor: NOMOR, tanggal: text('Tanggal dibayar yang baru, YYYY-MM-DD.'), keterangan: text('Hanya beban.'), kategori: { ...KATEGORI, description: `Hanya beban. ${KATEGORI.description}` }, sumber: text('Hanya iklan.'), catatan: text('Hanya iklan. Teks kosong = hapus catatannya.'), ...MONEY }),
+    description: 'Siapkan perubahan satu catatan Beban Lainnya, iklan, prive, atau setoran modal buatan Duet yang sudah tersimpan. Isi hanya bagian yang diubah. Tunjukkan SEBELUM dan SESUDAH ke pengguna. BELUM mengubah pembukuan. Yang lain tidak bisa diubah: batalkan lalu catat ulang. Begitu juga prive yang seharusnya setoran, atau sebaliknya.',
+    inputSchema: object(['nomor'], { nomor: NOMOR, tanggal: text('Tanggal dibayar yang baru, YYYY-MM-DD.'), keterangan: text('Hanya beban.'), kategori: { ...KATEGORI, description: `Hanya beban. ${KATEGORI.description}` }, sumber: text('Hanya iklan.'), catatan: text('Hanya iklan, prive, dan setoran modal. Teks kosong = hapus catatannya.'), ...MONEY }),
   },
   {
     name: 'siapkan_batal', title: 'Siapkan draft pembatalan', annotations: DRAFT, run: prepareCancel,
-    description: 'Siapkan pembatalan satu catatan buatan Duet: beban, iklan, gaji, atau pembayaran ongkir. BELUM membatalkan apa pun. Kalau pengguna tidak menyebut catatan yang mana dengan jelas, tanyakan dulu.',
+    description: 'Siapkan pembatalan satu catatan buatan Duet: beban, iklan, gaji, ongkir, prive, setoran modal, pinjaman, pembayaran utang, transfer pembeli, pindah kas, atau cocokkan saldo. BELUM membatalkan apa pun. Kalau pengguna tidak menyebut catatan yang mana dengan jelas, tanyakan dulu.',
     inputSchema: object(['nomor'], { nomor: NOMOR }),
   },
   {
@@ -91,7 +138,7 @@ async function answer(m: any): Promise<any> {
   if (m.id === undefined || m.id === null) return null; // notifikasi: tidak dijawab
   const ok = (result: any) => ({ jsonrpc: '2.0', id: m.id, result }), bad = (code: number, message: string) => ({ jsonrpc: '2.0', id: m.id, error: { code, message } });
   if (m.method === 'initialize') return ok({
-    protocolVersion: VERSIONS.includes(m.params?.protocolVersion) ? m.params.protocolVersion : VERSIONS[0], capabilities: { tools: {} }, serverInfo: { name: 'kangenbukuindo-erp', title: 'ERP KangenBukuIndo', version: '0.4.0' },
+    protocolVersion: VERSIONS.includes(m.params?.protocolVersion) ? m.params.protocolVersion : VERSIONS[0], capabilities: { tools: {} }, serverInfo: { name: 'kangenbukuindo-erp', title: 'ERP KangenBukuIndo', version: '0.6.0' },
     instructions: 'Pembukuan toko buku KangenBukuIndo di Taiwan. Jawab dalam Bahasa Indonesia yang sederhana. Tampilkan draft dan tunggu persetujuan sebelum menyimpan apa pun.',
   });
   if (m.method === 'ping') return ok({});

@@ -1,4 +1,5 @@
-// Claude Duet, bagian mencatat: Beban Lainnya, iklan, gaji, dan ongkir. Mengubah dan membatalkan ada di duet-change.ts.
+// Claude Duet, bagian mencatat: Beban Lainnya, iklan, gaji, dan ongkir. Prive dan setoran modal ada di duet-modal.ts,
+// utang di duet-utang.ts, transfer pembeli di duet-terima.ts, pindah kas dan cocokkan saldo di duet-kas.ts, mengubah dan membatalkan di duet-change.ts.
 //
 // Selalu dua langkah. siapkan_* hanya membuat draft (duetDrafts/{id}, tidak masuk pembukuan); simpan_draft (duet-save.ts) menulis
 // catatannya beserta jurnal dalam satu transaksi. Bentuk dokumennya sama dengan saveBeban, saveAd, payOngkir (src/lib/expense-posting.ts) dan
@@ -30,6 +31,11 @@ export interface Paid { kas: Kas; jumlah: number; kurs: number; cents: number }
 export const money = (kas: Kas, n: number) => (kas === 'idr' ? rpText(n) : ntExact(Math.round(n * 100)));
 export const paidLine = (p: Paid) => `Jumlah: ${money(p.kas, p.jumlah)}${p.kas === 'idr' ? `, dicatat ${ntExact(p.cents)} (kurs Rp ${p.kurs.toLocaleString('en-US', { maximumFractionDigits: 2 })})` : ''}`;
 export const at = (day: string) => Timestamp.fromDate(new Date(`${day}T12:00:00`));
+/** Satu baris jurnal; idr diisi hanya kalau nilainya memang Rupiah. Sama dengan `line` di accounting-posting.ts. */
+export const line = (acc: Acc, side: 'debit' | 'credit', cents: number, idr = 0) => ({
+  account: acc.name, accountCode: acc.code, debit: side === 'debit' ? cents : 0, credit: side === 'credit' ? cents : 0,
+  ...(idr ? { originalCurrency: 'IDR', originalDebitIDR: side === 'debit' ? idr : 0, originalCreditIDR: side === 'credit' ? idr : 0 } : {}),
+});
 export const payLines = (acc: Acc, p: Paid) => {
   const cash = ACC_KAS[p.kas];
   return [
@@ -54,18 +60,22 @@ export const closedText = (day: string) => `Buku ${monthName(day.slice(0, 7))} s
 export const isClosed = (data: any) => data?.status === 'Ditutup';
 export const assertOpen = async (day: string) => { if (isClosed((await db().doc(`periodClosings/${day.slice(0, 7)}`).get()).data())) throw new Error(closedText(day)); };
 
-export async function readDay(v: any, today: string): Promise<string> {
+export function parseDay(v: any, today: string): string {
   const day = String(v || today);
   if (!isDay(day) || toLocalDateStr(new Date(`${day}T12:00:00`)) !== day) throw new Error('Tanggal tidak benar. Tulis YYYY-MM-DD.');
   if (day > today) throw new Error(`Tanggal ${day} belum lewat. Hari ini ${today}.`);
+  return day;
+}
+export async function readDay(v: any, today: string): Promise<string> {
+  const day = parseDay(v, today);
   await assertOpen(day);
   return day;
 }
-const readKas = (v: any): Kas => {
+export const readKas = (v: any): Kas => {
   if (v !== 'NTD' && v !== 'IDR') throw new Error('Mata uang harus NTD atau IDR. Tanyakan kalau tidak disebut.');
   return v === 'IDR' ? 'idr' : 'ntd';
 };
-const tooFine = (n: number, unit: number) => Math.abs(n * unit - Math.round(n * unit)) > 1e-6;
+export const tooFine = (n: number, unit: number) => Math.abs(n * unit - Math.round(n * unit)) > 1e-6;
 export async function readPaid(a: any, day: string, today: string): Promise<Paid> {
   const kas = readKas(a.mata_uang), jumlah = Number(a.jumlah);
   if (!Number.isFinite(jumlah) || jumlah <= 0) throw new Error('Jumlah harus angka lebih dari 0.');
@@ -85,7 +95,7 @@ export interface SalaryDraft { jenis: 'gaji'; ym: string; kas: Kas; rows: Salary
 export interface OngkirDraft extends Paid { jenis: 'ongkir'; tanggal: string; rows: { id: string; docNo: string; soId: string; code: string; kurir: string; cents: number }[] }
 
 const same = (x: string, y: string) => x.trim().toLowerCase() === y.trim().toLowerCase();
-const twinText = (list: string[]) => (list.length ? [`PERINGATAN, mungkin sudah pernah dicatat: ${list.slice(0, 3).join('; ')}. Tanyakan dulu.`] : []);
+export const twinText = (list: string[]) => (list.length ? [`PERINGATAN, mungkin sudah pernah dicatat: ${list.slice(0, 3).join('; ')}. Tanyakan dulu.`] : []);
 export async function keepDraft<T extends { jenis: string }>(draft: T, lines: string[], head = 'DRAFT, belum masuk pembukuan.'): Promise<string> {
   const id = crypto.randomUUID();
   await db().doc(`duetDrafts/${id}`).set({ status: 'pending', draft, createdAt: Timestamp.now() });
@@ -95,8 +105,8 @@ const monthOf = (col: string, field: string, day: string) => db().collection(col
 
 /** Pengeluaran yang punya tempatnya sendiri. Kalau masuk Beban Lainnya, laporannya salah kelompok. */
 const ELSEWHERE: [RegExp, string][] = [
-  [/\b(iklan|ads?|adsense|boost)\b/i, 'Pakai siapkan_iklan.'], [/\b(gaji|payroll|salary)\b/i, 'Pakai siapkan_gaji.'], [/\b(ongkir|ongkos kirim)\b/i, 'Pakai daftar_ongkir lalu siapkan_ongkir.'],
-  ...([[/\b(freight|forwarder|kargo|cargo)\b/i, 'Freight In'], [/\bkomisi\b/i, 'Partner'], [/\b(cicilan|pinjaman|utang|hutang)\b/i, 'Accounting, Utang'], [/\b(prive|setoran modal)\b/i, 'Accounting, Modal']] as [RegExp, string][])
+  [/\b(iklan|ads?|adsense|boost)\b/i, 'Pakai siapkan_iklan.'], [/\b(gaji|payroll|salary)\b/i, 'Pakai siapkan_gaji.'], [/\b(ongkir|ongkos kirim)\b/i, 'Pakai daftar_ongkir lalu siapkan_ongkir.'], [/\b(prive|setoran modal)\b/i, 'Pakai siapkan_modal.'], [/\b(cicilan|pinjaman|utang|hutang)\b/i, 'Pakai siapkan_utang.'],
+  ...([[/\b(freight|forwarder|kargo|cargo)\b/i, 'Freight In'], [/\bkomisi\b/i, 'Partner']] as [RegExp, string][])
     .map(([re, menu]): [RegExp, string] => [re, `Tempatnya di menu ${menu}, dan sambungan ini belum bisa mencatat ke sana. Minta pengguna mengisinya di ERP.`]),
 ];
 export const checkBeban = (keterangan: string, kategori: string): void => {
@@ -158,7 +168,7 @@ export async function prepareSalary(a: any): Promise<string> {
   ]);
 }
 
-const plain = (code: string) => code.replace(/^#+/, '').trim().toLowerCase();
+export const plain = (code: string) => code.replace(/^#+/, '').trim().toLowerCase();
 export async function prepareOngkir(a: any): Promise<string> {
   const today = toLocalDateStr(), wanted: any[] = Array.isArray(a.order) ? a.order : [], kas = readKas(a.dibayar_dari);
   if (!wanted.length) throw new Error('Sebutkan kode order dan ongkirnya.');
@@ -185,15 +195,16 @@ const nextCode = async (prefix: string, day: string, width: number): Promise<str
   const n = await db().runTransaction(async (tx) => { const next = ((await tx.get(ref)).data()?.value || 0) + 1; tx.set(ref, { value: next }); return next; });
   return `${prefix}${ymd}${String(n).padStart(width, '0')}`;
 };
-const journalId = (day: string) => getNextJournalId(`${day}T12:00:00`);
+export const journalId = (day: string) => getNextJournalId(`${day}T12:00:00`);
 export const VIA = 'claude_duet';
 const source = { createdVia: VIA };
 
+interface Log { action?: 'UPDATE' | 'DELETE'; entityType: string; entityId: string; code?: string; details: string; after?: string; sensitive?: true }
 export interface Job {
   /** Tanggal yang bukunya harus masih terbuka, nomor jurnal baru, dan akun yang harus ada */
   days: string[]; journals: string[]; accounts: string[];
   head?: string; text: string;
-  log: { action?: 'UPDATE' | 'DELETE'; entityType: string; entityId: string; code?: string; details: string; sensitive?: true };
+  log: Log | Log[];
   /** Nomor pembayaran ongkir, supaya pembayaran tanpa jurnal tetap dikenali sebagai buatan Duet */
   payId?: string;
   /** Membaca yang perlu dibaca di dalam transaksi, lalu mengembalikan penulisnya */
