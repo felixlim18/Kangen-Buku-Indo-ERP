@@ -166,6 +166,7 @@ const money = (s) => {
 let payLimitedUntil = 0;
 let payLoading = null;
 let payIndex = null; // { at, statements: [{ no, status, paidDate, rows }] }
+let payList = null; // { at, list }: daftar 對帳單 terakhir, dipakai lagi untuk membaca 跨行匯費 tanpa permintaan baru
 
 async function payFetch(query, body) {
   const res = await fetch(`${location.origin}${location.pathname}?${query}`, body ? { method: 'POST', body, headers: { 'X-Requested-With': 'XMLHttpRequest' } } : {});
@@ -195,9 +196,32 @@ async function payStatementList() {
     } catch {}
     if (!Array.isArray(data?.billing_list)) throw new Error('Daftar 對帳單 iOPEN tidak terbaca. Pastikan sudah login 賣家中心.');
     pages = Number(data.total_page) || 1;
-    for (const b of data.billing_list) list.push({ no: b.wbilm_no, status: b.r_status_desc });
+    for (const b of data.billing_list) {
+      list.push({ no: b.wbilm_no, status: b.r_status_desc, paidDate: slashDate(b.remittance_date), payable: b.wbil_payable_amt, fee: b.remittance_fee_amt, net: b.actual_payable_amt });
+    }
   }
+  payList = { at: Date.now(), list };
   return list;
+}
+
+// ===== Pencairan: 跨行匯費 dipotong sekali per 對帳單 (應撥款金額 − 跨行匯費 = 實際撥款金額), bukan per order =====
+const listAmount = (v) => (/^\d+(\.\d+)?$/.test(String(v ?? '').replace(/,/g, '').trim()) ? Number(String(v).replace(/,/g, '')) : null);
+
+async function readPayouts(known) {
+  if (!isPaymentPage()) throw new Error('Halaman iOPEN Mall tidak dikenali. Pastikan sudah login 賣家中心.');
+  let list = payList && Date.now() - payList.at < PAY_LIST_REUSE_MS ? payList.list : null;
+  if (!list) {
+    checkPayLimit();
+    list = await payStatementList();
+  }
+  return list.filter((b) => b.status === PAID && !known.includes(b.no)).map((b) => {
+    const payable = listAmount(b.payable), fee = listAmount(b.fee), net = listAmount(b.net);
+    // Lebih baik gagal daripada mencatat angka yang salah kalau iOPEN mengubah datanya
+    if (!b.no || !b.paidDate || payable == null || fee == null || net == null || Math.abs(payable - fee - net) > 0.001) {
+      throw new Error(`跨行匯費 對帳單 ${b.no || '?'} iOPEN tidak terbaca.`);
+    }
+    return { no: b.no, date: b.paidDate, payable, fee, net };
+  });
 }
 
 function parseStatement(html, no) {
@@ -286,7 +310,14 @@ chrome.runtime.onMessage.addListener((msg) => {
 });
 
 chrome.runtime.onMessage.addListener((msg) => {
-  if (msg?.type !== 'RUN' || msg.platform !== 'iopen' || msg.action === 'payment') return;
+  if (msg?.type !== 'RUN' || msg.platform !== 'iopen' || msg.action !== 'payouts') return;
+  readPayouts(msg.known || [])
+    .then((payouts) => chrome.runtime.sendMessage({ type: 'DONE', ok: true, payouts }))
+    .catch((err) => chrome.runtime.sendMessage({ type: 'DONE', ok: false, noRetry: true, error: err.message }));
+});
+
+chrome.runtime.onMessage.addListener((msg) => {
+  if (msg?.type !== 'RUN' || msg.platform !== 'iopen' || msg.action !== 'ship') return;
   run(msg.orderNo)
     .then((resi) => {
       // null = halaman sedang pindah, RUN berikutnya datang dari halaman baru

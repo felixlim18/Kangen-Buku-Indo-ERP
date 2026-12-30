@@ -6,7 +6,7 @@ import type { SalesOrder } from '../types';
 import { logActivity } from './activity-logger';
 import { requestFamiPayouts, type FamiPayout } from './auto-ship';
 import { ntExact, payoutLines, payoutText } from './expense-list';
-import { assertOpen, at, KAS_ACC, nextCode, payLines, putOngkir } from './expense-posting';
+import { assertOpen, KAS_ACC, nextCode, putOngkir, putTransferFee } from './expense-posting';
 import { db } from './firebase';
 import { AUTO_ACCOUNTS, ensureAutoAccountExists } from './journalAuto';
 import { getNextJournalIds } from './journalUtils';
@@ -36,14 +36,7 @@ export async function postPayout(p: FamiPayout): Promise<{ shipping: number; fee
     const mark = await tx.get(markRef());
     if (mark.data()?.payouts?.[p.key]) return false;
     if (shipping) await putOngkir(tx, lines, { date: p.date, ...cash(shipping) }, { payId, journalId: shipJournal, title: `Ongkos Kirim FamiStore, cair ${dayText(p.date, true)}` });
-    if (fee) {
-      tx.set(doc(db, 'bebanLainnya', feeId), {
-        tanggal: p.date, kategori: 'admin', keterangan: what, dibayarViaCode: kas.code, dibayarViaName: kas.name, currency: 'NTD', amount: fee / 100, amountNTD: fee, exchangeRate: 1, journalId: feeJournal, createdAt: now,
-      });
-      tx.set(doc(db, 'journalEntries', feeJournal), {
-        id: feeJournal, date: at(p.date), description: `Beban Lain-lain (Administrasi): ${what}`, refType: 'beban_lainnya', refId: feeId, createdAt: now, updatedAt: now, lines: payLines([{ acc: AUTO_ACCOUNTS.BEBAN_LAIN_LAIN, cents: fee }], cash(fee)),
-      });
-    }
+    if (fee) putTransferFee(tx, { id: feeId, journalId: feeJournal, date: p.date, what, cents: fee });
     tx.set(markRef(), { payouts: { [p.key]: { date: p.date, collected: p.collected, net: p.net, fee: p.fee, shipping: p.shipping, posted: shipping + fee, payId, feeJournal, skipped, at: now } } }, { merge: true });
     return true;
   });

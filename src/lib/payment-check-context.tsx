@@ -3,7 +3,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { useAuth } from './auth-context';
 import { FALLBACK_IDR_PER_NTD } from './exchangeRateConstants';
 import type { CheckResult, Scope } from './payment-check';
-import { siteOf, type Receivable } from './receivables';
+import { SITE, siteOf, type Receivable } from './receivables';
 
 export interface CheckRun {
   scope: Scope;
@@ -17,13 +17,18 @@ export interface CheckRun {
   stopping?: boolean;
   /** `at` = waktu selesai, untuk kabar yang muncul sebentar di samping bubble */
   results: (CheckResult & { at: number })[];
-  /** Ongkir dan biaya transfer FamiStore, dicatat sesudah order terakhir. Tidak ada = tidak ada potongan baru. */
-  cut?: { state: 'run' | 'posted' | 'error'; text: string };
+  /** Potongan per pencairan (FamiStore, iOPEN), dicatat sesudah order terakhir. Tidak ada = tidak ada potongan baru. `failed` = platform yang gagal. */
+  cut?: { state: 'run' | 'posted' | 'error'; text: string; failed?: CutSite[] };
 }
+type CutSite = 'famistore' | 'iopen';
+const CUTS: Record<CutSite, () => Promise<string>> = {
+  famistore: () => import('./famistore-payout').then((m) => m.recordFamiPayouts()),
+  iopen: () => import('./iopen-payout').then((m) => m.recordIopenPayouts()),
+};
 interface CheckApi {
   run: CheckRun | null;
   start: (list: Receivable[], scope: Scope, only?: string) => void;
-  /** Cek lagi yang gagal, termasuk potongan FamiStore; hasil lainnya tetap */
+  /** Cek lagi yang gagal, termasuk potongan per pencairan; hasil lainnya tetap */
   retry: () => void;
   stop: () => void;
   clear: () => void;
@@ -41,11 +46,11 @@ export const PaymentCheckProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const busy = useRef(false), stopped = useRef(false), gone = useRef(false), latest = useRef({ run, by: '' });
   latest.current = { run, by: profile?.name || user?.displayName || user?.email || '' };
 
-  const go = useCallback(async (list: Receivable[], scope: Scope, only: string | undefined, kept: CheckRun['results'], cutAgain = false) => {
-    if (busy.current || !(list.length || cutAgain)) return;
+  const go = useCallback(async (list: Receivable[], scope: Scope, only: string | undefined, kept: CheckRun['results'], cutAgain: CutSite[] = []) => {
+    if (busy.current || !(list.length || cutAgain.length)) return;
     busy.current = true;
     stopped.current = gone.current = false;
-    let fami = cutAgain;
+    const cuts = new Set<CutSite>(cutAgain);
     const by = latest.current.by;
     setRun({ scope, only, done: kept.length, total: kept.length + list.length, now: list[0] || null, running: true, results: kept });
     try {
@@ -56,17 +61,25 @@ export const PaymentCheckProvider: React.FC<{ children: React.ReactNode }> = ({ 
         if (stopped.current) break;
         setRun((v) => v && { ...v, now: r });
         const result = await checkOrder(r, by, fx);
-        fami ||= !!result && result.state !== 'error' && siteOf(result.r) === 'famistore';
+        const site = result && result.state !== 'error' ? siteOf(result.r) : null;
+        if (site === 'famistore' || site === 'iopen') cuts.add(site);
         setRun((v) => v && { ...v, done: v.done + 1, results: result ? [...v.results, { ...result, at: Date.now() }] : v.results });
       }
       // Potongannya per pencairan, bukan per order: cukup sekali di akhir, juga kalau antreannya dihentikan
-      if (fami && !gone.current) {
-        setRun((v) => v && { ...v, now: null, cut: { state: 'run', text: 'Mencatat potongan FamiStore' } });
-        const cut = await import('./famistore-payout').then((m) => m.recordFamiPayouts())
-          .then((text): CheckRun['cut'] => (text ? { state: 'posted', text } : undefined))
-          .catch((err): CheckRun['cut'] => { console.error('Potongan FamiStore', err); return { state: 'error', text: `Potongan FamiStore belum dicatat. ${err?.message || err}` }; });
-        setRun((v) => v && { ...v, cut });
+      const texts: string[] = [], failed: CutSite[] = [];
+      for (const site of cuts) {
+        if (gone.current) break;
+        setRun((v) => v && { ...v, now: null, cut: { state: 'run', text: `Mencatat potongan ${SITE[site]}` } });
+        try {
+          const text = await CUTS[site]();
+          if (text) texts.push(text);
+        } catch (err: any) {
+          console.error(`Potongan ${SITE[site]}`, err);
+          failed.push(site);
+          texts.push(`Potongan ${SITE[site]} belum dicatat. ${err?.message || err}`);
+        }
       }
+      if (cuts.size) setRun((v) => v && { ...v, cut: texts.length ? { state: failed.length ? 'error' : 'posted', text: texts.join(' · '), failed } : undefined });
     } catch (err: any) {
       console.error('Cek pelunasan berhenti', err);
       setRun((v) => v && { ...v, results: [...v.results, { r: v.now || list[0], state: 'error', text: err?.message || String(err), at: Date.now() }] });
@@ -79,7 +92,7 @@ export const PaymentCheckProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const start = useCallback((list: Receivable[], scope: Scope, only?: string) => { go(list, scope, only, []); }, [go]);
   const retry = useCallback(() => {
     const v = latest.current.run;
-    if (v) go(v.results.filter((x) => x.state === 'error').map((x) => x.r), v.scope, v.only, v.results.filter((x) => x.state !== 'error'), v.cut?.state === 'error');
+    if (v) go(v.results.filter((x) => x.state === 'error').map((x) => x.r), v.scope, v.only, v.results.filter((x) => x.state !== 'error'), v.cut?.failed);
   }, [go]);
   const stop = useCallback(() => { stopped.current = true; setRun((v) => v && { ...v, stopping: true }); }, []);
   const clear = useCallback(() => { if (!busy.current) setRun(null); }, []);

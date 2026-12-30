@@ -3,7 +3,7 @@
 //          Shopee (款項已完成轉帳 + 原始訂單進帳 di halaman detail order) / iOPEN Mall (對帳單 匯款成功 + 撥款金額) /
 //          FamilyMart 店到店取貨付款 (訂單／匯款查詢: 匯款成功(tanggal) + 金額, dicari lewat nomor resi) /
 //          FamiStore 好賣+ (賣家訂單 → rincian order: 撥款資訊 + 付款金額).
-//          (action 'payouts') FamiStore 賣家帳務: ongkir dan 跨行匯費 yang dipotong dari tiap pencairan.
+//          (action 'payouts') potongan tiap pencairan: FamiStore 賣家帳務 (ongkir dan 跨行匯費) / iOPEN 對帳單 (跨行匯費).
 //          Ambil nomor resi (Shopee 安排出貨 / iOPEN Mall 取寄件編號), maks MAX_PARALLEL_SHIP order bersamaan
 //          per platform, masing-masing di tab kerja sendiri yang dipakai ulang (cek pelunasan tetap satu per satu
 //          per platform). Shopee: order berikutnya dicari langsung di halaman yang sudah terbuka TANPA refresh
@@ -35,7 +35,7 @@ const FAMILYMART_QUERY_URL = 'https://fmec.famiport.com.tw/FP_Entrance/QueryPay'
 const jobUrl = (job) => {
   if (job.platform === 'familymart') return FAMILYMART_QUERY_URL;
   if (job.platform === 'famistore') return job.action === 'payouts' ? FAMISTORE_PAYOUTS_URL : FAMISTORE_ORDERS_URL;
-  if (job.platform === 'iopen' && job.action === 'payment') return IOPEN_STATEMENT_URL;
+  if (job.platform === 'iopen' && job.action !== 'ship') return IOPEN_STATEMENT_URL;
   return SHIP_URL[job.platform](job.orderNo);
 };
 
@@ -88,6 +88,7 @@ function setKeepAlive(on) {
 }
 
 const PAYMENT_PLATFORM = { SHOPEE_PAYMENT: 'shopee', IOPEN_PAYMENT: 'iopen', FAMILYMART_PAYMENT: 'familymart', FAMISTORE_PAYMENT: 'famistore' };
+const PAYOUT_PLATFORM = { FAMISTORE_PAYOUTS: 'famistore', IOPEN_PAYOUTS: 'iopen' };
 
 const stepOfTab = (tabId) => (current?.kind === 'print' ? current.steps.find((s) => s.tabId === tabId && !s.result) : null);
 
@@ -173,12 +174,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
-  if (msg.type === 'AUTO_SHIP' || msg.type === 'FAMISTORE_PAYOUTS' || PAYMENT_PLATFORM[msg.type]) {
+  if (msg.type === 'AUTO_SHIP' || PAYOUT_PLATFORM[msg.type] || PAYMENT_PLATFORM[msg.type]) {
     shipQueue.push({
       kind: 'ship',
-      action: msg.type === 'AUTO_SHIP' ? 'ship' : msg.type === 'FAMISTORE_PAYOUTS' ? 'payouts' : 'payment',
+      action: msg.type === 'AUTO_SHIP' ? 'ship' : PAYOUT_PLATFORM[msg.type] ? 'payouts' : 'payment',
       id: msg.id,
-      platform: msg.type === 'FAMISTORE_PAYOUTS' ? 'famistore' : PAYMENT_PLATFORM[msg.type] || msg.platform,
+      platform: PAYOUT_PLATFORM[msg.type] || PAYMENT_PLATFORM[msg.type] || msg.platform,
       orderNo: msg.orderNo,
       known: msg.known,
       erpTabId: tabId,
@@ -359,12 +360,12 @@ async function startShip(job) {
   );
   try {
     job.tabId = await workerTab(job);
-    if (job.platform !== 'iopen' || job.action === 'payment') {
+    if (job.platform !== 'iopen' || job.action !== 'ship') {
       // Halaman order Shopee / daftar FamilyMart / 對帳單 iOPEN yang sudah terbuka dipakai langsung, tanpa refresh
       const ping = await chrome.tabs.sendMessage(job.tabId, { type: 'PING' }).catch(() => null);
       if (shipActive.has(job) && ping?.ready) {
         job.inPlace = true;
-        chrome.tabs.sendMessage(job.tabId, { type: 'RUN', action: job.action, platform: job.platform, orderNo: job.orderNo });
+        chrome.tabs.sendMessage(job.tabId, { type: 'RUN', action: job.action, platform: job.platform, orderNo: job.orderNo, known: job.known });
         return;
       }
     }

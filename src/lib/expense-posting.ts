@@ -201,6 +201,17 @@ export async function saveBeban(v: BebanValues, old?: { id: string; date: string
   logActivity({ action: old ? 'UPDATE' : 'CREATE', entityType: 'BIAYA', entityId: ref.id, details: `${what}, ${paidText(v)}` });
   return ref.id;
 }
+/** Biaya transfer yang dipotong platform dari satu pencairan: Beban Lainnya (Administrasi) dari Kas NTD, di dalam transaksi pemanggil. */
+export function putTransferFee(tx: Transaction, v: { id: string; journalId: string; date: string; what: string; cents: number }): void {
+  const acc = KAS_ACC.ntd, now = Timestamp.now(), amount = v.cents / 100;
+  tx.set(doc(db, 'bebanLainnya', v.id), {
+    tanggal: v.date, kategori: 'admin', keterangan: v.what, dibayarViaCode: acc.code, dibayarViaName: acc.name, currency: 'NTD', amount, amountNTD: v.cents, exchangeRate: 1, journalId: v.journalId, createdAt: now,
+  });
+  tx.set(journalRef(v.journalId), {
+    id: v.journalId, date: at(v.date), description: `Beban Lain-lain (${BEBAN_KIND.admin}): ${v.what}`, refType: 'beban_lainnya', refId: v.id, createdAt: now, updatedAt: now,
+    lines: payLines([{ acc: AUTO_ACCOUNTS.BEBAN_LAIN_LAIN, cents: v.cents }], { kas: 'ntd', amount, rate: 0 }),
+  });
+}
 export async function deleteBeban(raw: any): Promise<void> {
   const b = beban(raw), journalId = await resolveLinkedJournalId(b.journalId, b.id);
   await assertOpen(b.date, await journalDate(journalId));
