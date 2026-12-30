@@ -53,7 +53,7 @@ import { autoKemasSkipReason, buildPendingQueue, getKemasItems, getOrderResi, ge
 import { isIncomplete, missingData } from '../lib/order-data';
 import { canUndoSplit, listText, splitPair, splitRemoveBlock, undoSplitBlock, undoSplitText, splitCode } from '../lib/split-order';
 import { revertTarget } from '../lib/sales-row-view';
-import { formatNTD, formatDiscount, formatInputWithCommas, cleanCommas } from '../lib/decimal-utils';
+import { formatNTD, formatDiscount, formatInputWithCommas, cleanCommas, formatNTDShort } from '../lib/decimal-utils';
 import { getCurrentKontrolStokForBook, getPhysicalOnHandStockForBook } from "../lib/inventory-utils";
 import { useAuth } from '../lib/auth-context';
 import { brandLines, useSettings } from '../lib/use-settings';
@@ -67,7 +67,11 @@ import { Toast } from './sales/desktop/parts';
 import { SalesOrderMobileFilter } from './sales/SalesOrderMobileFilter';
 import type { FilterModel } from './sales/desktop/FilterPanel';
 import { SalesDesktop, type OrderWindow, type SalesDesktopProps } from './sales/desktop/SalesDesktop';
-import { phoneDigits } from '../lib/order-buyers';
+import { buyerKey, phoneDigits } from '../lib/order-buyers';
+import { choosePromo, discountLines, priceFor, promoFields, savedPromo, todayKey, withPromoLines, type PromoPick, type SavedPromo } from '../lib/promo';
+import { usePromos } from '../lib/use-promos';
+import { PromoBox, type PromoBoxProps } from './promo/PromoBox';
+import { AskDialog } from './sales/desktop/parts';
 import { displayCode } from '../lib/sales-row-view';
 import { partnerCommission } from '../lib/order-form';
 import { ShipWindow, SplitWindow } from './sales/desktop/ShipWindows';
@@ -792,7 +796,12 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
   const [pickupLogistics, setPickupLogistics] = useState<SalesOrder['pickupLogistics']>('');
   const [pickupDetails, setPickupDetails] = useState('');
   const [cartItems, setCartItems] = useState<SalesOrderItem[]>([]);
+  /** Potongan di luar promo ("Diskon lain"). Potongan promo dihitung sendiri dari isi order. */
   const [discountInput, setDiscountInput] = useState('0');
+  const [promoPick, setPromoPick] = useState<PromoPick>('auto');
+  const [promoSaved, setPromoSaved] = useState<SavedPromo | null>(null);
+  const [promoAsk, setPromoAsk] = useState<{ body: string; done: (ok: boolean) => void } | null>(null);
+  const promos = usePromos();
   const [platformFeeInput, setPlatformFeeInput] = useState('0');
   const [grandTotalInput, setGrandTotalInput] = useState('');
   const [isEditingGrandTotal, setIsEditingGrandTotal] = useState(false);
@@ -1919,7 +1928,17 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
   // Pricing calculations
   // Barang tertinggal yang harganya pindah ke SO sisa / tidak jadi dikirim tidak dihitung lagi di SO ini
   const cartSubtotal = cartItems.reduce((acc, item) => (item.tertinggalPriceMoved || item.tertinggalCancelled) ? acc : acc + item.lineTotal, 0);
-  const discountCents = Math.round(parseFloat(cleanCommas(discountInput)) * 100) || 0;
+  // Promo: order baru dipasangi sendiri, order lama mempertahankan potongannya selama isinya tidak berubah (lib/promo.ts)
+  const bookTitle = (id: string) => books.find(b => b.id === id)?.bookName || 'buku';
+  const promoChoice = useMemo(() => choosePromo(promos || [], cartItems, promoPick, promoSaved, !editingOrder, {
+    buyerType, orders, orderId: editingOrder?.id, today: orderDateInput || todayKey(), keyOf: buyerKey, titleOf: bookTitle,
+    priceOf: (id) => { const b = books.find(x => x.id === id); return b ? priceFor(b, buyerType) : 0; },
+    buyer: buyerKey({ buyerType, phoneNumber, customerPlatformName, platformChannel } as SalesOrder),
+  }), [promos, cartItems, promoPick, promoSaved, editingOrder, buyerType, orders, orderDateInput, phoneNumber, customerPlatformName, platformChannel, books]);
+  const promoCents = promoChoice.applied?.cents || 0;
+  /** Isi order beserta bagian promo per buku. SO sisa kirim sebagian tidak punya promoId, tapi bagian promonya tetap dibawa. */
+  const promoItems = promoChoice.applied || promoSaved ? withPromoLines(cartItems, promoChoice.applied) : cartItems;
+  const discountCents = promoCents + (Math.round(parseFloat(cleanCommas(discountInput)) * 100) || 0);
   // Biaya Platform hanya berlaku untuk iOPEN Mall (nama di order bisa "IopenMall" / "Iopen Mall").
   // Platform lain selalu 0 walau Data Master punya adminFee, supaya fee tidak ikut tercatat ke SO non-iOPEN.
   const isIopenMallOrder = buyerType !== 'marketplace'
@@ -2089,6 +2108,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
     pickupDetails,
     cartItems,
     discountInput,
+    promoChoice,
     partnerProfitPercent,
     customerNote,
     orderNumber,
@@ -2339,6 +2359,11 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
           return null;
         }
 
+        const change = isResend ? null : promoChoice.change;
+        if (change && !(await new Promise<boolean>((done) => setPromoAsk({
+          done, body: change.to ? `Promo ${change.name} berubah dari ${formatNTDShort(change.from)} jadi ${formatNTDShort(change.to)}. Total order ini sekarang ${formatNTDShort(cartTotalPrice)}.`
+            : `Promo ${change.name} (${formatNTDShort(change.from)}) tidak dipakai lagi di order ini${promoChoice.applied ? `, diganti ${promoChoice.applied.name} (${formatNTDShort(promoCents)})` : ''}. Total order ini sekarang ${formatNTDShort(cartTotalPrice)}.`,
+        })))) return null;
         if (!(await promptDoubleConfirmation("Menyimpan Perubahan Orderan"))) {
           setIsOrderSubmitting(false);
           return null;
@@ -2372,16 +2397,17 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
           addressPhotoUrl: resolvedAddressPhotoUrl,
           isDraft: options.isDraft ?? false,
           ...(editingOrder.needsData ? { needsData: false } : {}),
-          items: stripItemCovers(cartItems),
+          items: stripItemCovers(promoItems),
           subtotal: cartSubtotal,
           discount: discountCents,
+          ...promoFields(promoChoice.applied, editingOrder),
           platformFee: platformFeeCents,
           totalPrice: cartTotalPrice,
           partnerProfitShare: partnerProfitShareVal,
           ...(editingOrder.discountNote && !discountCents ? { discountNote: '' } : {}),
           updatedAt: Timestamp.now()
         };
-        if (isResend) for (const k of ['items', 'subtotal', 'discount', 'discountNote', 'platformFee', 'totalPrice', 'partnerProfitShare']) delete updatePayload[k];
+        if (isResend) for (const k of ['items', 'subtotal', 'discount', 'promoId', 'promoName', 'promoCents', 'discountNote', 'platformFee', 'totalPrice', 'partnerProfitShare']) delete updatePayload[k];
         // Nomor Order bisa diisi/diganti Auto Order iOPEN selagi form ini terbuka: kalau user tidak mengubahnya, pakai yang terbaru
         if (updatePayload.orderNumber.trim() === (editingOrder.orderNumber || '').trim()) {
           const latest = (await getDoc(orderRef)).data();
@@ -2434,9 +2460,10 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
           partnerName: isMarketplace ? '' : (selectedPartner?.name || ''),
           addressPhotoUrl: resolvedAddressPhotoUrl,
           isDraft: options.isDraft ?? false,
-          items: stripItemCovers(cartItems),
+          items: stripItemCovers(promoItems),
           subtotal: cartSubtotal,
           discount: discountCents,
+          ...promoFields(promoChoice.applied, editingOrder),
           platformFee: platformFeeCents,
           totalPrice: cartTotalPrice,
           status: 'draft',
@@ -2503,6 +2530,8 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
     setPickupDetails('');
     setCartItems([]);
     setDiscountInput('0');
+    setPromoPick('auto');
+    setPromoSaved(null);
     setPlatformFeeInput('0');
     setGrandTotalInput('');
     setIsEditingGrandTotal(false);
@@ -2625,10 +2654,12 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
             <span className="text-neutral-600">Subtotal:</span>
             <span className="font-numeric">{formatNTD(order.subtotal)}</span>
           </div>
-          <div className="flex justify-between font-medium text-rose-500">
-            <span>Diskon Platform:</span>
-            <span className="font-numeric">{formatDiscount(order.discount || 0)}</span>
-          </div>
+          {(discountLines(order).length ? discountLines(order) : [{ label: 'Diskon', cents: 0 }]).map((l) => (
+            <div key={l.label} className="flex justify-between gap-3 font-medium text-rose-500">
+              <span>{l.label === 'Diskon' ? 'Diskon Platform' : l.label}:</span>
+              <span className="font-numeric">{formatDiscount(l.cents)}</span>
+            </div>
+          ))}
           <div className="flex justify-between font-black text-sm text-neutral-900 border-t border-neutral-200 pt-2">
             <span>GRAND TOTAL (TWD):</span>
             <span className="font-numeric text-brand-600">{formatNTD(order.totalPrice)}</span>
@@ -4371,7 +4402,8 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
     setPickupDetails(order.pickupDetails || '');
     // Disalin dulu: mengubah jumlah di form tidak boleh ikut mengubah order di daftar sebelum disimpan
     setCartItems(resolveUnknownByShopeeId((order.items || []).map(it => ({ ...it }))));
-    setDiscountInput(String((order.discount || 0) / 100));
+    setDiscountInput(String(((order.discount || 0) - (order.promoId ? order.promoCents || 0 : 0)) / 100));
+    setPromoPick('auto');
     setPlatformFeeInput(String((order.platformFee || 0) / 100));
     setGrandTotalInput('');
     setIsEditingGrandTotal(false);
@@ -4387,6 +4419,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
         : (order.partnerId || order.orderType === 'Reseller Order' ? 'reseller' : 'langsung')
     );
     setBuyerType(initialBuyerType);
+    setPromoSaved(savedPromo(order, initialBuyerType));
     if (initialBuyerType === 'marketplace') {
       setPlatformOrder('');
       setOrderType('');
@@ -5024,10 +5057,12 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
                         <span className="k">Subtotal</span>
                         <span className="v n">{formatNTD(o.subtotal)}</span>
                       </div>
-                      <div className="srow disc">
-                        <span className="k">Diskon</span>
-                        <span className="v n">{formatDiscount(o.discount || 0)}</span>
-                      </div>
+                      {discountLines(o).map((l) => (
+                        <div key={l.label} className="srow disc">
+                          <span className="k">{l.label}</span>
+                          <span className="v n">{formatDiscount(l.cents)}</span>
+                        </div>
+                      ))}
                       {o.platformFee ? (
                         <>
                           <div className="srow">
@@ -5382,6 +5417,10 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
   );
 
   /** Isi dan tindakan form order desktop. Hitungan dan penyimpanannya sama dengan form HP di bawah. */
+  const promoBox: PromoBoxProps = {
+    choice: promoChoice, pick: promoPick, setPick: (p) => { setIsEditingGrandTotal(false); setPromoPick(p); }, savedId: promoSaved?.id || '', savedName: promoSaved?.name || '', fixed: isFinancialsLocked, titleOf: bookTitle,
+    onAdd: (id) => { const b = books.find(x => x.id === id); if (b) handleAddBookToCart(b); },
+  };
   const desktopForm = (): SalesDesktopProps['form'] => {
     if (!isNewOrderOpen) return null;
     const platforms = buyerType === 'marketplace' ? pickMarketplaces : filteredPlatformsByPayment;
@@ -5401,7 +5440,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
         buyerType, date: orderDateInput, customerName, customerPlatformName, phone: phoneNumber, channel: platformChannel,
         partnerId: selectedPartner?.id || '', courier: pickupLogistics, payment: paymentMethod, store: pickupDetails, photo: addressPhotoUrl,
         platform: platformOrder, orderNumber, askedDate: estimatedShippingDate, campaign: orderType, note: customerNote,
-        confirmFirst: perluKonfirmasiSebelumKirim, items: cartItems,
+        confirmFirst: perluKonfirmasiSebelumKirim, items: promoItems,
       },
       onChange: {
         buyerType: handleSelectBuyerType,
@@ -5444,12 +5483,12 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
       },
       money: {
         subtotal: cartSubtotal, fee: platformFeeCents, total: cartTotalPrice,
-        discountInput, setDiscount: setDiscountInput,
+        discountInput, setDiscount: setDiscountInput, promo: promoBox,
         feeInput: isIopenMallOrder ? platformFeeInput : null, setFee: setPlatformFeeInput,
         setTotal: (text) => {
           const total = parseFloat(cleanCommas(text) || '0');
           // Total = subtotal - diskon - biaya platform, jadi biaya platform tidak ikut jadi diskon
-          if (!isNaN(total)) setDiscountInput(String(Math.round(Math.max(0, (cartSubtotal - platformFeeCents) / 100 - total) * 100) / 100));
+          if (!isNaN(total)) setDiscountInput(String(Math.round(Math.max(0, (cartSubtotal - platformFeeCents - promoCents) / 100 - total) * 100) / 100));
         },
       },
       lists: {
@@ -6451,12 +6490,12 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
 
                   {canViewAmount && (
                     <div className="pt-2.5 border-t border-dashed border-neutral-250 dark:border-neutral-800 space-y-1.5">
-                      <div className="flex justify-between items-center">
-                        <span className="text-xs font-semibold text-neutral-500 font-text">Diskon</span>
-                        <span className="font-numeric text-xs font-bold text-red-600 dark:text-red-400">
-                          {formatDiscount(selectedOrderForProses.discount || 0)}
-                        </span>
-                      </div>
+                      {discountLines(selectedOrderForProses).map((l) => (
+                        <div key={l.label} className="flex justify-between items-center gap-3">
+                          <span className="text-xs font-semibold text-neutral-500 font-text">{l.label}</span>
+                          <span className="font-numeric text-xs font-bold text-red-600 dark:text-red-400">{formatDiscount(l.cents)}</span>
+                        </div>
+                      ))}
                       <div className="flex justify-between items-center pt-1 border-t border-neutral-200/50 dark:border-neutral-800/50">
                         <span className="text-xs font-bold text-neutral-600 dark:text-neutral-350 font-text">Total Tagihan</span>
                         <span className="font-numeric text-sm font-black text-[#2b5a9e]">{formatNTD(selectedOrderForProses.totalPrice)}</span>
@@ -7469,8 +7508,9 @@ createPortal(
 
             <div className="kbi-so-summary-block">
               <div className="kbi-so-summary-row"><span>Subtotal</span><span className="val">{formatNTD(cartSubtotal)}</span></div>
+              <PromoBox {...promoBox} />
               <div className="kbi-so-summary-row" style={{ color: '#ec003f' }}>
-                <span>Diskon Potongan (TWD)</span>
+                <span>{promoCents ? 'Diskon Lain (TWD)' : 'Diskon Potongan (TWD)'}</span>
                 <input
                   type="number"
                   step="any"
@@ -7508,7 +7548,7 @@ createPortal(
               {buyerType === 'reseller' && selectedPartner && (
                 <div className="kbi-so-summary-row" style={{ color: '#6B4C9A', fontWeight: 600 }}>
                   <span>Estimasi Komisi Partner</span>
-                  <span className="val">{formatNTD(partnerCommission(partners.find(p => p.id === selectedPartner.id), cartItems).cents)}</span>
+                  <span className="val">{formatNTD(partnerCommission(partners.find(p => p.id === selectedPartner.id), promoItems).cents)}</span>
                 </div>
               )}
               <div className="kbi-so-grand-total-row">
@@ -7531,12 +7571,12 @@ createPortal(
                       setIsEditingGrandTotal(true);
                       const cleanVal = cleanCommas(val);
                       if (cleanVal.trim() === '') {
-                        setDiscountInput(String(cartSubtotal / 100));
+                        setDiscountInput(String((cartSubtotal - promoCents) / 100));
                       } else {
                         const parsedGt = parseFloat(cleanVal);
                         if (!isNaN(parsedGt)) {
                           // Grand Total = subtotal - diskon - biaya platform, jadi biaya platform tidak ikut jadi diskon
-                          const subtotalTwd = (cartSubtotal - platformFeeCents) / 100;
+                          const subtotalTwd = (cartSubtotal - platformFeeCents - promoCents) / 100;
                           const calcDiscount = Math.max(0, subtotalTwd - parsedGt);
                           setDiscountInput(String(Math.round(calcDiscount * 100) / 100));
                         }
@@ -8783,6 +8823,10 @@ createPortal(
           </div>
         </div>,
         document.body,
+      )}
+      {promoAsk && (
+        // Batal selalu dipanggil lebih dulu oleh AskDialog, jadi jawabannya ditunda sebentar supaya "Simpan" menang
+        <AskDialog ask={{ title: 'Potongan promonya berubah', body: promoAsk.body, yes: 'Simpan', no: 'Periksa lagi', run: () => promoAsk.done(true) }} onClose={() => { const { done } = promoAsk; setPromoAsk(null); setTimeout(() => done(false)); }} />
       )}
     </div>
   );

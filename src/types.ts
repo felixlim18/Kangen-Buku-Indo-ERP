@@ -60,6 +60,9 @@ export interface SalesOrderItem {
   shopeeItemId?: string;
   shopeeModelId?: string;
   shopeeSku?: string;
+  // Promo (lib/promo.ts): bagian potongan promo per buku dalam sen (boleh pecahan), dan jumlah yang gratis dari promo Hadiah buku
+  promoPerUnit?: number;
+  promoFree?: number;
 }
 
 export interface OrderTypeConfig {
@@ -161,6 +164,10 @@ export interface SalesOrder {
   discount: number;           // NTD cents
   platformFee?: number;       // NTD cents
   totalPrice: number;         // NTD cents
+  // Promo yang dipakai. promoCents adalah bagian dari `discount`, bukan tambahan di luarnya
+  promoId?: string;
+  promoName?: string;
+  promoCents?: number;
   status: 'draft' | 'confirmed' | 'packed' | 'shipped' | 'completed' | 'cancelled' | 'returned';
   precedingStatus?: 'draft' | 'confirmed' | 'packed' | 'shipped' | 'completed' | 'cancelled' | 'returned';
   packedAt?: any;
@@ -641,4 +648,4 @@ export interface UserActivityLog {
 
 /** STATUS = SO pindah tahap (dikemas, dikirim, batal, return, dikembalikan); COMPLETE = SO selesai */
 export type ActivityAction = 'CREATE' | 'UPDATE' | 'DELETE' | 'STATUS' | 'COMPLETE';
-export type ActivityEntity = 'SALES_ORDER' | 'PURCHASE_ORDER' | 'CATALOG' | 'STOK' | 'PIUTANG' | 'BANK_KAS' | 'JURNAL' | 'BIAYA' | 'PARTNER' | 'MODAL' | 'UTANG' | 'GAJI' | 'ASET';
+export type ActivityEntity = 'SALES_ORDER' | 'PURCHASE_ORDER' | 'CATALOG' | 'STOK' | 'PIUTANG' | 'BANK_KAS' | 'JURNAL' | 'BIAYA' | 'PARTNER' | 'MODAL' | 'UTANG' | 'GAJI' | 'ASET' | 'PROMO';

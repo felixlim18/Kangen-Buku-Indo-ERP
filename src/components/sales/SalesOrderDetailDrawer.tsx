@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { SalesOrder, Book } from '../../types';
 import { formatDiscount, formatNTD } from '../../lib/decimal-utils';
+import { discountLines } from '../../lib/promo';
 import { nominalNote } from '../../lib/receivables';
 import { getEffectiveOrderLogistics } from '../../lib/sales-logistics-utils';
 import { getKemasItems, isPendingOrder } from '../../lib/sales-queue';
@@ -580,12 +581,12 @@ export const SalesOrderDetailDrawer: React.FC<SalesOrderDetailDrawerProps> = ({
                 </span>
               </div>
 
-              {!!order.discount && (
-                <div className="flex items-center justify-between text-rose-500">
-                  <span>Diskon Order</span>
-                  <span className="font-mono font-bold">{formatDiscount(order.discount)}</span>
+              {discountLines(order).map((l) => (
+                <div key={l.label} className="flex items-center justify-between gap-3 text-rose-500">
+                  <span>{l.label === 'Diskon' ? 'Diskon Order' : l.label}</span>
+                  <span className="font-mono font-bold">{formatDiscount(l.cents)}</span>
                 </div>
-              )}
+              ))}
 
               {!!order.platformFee && order.platformFee > 0 && (
                 <>

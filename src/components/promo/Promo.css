@@ -1,0 +1,128 @@
+/* Tab Promo, jendela Buat promo, dan kotak promo di form order. Warna dan tombol dari SalesDesktop.css. */
+
+.kbi-pm-stages { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); overflow: hidden; border: 1px solid var(--sd-edge); border-radius: 14px; background: var(--sd-card); }
+.kbi-pm-stages button { display: flex; align-items: center; gap: 12px; min-height: 66px; padding: 8px 18px; text-align: left; }
+.kbi-pm-stages button + button { border-left: 1px solid var(--sd-rule); }
+.kbi-pm-stages button:hover { background: var(--sd-hover); }
+.kbi-pm-stages button[aria-pressed='true'] { background: var(--sd-tint); color: var(--sd-tint-ink); box-shadow: inset 0 -3px 0 var(--sd-brand); }
+.kbi-pm-stages button:focus-visible { outline-offset: -3px; }
+.kbi-pm-stages b { font-size: 25px; font-weight: 600; letter-spacing: -.03em; }
+.kbi-pm-stages b + span { min-width: 0; }
+.kbi-pm-stages strong { display: block; font-weight: 600; }
+
+/* ===== Daftar promo ===== */
+.kbi-pm-list > li { border-top: 1px solid var(--sd-rule); }
+.kbi-pm-list > li > button { display: grid; grid-template-columns: 40px minmax(0, 1fr) 150px 128px; align-items: center; gap: 14px; width: 100%; padding: 12px 16px; text-align: left; }
+.kbi-pm-list > li > button:hover { background: var(--sd-row); }
+.kbi-pm-list > li > button[aria-expanded='true'] { background: var(--sd-tint); }
+.kbi-pm-list > li > button:focus-visible { outline-offset: -3px; }
+.kbi-pm-list > li:last-child > button { border-radius: 0 0 13px 13px; }
+.kbi-pm-list i { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: var(--sd-tint); color: var(--sd-tint-ink); }
+.kbi-pm-list [data-off] i { background: var(--sd-hover); color: var(--sd-soft); }
+.kbi-pm-list b { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.kbi-pm-list .use { text-align: right; }
+@container kbi-sd-list (max-width: 620px) {
+  .kbi-pm-list > li > button { grid-template-columns: 40px minmax(0, 1fr) auto; }
+  .kbi-pm-list .when { grid-column: 2 / -1; grid-row: 2; display: flex; flex-wrap: wrap; gap: 0 8px; margin-top: -10px; font-size: 12.5px; }
+  .kbi-pm-list .use { grid-column: 3; grid-row: 1; }
+  .kbi-pm-list > li > button > i { grid-column: 1; grid-row: 1; }
+}
+
+/* ===== Stok lama ===== */
+.kbi-pm-stale > li { border-top: 1px solid var(--sd-rule); }
+.kbi-pm-stale label { display: flex; align-items: center; gap: 12px; padding: 8px 16px; cursor: pointer; }
+.kbi-pm-stale label:hover { background: var(--sd-row); }
+.kbi-pm-stale input { flex: none; width: 20px; height: 20px; accent-color: var(--sd-solid); }
+.kbi-pm-stale label > span:nth-of-type(2) { flex: 1; min-width: 0; }
+.kbi-pm-stale b { display: block; font-weight: 500; overflow-wrap: anywhere; }
+.kbi-pm-all { margin: 4px 6px 8px; }
+
+/* ===== Rincian ===== */
+.kbi-pm-lift > div { display: grid; grid-template-columns: 110px minmax(0, 1fr) 44px; align-items: center; gap: 10px; min-height: 30px; }
+.kbi-pm-lift span { color: var(--sd-ink-2); font-size: 13.5px; }
+.kbi-pm-lift i { height: 12px; border-radius: 3px; background: var(--sd-pile); }
+.kbi-pm-lift i[data-on] { background: var(--sd-solid); }
+.kbi-pm-lift b { font-weight: 600; text-align: right; }
+
+/* ===== Jendela ===== */
+.kbi-ex-win:has(.kbi-pm-cols) { max-width: 960px; }
+.kbi-ex-win:has(.kbi-pm-cols) .kbi-fi-win__body { padding: 0; }
+.kbi-pm-cols { display: grid; grid-template-columns: minmax(0, 1fr) 320px; border-top: 1px solid var(--sd-edge); }
+.kbi-pm-left { display: flex; flex-direction: column; gap: 22px; padding: 18px 24px 24px; }
+.kbi-pm-right { padding: 18px 20px 24px; border-left: 1px solid var(--sd-edge); background: var(--sd-row); }
+.kbi-pm-right section + section { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--sd-edge); }
+.kbi-pm-cols h3 { margin: 0 0 8px; font-size: 15px; font-weight: 600; }
+.kbi-pm-cols h3 small { color: var(--sd-soft); font-size: 13px; font-weight: 400; }
+.kbi-pm-kinds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.kbi-pm-kinds button { display: flex; align-items: flex-start; gap: 10px; padding: 11px 12px; border: 1px solid var(--sd-line); border-radius: 10px; text-align: left; }
+.kbi-pm-kinds button:hover { border-color: var(--sd-pile); }
+.kbi-pm-kinds button[aria-pressed='true'] { border-color: var(--sd-brand); background: var(--sd-tint); color: var(--sd-tint-ink); }
+.kbi-pm-kinds svg { flex: none; margin-top: 1px; }
+.kbi-pm-kinds b { display: block; font-weight: 600; }
+.kbi-pm-rule { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.kbi-pm-kinds + .kbi-pm-rule { margin-top: 12px; padding: 12px 14px; border-radius: 10px; background: var(--sd-hover); }
+.kbi-pm-rule > div:not(.kbi-pm-search) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.kbi-ex-win .kbi-pm-rule .kbi-sd-num.kbi-sd-in { width: 72px; height: 40px; text-align: right; }
+.kbi-ex-win .kbi-pm-rule .kbi-sd-num.kbi-sd-in[data-wide] { width: 104px; }
+.kbi-pm-rule .kbi-sd-seg { background: var(--sd-edge); }
+.kbi-pm-chips { display: flex; flex-wrap: wrap; gap: 6px; max-height: 168px; margin-top: 10px; overflow-y: auto; }
+.kbi-pm-chip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-height: 32px; padding: 3px 4px 3px 11px; border-radius: 8px; background: var(--sd-tint); color: var(--sd-tint-ink); font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
+.kbi-pm-chip button { display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 6px; }
+.kbi-pm-chip button:hover { background: var(--sd-tint-line); }
+.kbi-pm-search { width: 100%; }
+section > .kbi-pm-search { margin-top: 10px; }
+.kbi-pm-search ul { margin-top: 6px; padding: 4px; border: 1px solid var(--sd-edge); border-radius: 10px; background: var(--sd-card); }
+.kbi-pm-search li.kbi-sd-sub { padding: 8px 10px; }
+.kbi-pm-search li button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 5px 10px; border-radius: 8px; text-align: left; }
+.kbi-pm-search li button:hover { background: var(--sd-hover); }
+.kbi-pm-search li button > span:nth-child(2) { flex: 1; min-width: 0; }
+.kbi-pm-search li b { display: block; font-weight: 500; }
+.kbi-pm-search li em { color: var(--sd-green); font-size: 12.5px; font-style: normal; font-weight: 600; }
+.kbi-pm-check { display: flex; align-items: flex-start; padding: 6px 0; }
+.kbi-pm-check input { flex: none; }
+.kbi-pm-sum > div { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; }
+.kbi-pm-sum > div > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.kbi-pm-sum > div > :last-child:not(:first-child) { flex: none; }
+.kbi-pm-sum [data-promo] { color: var(--sd-brand); font-weight: 600; }
+.kbi-pm-sum [data-total] { margin-top: 4px; padding-top: 8px; border-top: 1px solid var(--sd-edge); font-size: 16px; font-weight: 600; }
+.kbi-pm-margin { margin-top: 6px !important; }
+.kbi-pm-margin li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; padding: 8px 0; border-top: 1px solid var(--sd-edge); }
+.kbi-pm-margin li:first-child { border-top: 0; }
+.kbi-pm-margin li > :nth-child(even) { text-align: right; }
+.kbi-pm-margin b { font-weight: 600; overflow-wrap: anywhere; }
+.kbi-pm-say { flex: 1; align-self: center; min-width: 0; color: var(--sd-soft); font-size: 13.5px; }
+
+/* ===== Kotak promo di form order (desktop dan HP) ===== */
+.kbi-pm-box { border: 1px solid var(--sd-tint-line); border-radius: 10px; background: var(--sd-tint); }
+/* Kolom total di form desktop menata anaknya sebaris; kotak promo tetap bertumpuk */
+.kbi-sd-sum > .kbi-pm-box { display: block; flex: none; }
+.kbi-pm-box[data-none] { border-color: var(--sd-edge); background: var(--sd-row); }
+.kbi-pm-box__top { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px 6px 6px 12px; }
+.kbi-pm-box__top > svg { flex: none; color: var(--sd-brand); }
+.kbi-pm-box__top > span { flex: 1; min-width: 0; }
+.kbi-pm-box b { font-weight: 600; overflow-wrap: anywhere; }
+.kbi-pm-box__top > .kbi-sd-num { flex: none; color: var(--sd-tint-ink); }
+.kbi-pm-box .kbi-pm-tip { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; padding: 4px 6px 4px 12px; border-top: 1px solid var(--sd-tint-line); color: var(--sd-ink-2); font-size: 13px; }
+.kbi-pm-box .kbi-pm-tip[data-tone='amber'] { color: var(--sd-amber); font-weight: 600; }
+.kbi-pm-box[data-none] .kbi-pm-tip { border-color: var(--sd-edge); }
+.kbi-pm-opts { max-height: clamp(110px, calc(100vh - 660px), 260px); overflow-y: auto; padding: 4px; border-top: 1px solid var(--sd-tint-line); }
+.kbi-pm-opts button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 8px; border-radius: 8px; text-align: left; }
+.kbi-pm-opts button:not(:disabled):hover { background: var(--sd-card); }
+.kbi-pm-opts button:disabled b { color: var(--sd-soft); font-weight: 500; }
+.kbi-pm-opts i { flex: none; width: 18px; height: 18px; border: 2px solid var(--sd-pile); border-radius: 50%; }
+.kbi-pm-opts [aria-checked='true'] i { border: 5px solid var(--sd-solid); }
+.kbi-pm-opts button > span:nth-child(2) { flex: 1; min-width: 0; }
+
+@media (max-width: 767px) {
+  .kbi-pm-opts { max-height: none; }
+  .kbi-pm-stages button { flex-direction: column; align-items: flex-start; gap: 0; padding: 10px 12px; }
+  .kbi-pm-stages .kbi-sd-sub { display: none; }
+  .kbi-pm-stages strong { font-size: 13px; }
+  .kbi-ex[data-mobile] .kbi-sd-head > .kbi-sd-search { flex: 1 1 100%; order: 3; }
+  .kbi-pm-cols { grid-template-columns: minmax(0, 1fr); }
+  .kbi-pm-left { padding: 14px 18px 20px; }
+  .kbi-pm-right { padding: 16px 18px 20px; border-top: 1px solid var(--sd-edge); border-left: 0; }
+  .kbi-pm-kinds { grid-template-columns: minmax(0, 1fr); }
+  .kbi-ex-win:has(.kbi-pm-cols) .kbi-fi-win__foot { flex-wrap: wrap; }
+  .kbi-pm-say { flex: 1 1 100%; }
+}

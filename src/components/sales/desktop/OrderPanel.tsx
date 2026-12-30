@@ -7,6 +7,7 @@ import { canRefund, dayText, fromJournal, fromSalesOrder, leftOf, ntd, paymentLi
 import type { SalesOrder } from '../../../types';
 import { Copy, Loader2, MoreHorizontal, X } from 'lucide-react';
 import { formatDiscount, formatNTD, formatNTDShort } from '../../../lib/decimal-utils';
+import { discountLines } from '../../../lib/promo';
 import { nominalNote } from '../../../lib/receivables';
 import { accountName, displayCode, editableFacts, mainAction, menuActions, missingText, orderFacts, orderSteps, rowText, type Fact, type FactField, type Row } from '../../../lib/sales-row-view';
 import { isUnpaidTransferOrder } from '../../../lib/db-helpers';
@@ -136,7 +137,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({ row, view, coverOfBook, 
       {view.canViewAmount && (
         <div className="kbi-sd-totals kbi-sd-num">
           {!!order.separateCents && <div><span>Dibayar terpisah</span><span>−{formatNTD(order.separateCents)}</span></div>}
-          {!!order.discount && <div><span>Diskon</span><span>{formatDiscount(order.discount)}</span></div>}
+          {discountLines(order).map((l) => <div key={l.label}><span>{l.label}</span><span>{formatDiscount(l.cents)}</span></div>)}
           {!!order.discountNote && <p className="kbi-sd-sub">{order.discountNote}</p>}
           {!!order.platformFee && (
             <>

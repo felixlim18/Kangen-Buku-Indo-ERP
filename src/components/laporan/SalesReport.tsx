@@ -6,7 +6,9 @@ import {
   adsOf, channelOf, groupOf, lossOf, monthName, monthsOf, ongkirBySo, ordersIn, periodOf, seriesOf, sourceOf, splitEmpty, statusOf,
   targetOf, topBooks, totalsOf, NO_CHANNEL, NO_SOURCE, type Basis, type GroupRow, type PeriodPick, type Scope,
 } from '../../lib/report';
+import { promoReport } from '../../lib/promo';
 import type { Sheet } from '../../lib/stock-export';
+import { usePromos } from '../../lib/use-promos';
 import { PeriodBar, todayKey } from './PeriodBar';
 import { Bars, Card, Delta, Kpi, Seg, Share, bare, ntd, num, pct, short } from './pieces';
 import { configNames, useTargets, type ReportData } from './use-report-data';
@@ -52,6 +54,7 @@ export const SalesReport: React.FC<Props> = ({ data, pick, setPick, isOwner, set
   const [scope, setScope] = useState<Scope>('semua');
   const [metric, setMetric] = useState<'nominal' | 'so'>('nominal');
   const { targets, save } = useTargets();
+  const promos = usePromos();
   const [editing, setEditing] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const today = todayKey();
@@ -78,6 +81,9 @@ export const SalesReport: React.FC<Props> = ({ data, pick, setPick, isOwner, set
     };
   }, [data, pick, basis, sc, today]);
 
+  const promoRows = useMemo(() => promoReport(r.cur, data.salesOrders, promos || [], today), [r, data.salesOrders, promos, today]);
+  const perDay = (n: number) => n.toLocaleString('id-ID', { maximumFractionDigits: 1 });
+
   const { p, t, pt } = r;
   const target = pick.mode === 'bulan' && pick.month <= today.slice(0, 7) ? targetOf(targets[pick.month] || 0, t.nominal, pick.month, today) : null;
   const scopeText = basis === 'selesai' ? 'SO yang selesai di periode ini' : sc === 'selesai' ? 'SO yang dipesan di periode ini dan sudah selesai' : 'SO yang dipesan di periode ini, selesai dan masih berjalan';
@@ -96,6 +102,7 @@ export const SalesReport: React.FC<Props> = ({ data, pick, setPick, isOwner, set
       { title: 'Per sumber order', head: ['Sumber', 'SO', 'Nominal', 'SO (lalu)', 'Nominal (lalu)'], rows: r.sources.filter((c) => c.so || c.prevSo).map((c) => [c.name, c.so, c.nominal / 100, c.prevSo, c.prevNominal / 100]) },
       { title: 'Iklan', head: ['Sumber', 'Biaya iklan', 'SO', 'Nominal', 'Biaya per SO', 'ROAS', 'Laba kotor', 'Laba setelah iklan'], rows: r.ads.rows.map((a) => [a.name, a.spend / 100, a.so, a.nominal / 100, (a.perSo || 0) / 100, a.roas === null ? '' : Number(a.roas.toFixed(2)), a.laba / 100, a.after / 100]) },
       { title: 'Batal dan retur', head: ['Channel', 'Dipesan', 'Batal', 'Retur', 'Nominal hilang'], rows: r.loss.rows.map((l) => [l.name, l.dipesan, l.batal, l.retur, l.nominal / 100]) },
+      ...(promoRows.length ? [{ title: 'Hasil promo', head: ['Promo', 'SO', 'Penjualan', 'Diskon promo', 'Laba kotor', 'Buku per hari sebelum', 'Buku per hari selama'], rows: promoRows.map((x) => [x.name, x.so, x.sales / 100, x.discount / 100, x.profit / 100, x.lift ? Number(x.lift.before.toFixed(2)) : '', x.lift ? Number(x.lift.during.toFixed(2)) : '']) }] : []),
       { title: 'Buku terlaris', head: ['Judul', 'Terjual', 'Nominal', 'Laba kotor'], rows: r.books.map((b) => [b.title, b.qty, b.nominal / 100, b.laba / 100]) },
     ],
   });
@@ -258,6 +265,25 @@ export const SalesReport: React.FC<Props> = ({ data, pick, setPick, isOwner, set
           </div>
         ) : <div className="kbi-lp-card__empty">Tidak ada biaya iklan yang dicatat di periode ini.</div>}
       </Card>
+
+      {promoRows.length > 0 && (
+        <Card title="Hasil promo" note="SO di periode ini yang memakai promo. Buku per hari dihitung dari semua SO: sebelum promo (paling sedikit 14 hari) dibanding selama promo berjalan."
+          aside={setTab ? <button type="button" className="kbi-lp-link" onClick={() => setTab('promo')}>Buka Promo</button> : undefined}>
+          <div className="kbi-lp-scroll">
+            <table className="kbi-lp-t num" style={{ minWidth: 720 }}>
+              <thead><tr><th scope="col">Promo</th><th scope="col">SO</th><th scope="col">Penjualan</th><th scope="col">Diskon promo</th><th scope="col">Laba kotor</th><th scope="col">Buku per hari</th></tr></thead>
+              <tbody>
+                {promoRows.map((x) => (
+                  <tr key={x.id}>
+                    <th scope="row">{x.name}</th><td>{num(x.so)}</td><td className="b">{ntd(x.sales)}</td><td>−{ntd(x.discount)}</td><td className={x.profit < 0 ? 'kbi-lp-down' : undefined}>{ntd(x.profit)}</td>
+                    <td>{!x.lift ? '–' : <><span className="kbi-lp-soft">{perDay(x.lift.before)} jadi </span><b className={x.lift.during > x.lift.before ? 'kbi-lp-up' : x.lift.during < x.lift.before ? 'kbi-lp-down' : undefined}>{perDay(x.lift.during)}</b></>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
 
       <Card title="Batal, retur, dan diskon" note="Batal dan retur dari SO yang dipesan di periode ini. Potongan nominal = nominal SO yang diturunkan di Piutang Usaha.">
         <div className="kbi-lp-card__body">

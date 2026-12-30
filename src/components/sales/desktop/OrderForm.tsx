@@ -14,6 +14,7 @@ import {
 } from '../../../lib/order-form';
 import { buildPendingQueue } from '../../../lib/sales-queue';
 import { displayCode, missingText } from '../../../lib/sales-row-view';
+import { PromoBox, type PromoBoxProps } from '../../promo/PromoBox';
 import { AskDialog, BigWindow, Cover } from './parts';
 import './OrderWindows.css';
 
@@ -71,6 +72,7 @@ export interface OrderFormProps {
     total: number;
     discountInput: string;
     setDiscount: (v: string) => void;
+    promo: PromoBoxProps;
     /** null = bukan order iOPEN, jadi tanpa biaya platform */
     feeInput: string | null;
     setFee: (v: string) => void;
@@ -220,7 +222,7 @@ export const OrderForm: React.FC<OrderFormProps> = (props) => {
   };
 
   // Yang diketik sendiri. Platform dan kanal tidak ikut: keduanya bisa berubah sendiri mengikuti daftar di Pengaturan.
-  const typed = JSON.stringify([v.date, v.buyerType, v.customerName, v.customerPlatformName, v.phone, v.partnerId, v.courier, v.payment, v.store, v.photo.length, v.orderNumber, v.askedDate, v.campaign, v.note, v.confirmFirst, money.discountInput, v.items.map((it) => [it.bookId, it.qty, it.isFree])]);
+  const typed = JSON.stringify([v.date, v.buyerType, v.customerName, v.customerPlatformName, v.phone, v.partnerId, v.courier, v.payment, v.store, v.photo.length, v.orderNumber, v.askedDate, v.campaign, v.note, v.confirmFirst, money.discountInput, money.promo.pick, v.items.map((it) => [it.bookId, it.qty, it.isFree])]);
   const atStart = useRef(typed);
   const hasContent = !!(v.customerName || v.customerPlatformName || v.phone || v.store || v.photo || v.orderNumber || v.note || v.items.length);
   const close = () => {
@@ -533,8 +535,9 @@ export const OrderForm: React.FC<OrderFormProps> = (props) => {
 
           <div className="kbi-sd-sum">
             <div><span>Subtotal, {pcs} buku</span><span className="kbi-sd-num">{formatNTDShort(money.subtotal)}</span></div>
+            <PromoBox {...money.promo} setPick={(p) => { setTotalText(null); money.promo.setPick(p); }} />
             <div>
-              <label htmlFor="kbi-sd-discount">Diskon</label>
+              <label htmlFor="kbi-sd-discount">{money.promo.choice.applied ? 'Diskon lain' : 'Diskon'}</label>
               <input id="kbi-sd-discount" className="kbi-sd-in kbi-sd-num" inputMode="decimal" autoComplete="off" disabled={fixed} placeholder="0" value={money.discountInput === '0' ? '' : money.discountInput} onChange={(e) => { setTotalText(null); money.setDiscount(numeric(e.target.value)); }} />
             </div>
             {money.feeInput !== null && (
