@@ -66,7 +66,7 @@ const MAX_AMOUNT = 5000;
 /** Yang dibayar pembeli. Kalau NT$ 0 (kirim ulang, sisa kirim): harga bukunya, karena ini nilai untuk ganti rugi paket hilang. */
 export const parcelAmount = (o: SalesOrder): number => {
   const books = (o.items || []).filter((it) => !it.markedTertinggal && !it.markedRefund).reduce((n, it) => n + (it.unitPrice || 0) * (it.qty || 0), 0);
-  const cents = (o.totalPrice || 0) > 0 ? o.totalPrice : books;
+  const cents = (o.totalPrice || 0) > 0 ? o.totalPrice + (o.platformFee || 0) : books;
   const amount = Math.round(cents / 100);
   if (amount < 1) throw new Error('Nilai paket NT$ 0. Isi harga bukunya dulu');
   if (amount > MAX_AMOUNT) throw new Error(`Nilai paket NT$ ${amount} lebih dari batas NT$ ${MAX_AMOUNT}`);

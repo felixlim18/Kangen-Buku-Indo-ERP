@@ -18,7 +18,10 @@ export interface ListItem {
   orderCategory?: OrderKind;
   isCod?: boolean;
   isTransfer?: boolean;
+  /** Platform order: biaya per order (NT$), dipakai kalau `feeOn` */
   adminFee?: number;
+  /** Saklar Biaya platform. Baca lewat feeIsOn: data lama belum punya kolom ini */
+  feeOn?: boolean;
   /** Opsi pengiriman: nama platform yang boleh memakainya; kosong = semua */
   platforms?: string[];
   currency?: Currency;
@@ -105,6 +108,9 @@ export const normalizePlatform = (name: string): string => {
   return name;
 };
 
+/** Biaya platform terisi otomatis di SO baru? Data lama tanpa saklar: hanya iOPEN yang dulu memakai biayanya. */
+export const feeIsOn = (x: Pick<ListItem, 'name' | 'adminFee' | 'feeOn'>): boolean => x.feeOn ?? (normalizePlatform(x.name) === 'IopenMall' && !!x.adminFee);
+
 /** Nama yang dikenali bagian lain dari ERP. Kalau diganti, bagian itu tidak lagi mengenali ordernya. */
 const KNOWN: Partial<Record<ListId, Record<string, string>>> = {
   channel: { shopee: 'Tarik Shopee', line: 'CS AI' },
@@ -136,7 +142,7 @@ export const itemFields = (list: ListId, x: ListItem): Record<string, unknown> =
   name: x.name.trim(),
   color: x.color || COLORS[0][1],
   ...(list === 'channel' ? { orderCategory: channelKind(x) } : {}),
-  ...(list === 'platform' ? { isCod: x.isCod !== false, isTransfer: x.isTransfer !== false, adminFee: x.adminFee || 0 } : {}),
+  ...(list === 'platform' ? { isCod: x.isCod !== false, isTransfer: x.isTransfer !== false, adminFee: x.adminFee || 0, feeOn: feeIsOn(x) } : {}),
   ...(list === 'logistik' ? { platforms: x.platforms || [] } : {}),
   ...(list === 'belanja' ? { currency: x.currency || 'IDR' } : {}),
 });

@@ -131,7 +131,7 @@ import { PackingChecklist } from './PackingChecklist';
 import { formatPrintResult, getPrintSection, publishLabelBooks, requestPrintLabels, isShopeeImportAvailable, requestShopeeOrders, cancelShopeeImport, isIopenOrderAvailable } from '../lib/auto-ship';
 import { isIopenManualCandidate, iopenOrderBlockReason, buildIopenOrderRequest } from '../lib/iopen-order';
 import { runIopenOrder, setIopenAuto, IOPEN_AUTO_SETTINGS_DOC, type IopenAutoSettings } from '../lib/iopen-auto-order';
-import { settingsNav, visibleItems } from '../lib/settings-lists';
+import { feeIsOn, normalizePlatform, settingsNav, visibleItems } from '../lib/settings-lists';
 import { buildShopeeDraft, shopeeIdsToLearn, shopeeListingKey, normalizeTitle, matchBookByShopeeId } from '../lib/shopee-import';
 import { createCatalogBook } from '../lib/catalog-create';
 
@@ -802,7 +802,8 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
   const [promoSaved, setPromoSaved] = useState<SavedPromo | null>(null);
   const [promoAsk, setPromoAsk] = useState<{ body: string; done: (ok: boolean) => void } | null>(null);
   const promos = usePromos();
-  const [platformFeeInput, setPlatformFeeInput] = useState('0');
+  /** Biaya platform yang diketik atau tersimpan di order. null = ikut nominal di Pengaturan */
+  const [platformFeeInput, setPlatformFeeInput] = useState<string | null>(null);
   const [grandTotalInput, setGrandTotalInput] = useState('');
   const [isEditingGrandTotal, setIsEditingGrandTotal] = useState(false);
   const [partnerProfitPercent, setPartnerProfitPercent] = useState('0');
@@ -1575,7 +1576,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
         } else if (item.id.startsWith('config_channel_')) {
           channelsList.push({ id: item.id, name: item.name, hidden: item.hidden, color: item.color, orderCategory: item.orderCategory, position: item.position, createdAt: item.createdAt });
         } else if (item.id.startsWith('config_platform_')) {
-          platformsList.push({ id: item.id, name: item.name, hidden: item.hidden, position: item.position, ongkosKirim: item.ongkosKirim, isCod: item.isCod, isTransfer: item.isTransfer, createdAt: item.createdAt, adminFee: typeof item.adminFee === 'number' ? item.adminFee : (parseFloat(item.adminFee) || 0) });
+          platformsList.push({ id: item.id, name: item.name, hidden: item.hidden, position: item.position, ongkosKirim: item.ongkosKirim, isCod: item.isCod, isTransfer: item.isTransfer, createdAt: item.createdAt, feeOn: item.feeOn, adminFee: typeof item.adminFee === 'number' ? item.adminFee : (parseFloat(item.adminFee) || 0) });
         } else if (item.id.startsWith('config_logistik_')) {
           logisticsList.push({ id: item.id, name: item.name, hidden: item.hidden, position: item.position, platforms: item.platforms, createdAt: item.createdAt });
         } else if (item.id.startsWith('config_marketplace_')) {
@@ -1730,16 +1731,11 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
       const exists = listToUse.some((p) => p.name === platformOrder);
       if (!exists) {
         setPlatformOrder(listToUse[0].name);
-        const matched = listToUse[0];
-        if (matched && matched.adminFee !== undefined) {
-          setPlatformFeeInput(String(matched.adminFee));
-        } else {
-          setPlatformFeeInput('0');
-        }
+        setPlatformFeeInput(null);
       }
     } else {
       setPlatformOrder('');
-      setPlatformFeeInput('0');
+      setPlatformFeeInput(null);
     }
   }, [filteredPlatformsByPayment, resolvedMarketplaces, platformOrder, buyerType, editingOrder]);
 
@@ -1939,13 +1935,15 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
   /** Isi order beserta bagian promo per buku. SO sisa kirim sebagian tidak punya promoId, tapi bagian promonya tetap dibawa. */
   const promoItems = promoChoice.applied || promoSaved ? withPromoLines(cartItems, promoChoice.applied) : cartItems;
   const discountCents = promoCents + (Math.round(parseFloat(cleanCommas(discountInput)) * 100) || 0);
-  // Biaya Platform hanya berlaku untuk iOPEN Mall (nama di order bisa "IopenMall" / "Iopen Mall").
-  // Platform lain selalu 0 walau Data Master punya adminFee, supaya fee tidak ikut tercatat ke SO non-iOPEN.
-  const isIopenMallOrder = buyerType !== 'marketplace'
-    && String(platformOrder || '').toLowerCase().replace(/[\s\-_.]+/g, '') === 'iopenmall';
-  const platformFeeCents = isIopenMallOrder
-    ? (Math.round(parseFloat(cleanCommas(platformFeeInput)) * 100) || 0)
-    : 0;
+  // Biaya Platform: ikut saklar di Pengaturan > Platform order (nama di order bisa "IopenMall" / "Iopen Mall").
+  // Order lama yang sudah punya biaya tetap memakai biayanya, walau saklarnya dimatikan atau nominalnya diganti.
+  const feePlatform = buyerType === 'marketplace' || !platformOrder ? undefined
+    : platforms.find((p: any) => p.name === platformOrder) || platforms.find((p: any) => normalizePlatform(p.name) === normalizePlatform(platformOrder));
+  const defaultFee = feePlatform && feeIsOn(feePlatform) ? feePlatform.adminFee || 0 : null;
+  const hasPlatformFee = defaultFee !== null
+    || (buyerType !== 'marketplace' && !!editingOrder?.platformFee && editingOrder.platformOrder === platformOrder);
+  const platformFeeText = platformFeeInput ?? String(defaultFee ?? 0);
+  const platformFeeCents = hasPlatformFee ? (Math.round(parseFloat(cleanCommas(platformFeeText)) * 100) || 0) : 0;
   const cartTotalPrice = Math.max(0, cartSubtotal - discountCents - platformFeeCents);
   /** Sisa kirim sebagian NT$ 0: metode bayarnya dikunci. Kalau diberi harga, terbuka lagi. */
   const isRestFree = !!editingOrder && billedOnParent({ ...editingOrder, totalPrice: cartTotalPrice });
@@ -2532,7 +2530,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
     setDiscountInput('0');
     setPromoPick('auto');
     setPromoSaved(null);
-    setPlatformFeeInput('0');
+    setPlatformFeeInput(null);
     setGrandTotalInput('');
     setIsEditingGrandTotal(false);
     setPartnerProfitPercent('0');
@@ -5450,7 +5448,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
         text: (key, value) => setText[key](value),
         platform: (name) => {
           setPlatformOrder(name);
-          if (!isLockedOrder) setPlatformFeeInput(String(platforms.find((p: any) => p.name === name)?.adminFee ?? 0));
+          if (!isLockedOrder) setPlatformFeeInput(null);
         },
         buyer: (last) => {
           setCustomerName(last.customerName || '');
@@ -5484,7 +5482,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
       money: {
         subtotal: cartSubtotal, fee: platformFeeCents, total: cartTotalPrice,
         discountInput, setDiscount: setDiscountInput, promo: promoBox,
-        feeInput: isIopenMallOrder ? platformFeeInput : null, setFee: setPlatformFeeInput,
+        feeInput: hasPlatformFee ? platformFeeText : null, setFee: setPlatformFeeInput,
         setTotal: (text) => {
           const total = parseFloat(cleanCommas(text) || '0');
           // Total = subtotal - diskon - biaya platform, jadi biaya platform tidak ikut jadi diskon
@@ -7251,17 +7249,8 @@ createPortal(
                         onChange={e => {
                           const val = e.target.value;
                           setPlatformOrder(val);
-                          // SO Pending yang diedit juga ikut: dulu ganti platform ke iOPEN saat edit tidak mengisi
-                          // biaya platform, sehingga SO iOPEN tersimpan tanpa biaya. SO terkunci tidak mengubah harga.
-                          if (!isLockedOrder) {
-                            const listToUse = buyerType === 'marketplace' ? pickMarketplaces : filteredPlatformsByPayment;
-                            const matched = listToUse.find((p: any) => p.name === val);
-                            if (matched && matched.adminFee !== undefined) {
-                              setPlatformFeeInput(String(matched.adminFee));
-                            } else {
-                              setPlatformFeeInput('0');
-                            }
-                          }
+                          // SO Pending yang diedit juga ikut biaya platform barunya. SO terkunci tidak mengubah harga.
+                          if (!isLockedOrder) setPlatformFeeInput(null);
                         }}
                       >
                         {!platformOrder && <option value="" disabled>-- Pilih Platform Order --</option>}
@@ -7528,7 +7517,7 @@ createPortal(
               {platformFeeCents > 0 && (
                 <div className="kbi-so-summary-row"><span>Dibayar Pembeli</span><span className="val">{formatNTD(Math.max(0, cartSubtotal - discountCents))}</span></div>
               )}
-              {isIopenMallOrder && (
+              {hasPlatformFee && (
               <div className="kbi-so-summary-row" style={{ color: '#d97706' }}>
                 <span>Biaya Platform</span>
                 <input
@@ -7536,7 +7525,7 @@ createPortal(
                   step="any"
                   disabled={isFinancialsLocked}
                   placeholder="0"
-                  value={platformFeeInput === '0' ? '' : platformFeeInput}
+                  value={platformFeeText === '0' ? '' : platformFeeText}
                   onChange={(e) => {
                     setPlatformFeeInput(e.target.value);
                   }}

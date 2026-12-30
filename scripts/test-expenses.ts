@@ -92,6 +92,10 @@ test('potongan FamiStore: ongkir dibagi ke SO-nya, tidak dobel, dan totalnya tet
   const b = so('2', { orderNumber: 'L26C2709N6' });
   r = payoutLines(p, [a, b], [{ id: 'x', soId: '1', status: 'Dibayar' }, { id: 'y', sourceOrderNo: '#S2', status: 'Belum Dibayar' }]);
   assert.deepEqual([r.lines.map((l) => [l.row.id, l.cents]), r.skipped], [[['y', 3500]], ['#S1']], 'yang sudah dibayar dilewati, catatan lama dipakai');
+  // Biaya platform yang sudah ada di SO: ongkir SO itu dulu, sisanya biaya transfer. SO 1 punya dua paket (NT$ 70), SO 2 satu paket (NT$ 35)
+  const withFee = (fee1: number, fee2: number, entries: any[] = []) => { const x = payoutLines(p, [{ ...a, platformFee: fee1 }, { ...b, platformFee: fee2 }], entries); return [x.lines.map((l) => l.cents), x.fee]; };
+  assert.deepEqual([withFee(0, 0), withFee(0, 3500), withFee(0, 4500), withFee(3500, 4000), withFee(9000, 9000)], [[[7000, 3500], 1000], [[7000], 1000], [[7000], 0], [[3500], 500], [[], 0]]);
+  assert.deepEqual(withFee(0, 400, [{ id: 'x', soId: '2', status: 'Dibayar' }]), [[7000], 600], 'ongkirnya sudah dibayar: biaya SO mengurangi biaya transfer');
   assert.equal(payoutLines({ ...p, orders: [] }, [a], []).lines[0].cents, 10500, 'rincian tidak terbaca: satu baris gabungan');
   assert.deepEqual(payoutLines({ ...p, shipping: 0, orders: [] }, [], []).lines, []);
   assert.deepEqual([payoutText({ shipping: 3500, fee: 1000 }), payoutText({ shipping: 0, fee: 1000 }), payoutText({ shipping: 0, fee: 0 })], ['Potongan FamiStore NT$ 45 dicatat: ongkir NT$ 35, biaya transfer NT$ 10', 'Potongan FamiStore NT$ 10 dicatat: biaya transfer NT$ 10', '']);

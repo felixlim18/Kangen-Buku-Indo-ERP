@@ -91,6 +91,19 @@ await test('potongan FamiStore: dua jurnal per pencairan, sekali saja, tetap beg
   assert.equal(await count(), 0);
 });
 
+await test('potongan FamiStore: yang sudah ada di biaya platform SO tidak dicatat lagi', async () => {
+  const so = (id: string, orderNo: string, platformFee: number) => setDoc(doc(db, 'salesOrders', id), { orderCode: `#S${id}`, orderNumber: orderNo, status: 'completed', paymentMethod: 'COD', customerName: 'Nia', items: [], platformFee });
+  await so('g1', 'L26C141E8A', 4500); await so('g2', 'L26C141E8B', 4000);
+  const pay = (key: string, orderNo: string) => postPayout({ key: `${today}_${key}`, date: today, collected: 570, net: 525, fee: 10, shipping: 35, orders: [{ orderNo, resi: '', shipping: 35 }] });
+  const before = (await all('journalEntries')).length, count = async () => (await all('journalEntries')).length - before;
+  assert.deepEqual([await pay('g1', 'L26C141E8A'), await count(), await pay('g1', 'L26C141E8A')], [{ shipping: 0, fee: 0 }, 0, null], 'biaya 45 = ongkir 35 + transfer 10: tidak ada jurnal, tetap ditandai');
+  assert.deepEqual([await pay('g2', 'L26C141E8B'), await count()], [{ shipping: 0, fee: 500 }, 1], 'biaya 40: kurang 5');
+  const b = (await all('bebanLainnya')).find((x) => x.id === `famistore_${today}_g2`)!;
+  assert.deepEqual([b.amount, b.amountNTD, lines(await one('journalEntries', b.journalId))], [5, 500, [['5500', 500, 0], ['1101', 0, 500]]]);
+  await deleteBeban(b);
+  assert.equal(await count(), 0);
+});
+
 await test('beban: simpan, ubah, hapus', async () => {
   const id = await saveBeban({ date: today, what: 'Internet', kind: 'admin', amount: 500, monthlyId: 'm1', ...ntd });
   let b = await one('bebanLainnya', id);
