@@ -12,9 +12,11 @@ document.documentElement.dataset.kbiShopeeImport = '2'; // tarik order 待出貨
 
 document.documentElement.dataset.kbiIopenOrder = '1'; // Auto Order iOPEN Mall untuk SO 7-Eleven COD (iopen-order-bg.js)
 
+document.documentElement.dataset.kbiAutoCheck = '1'; // cek pelunasan otomatis sekali sehari (auto-check-bg.js)
+
 document.documentElement.dataset.kbiTransferResi = '1'; // buat resi 7-ELEVEN / FamilyMart untuk order yang bukan COD (transfer-resi-bg.js)
 
-const FORWARDED = ['AUTO_SHIP', 'PRINT_LABELS', 'SHOPEE_PAYMENT', 'IOPEN_PAYMENT', 'FAMILYMART_PAYMENT', 'FAMISTORE_PAYMENT', 'FAMISTORE_PAYOUTS', 'IOPEN_PAYOUTS', 'SHOPEE_IMPORT', 'SHOPEE_IMPORT_CANCEL', 'IOPEN_ORDER', 'IOPEN_ORDER_PENDING', 'IOPEN_ORDER_ACK', 'TRANSFER_RESI', 'TRANSFER_RESI_PENDING', 'TRANSFER_RESI_ACK'];
+const FORWARDED = ['AUTO_SHIP', 'PRINT_LABELS', 'SHOPEE_PAYMENT', 'IOPEN_PAYMENT', 'FAMILYMART_PAYMENT', 'FAMISTORE_PAYMENT', 'FAMISTORE_PAYOUTS', 'IOPEN_PAYOUTS', 'SHOPEE_IMPORT', 'SHOPEE_IMPORT_CANCEL', 'IOPEN_ORDER', 'IOPEN_ORDER_PENDING', 'IOPEN_ORDER_ACK', 'TRANSFER_RESI', 'TRANSFER_RESI_PENDING', 'TRANSFER_RESI_ACK', 'AUTO_CHECK_STARTED', 'AUTO_CHECK_DONE'];
 
 window.addEventListener('message', (event) => {
   if (event.source !== window) return;

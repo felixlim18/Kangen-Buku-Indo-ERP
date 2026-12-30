@@ -642,4 +642,4 @@ function finishImport(job, overall, result) {
 }
 
 // Auto Order iOPEN Mall (order pembeli untuk SO 7-Eleven COD)
-importScripts('iopen-order-bg.js', 'transfer-resi-bg.js');
+importScripts('iopen-order-bg.js', 'transfer-resi-bg.js', 'auto-check-bg.js');
