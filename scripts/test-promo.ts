@@ -36,6 +36,46 @@ test('beli banyak: tingkat tertinggi yang dicapai, dan ajakan ke tingkat berikut
   assert.deepEqual([three.cents, three.tip], [10000, 'Tambah 2 buku lagi, diskon jadi 15%']);
   assert.deepEqual([five.cents, five.tip], [22500, '']);
 });
+const multi = (x: any = {}) => promo({ type: 'multi', value: 0, setQty: 2, setCents: 20000, books: ['a', 'b', 'c'], ...x });
+test('kelipatan buku: 1 sampai 6 buku, judul yang sama ikut dihitung', () => {
+  const got = [1, 2, 3, 4, 5, 6].map((n) => { const items = [it('a', n, 400)], r = evaluate(multi(), items); if (r.cents) adds(items, r); return [r.cents, r.tip]; });
+  assert.deepEqual(got, [
+    [0, 'Tambah 1 buku lagi, dipotong NT$ 200'], [20000, ''], [20000, 'Tambah 1 buku lagi, potongannya jadi NT$ 400'],
+    [40000, ''], [40000, 'Tambah 1 buku lagi, potongannya jadi NT$ 600'], [60000, ''],
+  ]);
+  assert.equal(evaluate(multi({ setQty: 3 }), [it('a', 4, 400)]).tip, 'Tambah 2 buku lagi, potongannya jadi NT$ 400');
+});
+test('kelipatan buku: judul campur dibagi menurut harga, yang tidak ikut tidak dihitung', () => {
+  const mix = [it('a', 1, 333), it('b', 1, 520), it('c', 1, 295)], r = evaluate(multi(), mix);
+  assert.equal(r.cents, 20000); adds(mix, r); assert.ok(r.lines.every((l) => l!.perUnit > 0), 'semua buku yang ikut dapat bagian');
+  const out = [it('a', 1, 400), it('z', 3, 400), it('b', 1, 0, { isFree: true }), it('c', 1, 400, { tertinggalPriceMoved: true })];
+  assert.deepEqual([evaluate(multi(), out).cents, evaluate(multi(), out).tip], [0, 'Tambah 1 buku lagi, dipotong NT$ 200']);
+  const two = evaluate(multi(), [...out, it('b', 1, 400)]);
+  assert.deepEqual([two.cents, two.lines.map((l) => !!l)], [20000, [true, false, false, false, true]]);
+  assert.match(evaluate(multi(), [it('z', 2, 400)]).why, /tidak ada/);
+});
+test('kelipatan buku: harga nego tetap dapat, potongan tidak melebihi harga bukunya', () => {
+  const nego = [it('a', 1, 150), it('b', 1, 180)], r = evaluate(multi(), nego);
+  assert.equal(r.cents, 20000); adds(nego, r);
+  const cheap = [it('a', 1, 50), it('b', 2, 40)], c = evaluate(multi(), cheap);
+  assert.deepEqual([c.cents, c.tip], [13000, '']); adds(cheap, c); assert.ok(cheap.every((x, i) => c.lines[i]!.perUnit <= x.unitPrice + 0.001));
+  assert.equal(evaluate(multi(), [it('a', 2, 0)]).cents, 0, 'harga 0 tidak jadi NaN');
+  assert.equal(evaluate(multi({ setQty: 0 }), [it('a', 2, 400)]).cents, 0, 'N kosong tidak dibagi nol');
+});
+test('kelipatan buku: order lama yang jumlah bukunya diubah dihitung ulang dan diberitahukan', () => {
+  const first = choosePromo([multi()], [it('a', 2, 400)], 'auto', null, true, ctx()).applied!;
+  const items = withPromoLines([it('a', 2, 400)], first), o = so('9', { items, discount: 20000, ...promoFields(first) }), saved = savedPromo(o, 'langsung');
+  const go = (list: any[], n: number) => choosePromo(list, withPromoLines([it('a', n, 400)], null), 'auto', saved, false, ctx({ orders: [o], orderId: '9' }));
+  const same = go([multi({ setCents: 5000 })], 2), four = go([multi()], 4), one = go([multi()], 1);
+  assert.deepEqual([same.applied?.cents, same.change], [20000, null], 'isi sama, potongan lama tetap');
+  assert.deepEqual([go([multi()], 3).applied?.cents, go([multi()], 3).change], [20000, null]);
+  assert.deepEqual([four.applied?.cents, four.change?.from, four.change?.to], [40000, 20000, 40000]);
+  assert.deepEqual([one.applied, one.change?.to], [null, 0]);
+  assert.equal(choosePromo([multi()], [it('a', 2, 400)], 'auto', null, false, ctx()).applied, null, 'order lama tidak dipasangi sendiri');
+});
+test('ERP versi lama yang membaca jenis baru tidak memberi potongan', () => {
+  assert.equal(evaluate(readPromo({ ...multi(), type: 'belumdikenal' }), [it('a', 4, 400)]).cents, 0);
+});
 test('minimal belanja: hanya buku yang ikut, potongan sekali', () => {
   const p = promo({ type: 'min', unit: 'nominal', value: 10000, minCents: 100000, books: ['a'] });
   assert.equal(evaluate(p, [it('a', 3, 300), it('b', 5, 300)]).tip, 'Belanja NT$ 100 lagi, dipotong NT$ 100');
@@ -141,15 +181,26 @@ test('pengaman rugi: diskon terbesar, harga terendah, modal hadiah', () => {
   assert.equal(marginCheck(promo({ books: ['a'], type: 'gift', buy: 1, get: 1 }), books, cost).loss, 1);
   assert.equal(marginCheck(promo({ books: ['a'], type: 'min', unit: 'nominal', value: 20000, minCents: 50000 }), books, cost).loss, 1);
 });
+test('kelipatan buku: cek rugi pada N buku termurah, per jenis pembeli', () => {
+  const books: any[] = [{ id: 'a', bookName: 'A', generalPrice: 40000, resellerPrice: 25000 }, { id: 'b', bookName: 'B', generalPrice: 80000 }], cost = (id: string) => ({ a: 26000, b: 50000 } as any)[id] || 0;
+  const go = (x: any = {}) => marginCheck(multi({ books: ['a', 'b'], ...x }), books, cost).rows.map((r) => [r.id, r.after, r.margin]);
+  assert.deepEqual(go(), [['a', 30000, 4000], ['b', 60000, 10000]], '200 dari 2 x 400 = 25%');
+  assert.deepEqual(go({ buyers: ['langsung', 'reseller'] }), [['a', 15000, -11000], ['b', 48000, -2000]], 'reseller: 200 dari 2 x 250 = 40%');
+  assert.deepEqual(go({ setCents: 900000 }).map((r) => r[1]), [0, 0], 'paling besar 100%');
+});
 test('isian promo yang belum benar', () => {
   assert.equal(promoProblem(promo(), []), '');
+  const low: any[] = [{ id: 'a', bookName: 'A', generalPrice: 40000, resellerPrice: 9000 }, { id: 'z', bookName: 'Z', generalPrice: 1000 }], bad = (x: any) => promoProblem(multi({ books: ['a'], ...x }), low);
+  assert.deepEqual([bad({}), bad({ setCents: 80000 })], ['', '']);
+  assert.match(bad({ setQty: 1 }), /minimal 2/); assert.match(bad({ setCents: 0 }), /besar potongannya/); assert.match(bad({ setCents: 80100 }), /2 buku termurah/);
+  assert.match(bad({ buyers: ['langsung', 'reseller'] }), /2 buku termurah/, 'harga reseller lebih rendah');
   for (const x of [{ name: '' , id: 'p' }, { books: [] }, { value: 0 }, { value: 120 }, { type: 'tier', tiers: [] }, { type: 'pack', books: ['a'] }, { type: 'gift' }, { to: '2026-01-01' }, { buyers: [] }]) {
     const p = { ...promo(x), ...('name' in x ? { name: '' } : {}) }; assert.notEqual(promoProblem(p, []), '', JSON.stringify(x));
   }
 });
 test('tulisan dan status', () => {
   const t = (id: string) => id.toUpperCase();
-  assert.equal(ruleText(promo(), t), 'Potong 20% per buku'); assert.equal(booksText(promo({ books: ['a', 'b'] }), t), 'A, B');
+  assert.equal(ruleText(promo(), t), 'Potong 20% per buku'); assert.equal(ruleText(multi(), t), 'Tiap 2 buku, potong NT$ 200'); assert.equal(booksText(promo({ books: ['a', 'b'] }), t), 'A, B');
   assert.deepEqual([stateOf(promo(), today), stateOf(promo({ from: '2027-01-01' }), today), stateOf(promo({ to: '2026-12-29' }), today)], ['now', 'soon', 'done']);
   assert.deepEqual([timeText(promo(), today), timeText(promo({ to: today }), today), timeText(promo({ from: '2027-01-01' }), today)], ['Sisa 6 hari', 'Hari terakhir', 'Mulai 2 hari lagi']);
 });

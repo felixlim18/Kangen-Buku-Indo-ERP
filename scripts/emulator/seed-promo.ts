@@ -7,9 +7,10 @@ if (!process.env.FIRESTORE_EMULATOR_HOST) { console.error('BERHENTI: bukan emula
 const db = getFirestore(initializeApp({ projectId: 'gen-lang-client-0501656267' }), 'ai-studio-53e52a01-a8d6-4019-9f99-16eb3032e0f7');
 const DAY = 86_400_000, ago = (n: number) => Timestamp.fromMillis(Date.now() - n * DAY);
 const key = (n: number) => { const d = new Date(Date.now() + n * DAY); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-const base = { unit: 'persen', value: 0, tiers: [], minCents: 0, packCents: 0, buy: 0, get: 0, giftId: '', books: 'all', buyers: ['langsung'], auto: true, maxOrders: 0, oncePerBuyer: false, stoppedOn: '', lossBooks: 0, createdAt: ago(12) };
+const base = { unit: 'persen', value: 0, tiers: [], setQty: 0, setCents: 0, minCents: 0, packCents: 0, buy: 0, get: 0, giftId: '', books: 'all', buyers: ['langsung'], auto: true, maxOrders: 0, oncePerBuyer: false, stoppedOn: '', lossBooks: 0, createdAt: ago(12) };
 const PROMOS: any[] = [
   { id: 'tier', name: 'Akhir Tahun Hemat', type: 'tier', tiers: [{ qty: 2, percent: 5 }, { qty: 3, percent: 10 }], from: key(-10), to: key(5) },
+  { id: 'multi', name: 'Pilih 2 Hemat 200', type: 'multi', setQty: 2, setCents: 20000, books: ['b3', 'b4', 'b9'], from: key(-1), to: key(9) },
   { id: 'gift', name: 'Beli 2 Gratis Laskar Pelangi', type: 'gift', buy: 2, get: 1, giftId: 'b5', books: ['b0', 'b2'], from: key(-3), to: key(0), maxOrders: 50, oncePerBuyer: true },
   { id: 'soon', name: 'Imlek Baca Bareng', type: 'min', unit: 'nominal', value: 15000, minCents: 150000, from: key(20), to: key(40) },
   { id: 'done', name: '12.12 Semua Buku', type: 'cut', value: 8, from: key(-18), to: key(-18) },
