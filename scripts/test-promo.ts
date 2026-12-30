@@ -76,6 +76,50 @@ test('kelipatan buku: order lama yang jumlah bukunya diubah dihitung ulang dan d
 test('ERP versi lama yang membaca jenis baru tidak memberi potongan', () => {
   assert.equal(evaluate(readPromo({ ...multi(), type: 'belumdikenal' }), [it('a', 4, 400)]).cents, 0);
 });
+const newYear = (x: any = {}) => multi({ setCents: 15000, books: 'all', minPriceCents: 29900, ...x });
+test('harga minimal: contoh Promo Tahun Baru', () => {
+  const go = (...prices: number[]) => evaluate(newYear(), prices.map((n, i) => it(`b${i}`, 1, n)));
+  assert.deepEqual([go(530, 330).cents, go(530, 299).cents, go(530, 298).cents, go(170, 170).cents], [15000, 15000, 0, 0]);
+  assert.equal(evaluate(newYear(), [it('a', 4, 330)]).cents, 30000);
+  const items = [it('a', 1, 530), it('b', 1, 330), it('c', 1, 170)], mix = evaluate(newYear(), items);
+  assert.equal(mix.cents, 15000); assert.equal(mix.lines[2], null, 'buku 170 tidak dapat bagian'); adds(items, mix); assert.equal(mix.tip, '');
+  assert.deepEqual([go(530, 298).tip, go(530, 330, 400).tip], ['Tambah 1 buku lagi (minimal NT$ 299), dipotong NT$ 150', 'Tambah 1 buku lagi (minimal NT$ 299), potongannya jadi NT$ 300']);
+  assert.equal(go(170, 170).why, 'Harga bukunya di bawah NT$ 299');
+  assert.match(evaluate(newYear({ books: ['a'] }), [it('z', 2, 100)]).why, /tidak ada/, 'buku di luar daftar bukan soal harga');
+});
+test('harga minimal: yang dilihat harga satuan di order, termasuk harga nego', () => {
+  assert.equal(evaluate(newYear(), [it('a', 1, 530), it('b', 1, 290)]).cents, 0);
+  assert.equal(evaluate(newYear(), [it('a', 2, 200)]).cents, 0, 'total baris 400, satuannya 200');
+});
+test('harga minimal: promo lama tanpa isian ini hasilnya sama', () => {
+  const { minPriceCents, ...old } = multi() as any, items = [it('a', 1, 40), it('b', 1, 530)], noPrice = [{ ...it('a', 2, 400), unitPrice: undefined }];
+  assert.equal(readPromo(old).minPriceCents, 0);
+  assert.deepEqual(evaluate(readPromo(old), items), evaluate(multi(), items)); assert.equal(evaluate(readPromo(old), items).cents, 20000);
+  assert.equal(evaluate(readPromo(old), noPrice).cents, 20000);
+  assert.equal(booksText(readPromo({ ...old, books: 'all' }), (id) => id), 'Semua buku');
+});
+test('harga minimal: tiap jenis promo', () => {
+  const f = { books: 'all', minPriceCents: 29900 }, items = [it('a', 1, 500), it('b', 1, 100)], t = (id: string) => id.toUpperCase();
+  assert.equal(evaluate(promo({ ...f, value: 10 }), items).cents, 5000);
+  const tier = evaluate(promo({ ...f, type: 'tier', tiers: [{ qty: 2, percent: 10 }] }), items);
+  assert.deepEqual([tier.cents, tier.tip], [0, 'Tambah 1 buku lagi (minimal NT$ 299), diskon 10%']);
+  const min = promo({ ...f, type: 'min', unit: 'nominal', value: 5000, minCents: 60000 });
+  assert.deepEqual([evaluate(min, items).cents, evaluate(min, items).tip], [0, 'Belanja NT$ 100 lagi (buku minimal NT$ 299), dipotong NT$ 50']);
+  assert.equal(evaluate(promo({ ...f, type: 'pack', books: ['a', 'b'], packCents: 50000 }), items).cents, 10000, 'paket tidak memakai harga minimal');
+  const free = evaluate(promo({ ...f, type: 'gift', buy: 1, get: 1 }), [...items, it('c', 1, 400)]);
+  assert.deepEqual([free.cents, free.lines.map((l) => l?.free || 0)], [40000, [0, 0, 1]], 'yang gratis yang termurah dari yang ikut');
+  const gift = promo({ ...f, type: 'gift', buy: 1, get: 1, giftId: 'g' });
+  assert.equal(evaluate(gift, [it('a', 1, 500), it('g', 1, 100)], t).cents, 10000, 'hadiahnya boleh murah');
+  assert.deepEqual([evaluate(gift, [it('b', 1, 100), it('g', 1, 100)], t).why, evaluate(gift, [it('g', 1, 100)], t).why], ['Harga bukunya di bawah NT$ 299', 'Bukunya tidak ada di order ini']);
+});
+test('harga minimal: order lama yang harganya diubah dihitung ulang dan diberitahukan', () => {
+  const first = choosePromo([newYear()], [it('a', 1, 530), it('b', 1, 330)], 'auto', null, true, ctx()).applied!;
+  const items = withPromoLines([it('a', 1, 530), it('b', 1, 330)], first), saved = savedPromo(so('9', { items, discount: 15000, ...promoFields(first) }), 'langsung');
+  const go = (price: number) => choosePromo([newYear()], [it('a', 1, 530), it('b', 1, price)], 'auto', saved, false, ctx({ orderId: '9' }));
+  assert.deepEqual([go(330).change, go(330).applied?.cents], [null, 15000]);
+  assert.deepEqual([go(299).change, go(299).applied?.cents], [null, 15000]);
+  assert.deepEqual([go(250).applied, go(250).change?.from, go(250).change?.to], [null, 15000, 0]);
+});
 test('minimal belanja: hanya buku yang ikut, potongan sekali', () => {
   const p = promo({ type: 'min', unit: 'nominal', value: 10000, minCents: 100000, books: ['a'] });
   assert.equal(evaluate(p, [it('a', 3, 300), it('b', 5, 300)]).tip, 'Belanja NT$ 100 lagi, dipotong NT$ 100');
@@ -188,6 +232,20 @@ test('kelipatan buku: cek rugi pada N buku termurah, per jenis pembeli', () => {
   assert.deepEqual(go({ buyers: ['langsung', 'reseller'] }), [['a', 15000, -11000], ['b', 48000, -2000]], 'reseller: 200 dari 2 x 250 = 40%');
   assert.deepEqual(go({ setCents: 900000 }).map((r) => r[1]), [0, 0], 'paling besar 100%');
 });
+test('harga minimal: cek rugi, isian, dan tulisan hanya memakai buku yang ikut, per jenis pembeli', () => {
+  const books: any[] = [{ id: 'a', bookName: 'A', generalPrice: 40000, resellerPrice: 25000 }, { id: 'b', bookName: 'B', generalPrice: 10000 }, { id: 'n', bookName: 'N', generalPrice: 0 }], cost = (id: string) => ({ a: 20000, b: 9000 } as any)[id] || 0;
+  const go = (x: any = {}) => { const r = marginCheck(newYear(x), books, cost); return [r.rows.map((y) => [y.id, y.after]), r.unknown]; };
+  assert.deepEqual(go(), [[['a', 32500]], 0], '150 dari 2 x 400, bukan 2 x 100');
+  assert.deepEqual(go({ buyers: ['langsung', 'reseller'] }), go(), 'harga reseller 250 tidak ikut');
+  assert.deepEqual(go({ minPriceCents: 0 })[1], 1, 'tanpa harga minimal, buku tanpa harga tetap disebut');
+  assert.equal(promoProblem(newYear({ setCents: 50000 }), books), ''); assert.match(promoProblem(newYear({ setCents: 50000, minPriceCents: 0 }), books), /2 buku termurah/);
+  assert.equal(promoProblem(newYear({ minPriceCents: 90000 }), books), 'Tidak ada buku dengan harga NT$ 900 atau lebih.');
+  assert.equal(promoProblem(newYear({ buyers: ['reseller'], books: ['a'] }), books), 'Tidak ada buku dengan harga NT$ 299 atau lebih.');
+  assert.equal(promoProblem(promo({ type: 'pack', books: ['a', 'b'], packCents: 45000, minPriceCents: 90000 }), books), '', 'paket');
+  const t = (id: string) => id.toUpperCase(), text = (x: any, full = false) => booksText(newYear(x), t, full);
+  assert.deepEqual([text({}), text({ books: ['a', 'b'] }), text({ books: ['a', 'b', 'c', 'd'] }), text({ books: ['a', 'b', 'c', 'd'] }, true)], ['Semua buku mulai NT$ 299', 'A, B (mulai NT$ 299)', '4 buku mulai NT$ 299', 'A, B, C, D (mulai NT$ 299)']);
+  assert.equal(booksText(promo({ type: 'pack', books: ['a', 'b'], minPriceCents: 29900 }), t), 'A, B');
+});
 test('isian promo yang belum benar', () => {
   assert.equal(promoProblem(promo(), []), '');
   const low: any[] = [{ id: 'a', bookName: 'A', generalPrice: 40000, resellerPrice: 9000 }, { id: 'z', bookName: 'Z', generalPrice: 1000 }], bad = (x: any) => promoProblem(multi({ books: ['a'], ...x }), low);
@@ -214,6 +272,8 @@ test('hasil promo: penjualan, diskon, dan laju sebelum dibanding selama', () => 
   assert.deepEqual([s.so, s.discount, s.sales], [1, 6000, 24000]);
   assert.deepEqual([l.days, l.before, l.during], [11, 0.5, 1]);
   assert.equal(liftOf(promo({ from: '2027-01-01' }), orders, today), null);
+  const cheap = [so('6', { items: [it('a', 11, 300), it('b', 5, 100)] })];
+  assert.deepEqual([liftOf(promo(), cheap, today)!.during, liftOf(promo({ minPriceCents: 29900 }), cheap, today)!.during], [16 / 11, 1], 'buku di bawah harga minimal tidak dihitung');
   const r = promoReport(orders, orders, [p], today); assert.deepEqual([r.length, r[0].so, r[0].name], [1, 1, 'Akhir Tahun']);
   assert.equal(promoReport([{ ...orders[0], promoId: 'hilang', promoName: 'Lama' }], orders, [p], today)[0].name, 'Lama');
 });

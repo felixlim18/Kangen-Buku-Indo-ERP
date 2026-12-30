@@ -28,6 +28,8 @@ export interface Promo {
   /** Buku hadiahnya; '' = yang termurah dari buku yang ikut */
   giftId: string;
   books: 'all' | string[];
+  /** Buku ikut kalau harga satuannya segini atau lebih, 0 = semua harga. Tidak berlaku untuk paket. */
+  minPriceCents: number;
   /** YYYY-MM-DD, dua-duanya ikut */
   from: string;
   to: string;
@@ -55,10 +57,13 @@ const list = (v: any): any[] => (Array.isArray(v) ? v : []);
 export const readPromo = (d: any): Promo => ({
   id: String(d.id || ''), name: String(d.name || 'Promo'), type: (d.type in TYPE_LABEL ? d.type : 'cut') as PromoType, unit: d.unit === 'nominal' ? 'nominal' : 'persen',
   value: Number(d.value) || 0, tiers: list(d.tiers).map((t) => ({ qty: Number(t.qty) || 0, percent: Number(t.percent) || 0 })), setQty: Number(d.setQty) || 0, setCents: Number(d.setCents) || 0, minCents: Number(d.minCents) || 0, packCents: Number(d.packCents) || 0,
-  buy: Number(d.buy) || 0, get: Number(d.get) || 0, giftId: String(d.giftId || ''), books: d.books === 'all' ? 'all' : list(d.books).map(String),
+  buy: Number(d.buy) || 0, get: Number(d.get) || 0, giftId: String(d.giftId || ''), books: d.books === 'all' ? 'all' : list(d.books).map(String), minPriceCents: Number(d.minPriceCents) || 0,
   from: String(d.from || ''), to: String(d.to || ''), buyers: list(d.buyers).filter((b) => b in BUYER_LABEL), auto: d.auto !== false,
   maxOrders: Number(d.maxOrders) || 0, oncePerBuyer: d.oncePerBuyer === true, stoppedOn: String(d.stoppedOn || ''), lossBooks: Number(d.lossBooks) || 0, createdAt: d.createdAt,
 });
+
+/** Harga minimal yang berlaku; isi paket sudah dipilih satu per satu */
+export const floorOf = (p: Pick<Promo, 'type' | 'minPriceCents'>): number => (p.type === 'pack' ? 0 : p.minPriceCents);
 
 // ===================================================================== Tulisan
 export type PromoState = 'now' | 'soon' | 'done';
@@ -74,8 +79,13 @@ export const ruleText = (p: Promo, titleOf: (id: string) => string): string => {
   if (p.type === 'pack') return `${p.books.length} buku jadi ${nt(p.packCents)}`;
   return `Beli ${p.buy} gratis ${p.get}${p.giftId ? ` ${titleOf(p.giftId)}` : ' yang termurah'}`;
 };
-export const booksText = (p: Promo, titleOf: (id: string) => string): string =>
-  (p.books === 'all' ? 'Semua buku' : p.books.length > 3 ? `${p.books.length} buku` : p.books.map(titleOf).join(', ') || 'Belum ada buku');
+/** `full` = semua judul ditulis, untuk rincian */
+export const booksText = (p: Promo, titleOf: (id: string) => string, full = false): string => {
+  const from = floorOf(p) ? `mulai ${nt(floorOf(p))}` : '';
+  if (p.books === 'all') return `Semua buku${from && ` ${from}`}`;
+  if (p.books.length > 3 && !full) return `${p.books.length} buku${from && ` ${from}`}`;
+  return p.books.length ? `${p.books.map(titleOf).join(', ')}${from && ` (${from})`}` : 'Belum ada buku';
+};
 export const timeText = (p: Promo, today: string): string => {
   if (p.stoppedOn) return `Dihentikan ${dayText(p.stoppedOn)}`;
   if (p.to < today) return `Selesai ${dayText(p.to)}`;
@@ -116,10 +126,12 @@ const settle = (items: CartItem[], raw: number[], free: number[], tip = '', add 
 /** Potongan satu promo untuk isi order, tanpa melihat tanggal, kuota, dan pembelinya. */
 export const evaluate = (p: Promo, items: CartItem[], titleOf: (id: string) => string = (id) => id): PromoResult => {
   const inside = (id: string) => p.books === 'all' || p.books.includes(id);
-  const on = items.map((it) => billed(it) && inside(it.bookId));
+  const floor = floorOf(p), listed = items.map((it) => billed(it) && inside(it.bookId)), on = items.map((it, i) => listed[i] && (!floor || it.unitPrice >= floor));
   const pcs = items.reduce((n, it, i) => n + (on[i] ? it.qty : 0), 0), sum = items.reduce((n, it, i) => n + (on[i] ? it.lineTotal : 0), 0);
   const zero = items.map(() => 0);
-  const absent = 'Bukunya tidak ada di order ini';
+  // Judul hadiah tidak perlu memenuhi harga minimal, jadi bukan dia yang terhalang harga
+  const absent = items.some((it, i) => listed[i] && !on[i] && !(p.type === 'gift' && it.bookId === p.giftId)) ? `Harga bukunya di bawah ${nt(floor)}` : 'Bukunya tidak ada di order ini';
+  const atLeast = floor ? ` (minimal ${nt(floor)})` : '';
 
   if (p.type === 'cut') {
     if (!pcs) return none(items, absent);
@@ -128,7 +140,7 @@ export const evaluate = (p: Promo, items: CartItem[], titleOf: (id: string) => s
   if (p.type === 'tier') {
     if (!pcs) return none(items, absent);
     const tiers = tiersUp(p), hit = [...tiers].reverse().find((t) => pcs >= t.qty), next = tiers.find((t) => t.qty > pcs);
-    const tip = next ? `Tambah ${next.qty - pcs} buku lagi, diskon ${hit ? 'jadi ' : ''}${next.percent}%` : '';
+    const tip = next ? `Tambah ${next.qty - pcs} buku lagi${atLeast}, diskon ${hit ? 'jadi ' : ''}${next.percent}%` : '';
     return hit ? settle(items, items.map((it, i) => (on[i] ? (it.lineTotal * hit.percent) / 100 : 0)), zero, tip) : none(items, tip, { tip });
   }
   if (p.type === 'multi') {
@@ -136,13 +148,13 @@ export const evaluate = (p: Promo, items: CartItem[], titleOf: (id: string) => s
     if (p.setQty < 1 || !(p.setCents > 0) || !(sum > 0)) return none(items, 'Tidak ada potongan');
     const sets = Math.floor(pcs / p.setQty), rest = pcs % p.setQty, full = sets * p.setCents;
     // Potongan yang sudah sebesar harga bukunya tidak diajak bertambah
-    const tip = rest && full < sum ? `Tambah ${p.setQty - rest} buku lagi, ${sets ? 'potongannya jadi' : 'dipotong'} ${nt(full + p.setCents)}` : '';
+    const tip = rest && full < sum ? `Tambah ${p.setQty - rest} buku lagi${atLeast}, ${sets ? 'potongannya jadi' : 'dipotong'} ${nt(full + p.setCents)}` : '';
     if (!sets) return none(items, tip, { tip });
     return settle(items, items.map((it, i) => (on[i] ? (Math.min(full, sum) * it.lineTotal) / sum : 0)), zero, tip);
   }
   if (p.type === 'min') {
     if (!pcs) return none(items, absent);
-    if (sum < p.minCents) { const tip = `Belanja ${nt(p.minCents - sum)} lagi, dipotong ${cutText(p)}`; return none(items, tip, { tip }); }
+    if (sum < p.minCents) { const tip = `Belanja ${nt(p.minCents - sum)} lagi${floor ? ` (buku minimal ${nt(floor)})` : ''}, dipotong ${cutText(p)}`; return none(items, tip, { tip }); }
     const total = p.unit === 'persen' ? (sum * p.value) / 100 : Math.min(p.value, sum);
     return settle(items, items.map((it, i) => (on[i] ? (total * it.lineTotal) / sum : 0)), zero);
   }
@@ -170,7 +182,7 @@ export const evaluate = (p: Promo, items: CartItem[], titleOf: (id: string) => s
     const paid = items.reduce((n, it, i) => n + (on[i] && it.bookId !== p.giftId ? it.qty : 0), 0), gift = titleOf(p.giftId);
     if (!paid) return none(items, absent);
     const earned = Math.floor(paid / buy) * get;
-    if (!earned) { const tip = `Tambah ${buy - paid} buku lagi, gratis ${get} ${gift}`; return none(items, tip, { tip }); }
+    if (!earned) { const tip = `Tambah ${buy - paid} buku lagi${atLeast}, gratis ${get} ${gift}`; return none(items, tip, { tip }); }
     let left = earned;
     const free = items.map((it) => { if (!billed(it) || it.bookId !== p.giftId) return 0; const n = Math.min(it.qty, left); left -= n; return n; });
     // Hadiah yang sudah ditandai Gratis sendiri oleh admin tidak ditawarkan dua kali
@@ -181,8 +193,8 @@ export const evaluate = (p: Promo, items: CartItem[], titleOf: (id: string) => s
   }
   if (!pcs) return none(items, absent);
   const group = buy + get, groups = Math.floor(pcs / group);
-  const short = group - (pcs % group), tip = short <= get ? `Tambah ${short} buku lagi, gratis ${get} yang termurah` : '';
-  if (!groups) return none(items, tip || `Tambah ${short} buku lagi, gratis ${get} yang termurah`, { tip });
+  const short = group - (pcs % group), tip = short <= get ? `Tambah ${short} buku lagi${atLeast}, gratis ${get} yang termurah` : '';
+  if (!groups) return none(items, tip || `Tambah ${short} buku lagi${atLeast}, gratis ${get} yang termurah`, { tip });
   let left = groups * get;
   const free = [...zero];
   for (const i of items.map((_, k) => k).filter((k) => on[k]).sort((a, b) => items[a].lineTotal / items[a].qty - items[b].lineTotal / items[b].qty)) { free[i] = Math.min(items[i].qty, left); left -= free[i]; }
@@ -303,14 +315,15 @@ type PricedBook = Pick<Book, 'id' | 'bookName' | 'generalPrice'> & Partial<Book>
 export const priceFor = (b: PricedBook, buyer: BuyerType): number => (buyer === 'marketplace' ? b.shopeePrice : buyer === 'reseller' ? b.resellerPrice : 0) || b.generalPrice || 0;
 /** Buku yang ikut promonya; judul hadiah bukan buku yang dibeli */
 const booksOf = (p: Promo, books: PricedBook[]) => (p.books === 'all' ? books.filter((b) => b.isActive !== false) : books.filter((b) => p.books.includes(b.id))).filter((b) => b.id !== p.giftId || p.type !== 'gift');
-/** Harga termurah dari buku yang ikut, 0 = belum ada yang punya harga */
-const cheapest = (mine: PricedBook[], buyer: BuyerType): number => mine.reduce((n, b) => { const price = priceFor(b, buyer); return price && (!n || price < n) ? price : n; }, 0);
+/** Harga termurah dari buku yang memenuhi harga minimal, 0 = tidak ada */
+const cheapest = (mine: PricedBook[], buyer: BuyerType, floor: number): number => mine.reduce((n, b) => { const price = priceFor(b, buyer); return price && price >= floor && (!n || price < n) ? price : n; }, 0);
 export interface MarginRow { id: string; title: string; price: number; after: number; cost: number; margin: number }
 export interface MarginCheck { rows: MarginRow[]; loss: number; /** Belum punya modal atau harga, jadi tidak bisa dicek */ unknown: number }
 
 /** Untung tiap buku pada diskon terbesar yang bisa terjadi, di harga terendah dari pembeli yang dipilih. Yang paling tipis di atas. */
 export const marginCheck = (p: Promo, books: PricedBook[], costOf: (id: string) => number): MarginCheck => {
-  const mine = booksOf(p, books), low = new Map(p.buyers.map((k): [BuyerType, number] => [k, cheapest(mine, k)]));
+  const floor = floorOf(p), mine = booksOf(p, books).filter((b) => !floor || p.buyers.some((k) => priceFor(b, k) >= floor));
+  const low = new Map(p.buyers.map((k): [BuyerType, number] => [k, cheapest(mine, k, floor)]));
   const rows: MarginRow[] = [];
   let unknown = 0;
   const giftCost = p.type === 'gift' && p.giftId ? costOf(p.giftId) : 0;
@@ -319,7 +332,7 @@ export const marginCheck = (p: Promo, books: PricedBook[], costOf: (id: string) 
     let worst: MarginRow | null = null;
     for (const buyer of p.buyers) {
       const price = priceFor(b, buyer);
-      if (!price || !cost) continue;
+      if (!price || !cost || price < floor) continue;
       let after = price;
       if (p.type === 'cut') after = p.unit === 'persen' ? price * (1 - p.value / 100) : price - Math.min(p.value, price);
       else if (p.type === 'tier') after = price * (1 - Math.max(0, ...p.tiers.map((t) => t.percent)) / 100);
@@ -355,7 +368,7 @@ export const promoProblem = (p: Promo, books: PricedBook[]): string => {
     if (!(p.setQty >= 2)) return 'Kelipatannya minimal 2 buku.';
     if (!(p.setCents > 0)) return 'Isi besar potongannya.';
     const mine = booksOf(p, books);
-    if (p.buyers.some((k) => { const low = cheapest(mine, k); return low > 0 && p.setCents > p.setQty * low; })) return `Potongannya lebih besar dari harga ${p.setQty} buku termurah.`;
+    if (p.buyers.some((k) => { const low = cheapest(mine, k, floorOf(p)); return low > 0 && p.setCents > p.setQty * low; })) return `Potongannya lebih besar dari harga ${p.setQty} buku termurah.`;
   }
   if (p.type === 'pack') {
     if (p.books === 'all' || p.books.length < 2) return 'Paket butuh minimal dua buku.';
@@ -365,6 +378,7 @@ export const promoProblem = (p: Promo, books: PricedBook[]): string => {
   }
   if (p.type === 'gift' && !(p.buy > 0 && p.get > 0)) return 'Isi beli berapa dan gratis berapa.';
   if (p.type === 'gift' && p.giftId && p.books !== 'all' && p.books.every((id) => id === p.giftId)) return 'Buku yang dibeli harus berbeda dari hadiahnya.';
+  if (floorOf(p) && p.buyers.length && p.buyers.every((k) => !cheapest(booksOf(p, books), k, floorOf(p)))) return `Tidak ada buku dengan harga ${nt(floorOf(p))} atau lebih.`;
   if (!p.from || !p.to) return 'Isi tanggal mulai dan sampai.';
   if (p.to < p.from) return 'Tanggal sampai lebih awal dari tanggal mulai.';
   return p.buyers.length ? '' : 'Pilih promonya untuk siapa.';
@@ -384,7 +398,7 @@ export const statsOf = (orders: SalesOrder[]): PromoStats => {
 
 export interface Lift { before: number; during: number; days: number }
 /** Buku yang ikut promo terjual berapa per hari: selama promo, dan sebelum promo (paling sedikit 14 hari). null = belum mulai. */
-export const liftOf = (p: Pick<Promo, 'books' | 'from' | 'to' | 'stoppedOn' | 'giftId'>, orders: SalesOrder[], today: string): Lift | null => {
+export const liftOf = (p: Pick<Promo, 'type' | 'books' | 'minPriceCents' | 'from' | 'to' | 'stoppedOn'>, orders: SalesOrder[], today: string): Lift | null => {
   if (p.from > today) return null;
   const end = [p.to, today, p.stoppedOn || p.to].sort()[0], to = end < p.from ? p.from : end;
   const days = daysIn(p.from, to), back = Math.max(14, days);
@@ -394,7 +408,7 @@ export const liftOf = (p: Pick<Promo, 'books' | 'from' | 'to' | 'stoppedOn' | 'g
     if (!real(o) || isUnbilled(o)) continue;
     const ms = getOrderDateMs(o), now = inSpan(ms, during);
     if (!now && !inSpan(ms, before)) continue;
-    const n = sentItems(o).reduce((s, it) => s + (!it.isFree && (p.books === 'all' || p.books.includes(it.bookId)) ? (it.qty || 0) - (it.promoFree || 0) : 0), 0);
+    const n = sentItems(o).reduce((s, it) => s + (!it.isFree && (p.books === 'all' || p.books.includes(it.bookId)) && (it.unitPrice || 0) >= floorOf(p) ? (it.qty || 0) - (it.promoFree || 0) : 0), 0);
     if (now) a += n; else b += n;
   }
   return { before: b / back, during: a / days, days };
