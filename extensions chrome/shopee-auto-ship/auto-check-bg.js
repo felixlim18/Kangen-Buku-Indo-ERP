@@ -32,7 +32,9 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 
 async function acMaybeRun() {
   const state = await acLoad();
-  if (state.running || state.day === acToday()) return;
+  // Extension dimuat ulang di tengah cek: alarm pengawasnya bisa hilang, jadi diawasi dari sini juga supaya tidak macet
+  if (state.running) return acWatch();
+  if (state.day === acToday()) return;
   acRun();
 }
 
