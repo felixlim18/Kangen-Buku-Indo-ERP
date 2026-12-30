@@ -1,7 +1,7 @@
 // Uji aturan daftar pilihan di Pengaturan: nama dobel, pemilik order, dan nama yang dikunci.
 // Jalankan: npx tsx scripts/test-settings-lists.ts
 import assert from 'node:assert/strict';
-import { byPosition, itemFields, itemProblem, knownBy, normalizePlatform, ownsOrder, visibleItems, type ListItem, type Lists } from '../src/lib/settings-lists';
+import { byPosition, feeIsOn, itemFields, itemProblem, knownBy, normalizePlatform, ownsOrder, visibleItems, type ListItem, type Lists } from '../src/lib/settings-lists';
 
 let failed = 0;
 const test = (name: string, fn: () => void) => {
@@ -35,6 +35,11 @@ test('nama dobel: yang lama tetap bisa diubah, yang baru ditolak', () => {
   assert.equal(itemProblem('channel', lists.channel[0], it('c0', 'Whatsapp'), lists.channel), null);
   assert.match(itemProblem('channel', null, it('n', '  '), [])!, /Isi namanya/);
 });
+test('biaya platform: data lama hanya iOPEN yang menyala, sesudah itu ikut saklarnya', () => {
+  assert.deepEqual([it('a', 'IopenMall', { adminFee: 38 }), it('a', 'IopenMall'), it('b', 'FamiStore', { adminFee: 45 }), it('b', 'FamiStore', { adminFee: 45, feeOn: true }), it('a', 'IopenMall', { adminFee: 38, feeOn: false })].map(feeIsOn), [true, false, false, true, false]);
+  const { adminFee, feeOn } = itemFields('platform', it('a', 'IopenMall', { adminFee: 38, feeOn: false })) as any;
+  assert.deepEqual([adminFee, feeOn], [38, false], 'nominalnya tetap tersimpan saat dimatikan');
+});
 test('Meta Ads terkunci dua arah, tapi warnanya bisa diubah', () => {
   const meta = it('k', 'Meta Ads'), other = it('o', 'Tiktok Ads');
   assert.match(itemProblem('campaign', meta, it('k', 'Facebook Ads'), [meta])!, /Meta/);
@@ -50,7 +55,7 @@ test('mata uang terkunci kalau sudah dipakai PO atau jumlahnya belum diketahui',
 });
 test('kolom yang ditulis hanya milik daftarnya', () => {
   assert.deepEqual(itemFields('marketplace', it('m', ' Lazada ', { adminFee: 5, currency: 'IDR' })), { name: 'Lazada', color: '#3B82F6' });
-  assert.deepEqual(itemFields('platform', it('p', 'A')), { name: 'A', color: '#3B82F6', isCod: true, isTransfer: true, adminFee: 0 });
+  assert.deepEqual(itemFields('platform', it('p', 'A')), { name: 'A', color: '#3B82F6', isCod: true, isTransfer: true, adminFee: 0, feeOn: false });
 });
 test('urutan, yang disembunyikan, dan nama yang dikenali', () => {
   assert.deepEqual([it('a', 'a'), it('b', 'b', { position: 1 }), it('c', 'c', { position: 0 })].sort(byPosition).map((x) => x.id), ['c', 'b', 'a']);

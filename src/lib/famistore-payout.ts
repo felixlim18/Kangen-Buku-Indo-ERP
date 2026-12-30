@@ -1,5 +1,5 @@
 // Potongan FamiStore (好賣+): ongkir seller dan biaya transfer bank dipotong sebelum uangnya masuk ke bank, sedangkan
-// pelunasan dicatat penuh. Tiap pencairan dicatat sekali: ongkir ke Ongkir Transfer, biaya transfer ke Beban Lainnya.
+// pelunasan dicatat penuh (dikurangi biaya platform kalau SO-nya punya). Tiap pencairan dicatat sekali: ongkir ke Ongkir Transfer, biaya transfer ke Beban Lainnya.
 // Penandanya settings/famistorePayouts, jadi pencairan yang biayanya dibatalkan Felix tidak dicatat lagi.
 import { collection, doc, getDoc, getDocs, query, runTransaction, Timestamp, where } from 'firebase/firestore';
 import type { SalesOrder } from '../types';
@@ -26,8 +26,8 @@ export async function postPayout(p: FamiPayout): Promise<{ shipping: number; fee
   const orders: SalesOrder[] = await inList('salesOrders', 'orderNumber', [...new Set(p.orders.map((x) => x.orderNo))]);
   const codes = orders.flatMap((o) => [plain(o.orderCode), `#${plain(o.orderCode)}`]);
   const entries = [...await inList('ongkosKirim', 'soId', orders.map((o) => o.id)), ...await inList('ongkosKirim', 'sourceOrderNo', codes)];
-  const { lines, skipped } = payoutLines(p, orders, entries);
-  const shipping = lines.reduce((n, l) => n + l.cents, 0), fee = Math.round(p.fee * 100), kas = KAS_ACC.ntd, cash = (cents: number) => ({ kas: 'ntd' as const, amount: cents / 100, rate: 0 });
+  const { lines, skipped, fee } = payoutLines(p, orders, entries);
+  const shipping = lines.reduce((n, l) => n + l.cents, 0), kas = KAS_ACC.ntd, cash = (cents: number) => ({ kas: 'ntd' as const, amount: cents / 100, rate: 0 });
   await Promise.all([ensureAutoAccountExists(kas), shipping && ensureAutoAccountExists(AUTO_ACCOUNTS.BEBAN_ONGKIR), fee && ensureAutoAccountExists(AUTO_ACCOUNTS.BEBAN_LAIN_LAIN)]);
   const ids = await getNextJournalIds(p.date, (shipping ? 1 : 0) + (fee ? 1 : 0)), shipJournal = shipping ? ids.shift()! : '', feeJournal = fee ? ids.shift()! : '';
   const payId = shipping ? await nextCode('OKB', p.date, 2) : '', feeId = `famistore_${p.key}`, now = Timestamp.now();
@@ -38,17 +38,17 @@ export async function postPayout(p: FamiPayout): Promise<{ shipping: number; fee
     if (shipping) await putOngkir(tx, lines, { date: p.date, ...cash(shipping) }, { payId, journalId: shipJournal, title: `Ongkos Kirim FamiStore, cair ${dayText(p.date, true)}` });
     if (fee) {
       tx.set(doc(db, 'bebanLainnya', feeId), {
-        tanggal: p.date, kategori: 'admin', keterangan: what, dibayarViaCode: kas.code, dibayarViaName: kas.name, currency: 'NTD', amount: p.fee, amountNTD: fee, exchangeRate: 1, journalId: feeJournal, createdAt: now,
+        tanggal: p.date, kategori: 'admin', keterangan: what, dibayarViaCode: kas.code, dibayarViaName: kas.name, currency: 'NTD', amount: fee / 100, amountNTD: fee, exchangeRate: 1, journalId: feeJournal, createdAt: now,
       });
       tx.set(doc(db, 'journalEntries', feeJournal), {
         id: feeJournal, date: at(p.date), description: `Beban Lain-lain (Administrasi): ${what}`, refType: 'beban_lainnya', refId: feeId, createdAt: now, updatedAt: now, lines: payLines([{ acc: AUTO_ACCOUNTS.BEBAN_LAIN_LAIN, cents: fee }], cash(fee)),
       });
     }
-    tx.set(markRef(), { payouts: { [p.key]: { date: p.date, collected: p.collected, net: p.net, fee: p.fee, shipping: p.shipping, payId, feeJournal, skipped, at: now } } }, { merge: true });
+    tx.set(markRef(), { payouts: { [p.key]: { date: p.date, collected: p.collected, net: p.net, fee: p.fee, shipping: p.shipping, posted: shipping + fee, payId, feeJournal, skipped, at: now } } }, { merge: true });
     return true;
   });
   if (!done) return null;
-  logActivity({ action: 'CREATE', entityType: 'BIAYA', entityId: payId || feeId, code: payId || undefined, details: `Potongan FamiStore cair ${dayText(p.date, true)}: ongkir ${ntExact(shipping)}, biaya transfer ${ntExact(fee)}` });
+  if (shipping + fee) logActivity({ action: 'CREATE', entityType: 'BIAYA', entityId: payId || feeId, code: payId || undefined, details: `Potongan FamiStore cair ${dayText(p.date, true)}: ongkir ${ntExact(shipping)}, biaya transfer ${ntExact(fee)}` });
   return { shipping, fee };
 }
 

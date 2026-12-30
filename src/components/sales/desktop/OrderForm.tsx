@@ -73,7 +73,7 @@ export interface OrderFormProps {
     discountInput: string;
     setDiscount: (v: string) => void;
     promo: PromoBoxProps;
-    /** null = bukan order iOPEN, jadi tanpa biaya platform */
+    /** null = biaya platform dimatikan untuk platform ini */
     feeInput: string | null;
     setFee: (v: string) => void;
     setTotal: (v: string) => void;
@@ -542,7 +542,7 @@ export const OrderForm: React.FC<OrderFormProps> = (props) => {
             </div>
             {money.feeInput !== null && (
               <div>
-                <label htmlFor="kbi-sd-fee">Biaya platform iOPEN</label>
+                <label htmlFor="kbi-sd-fee">Biaya platform</label>
                 <input id="kbi-sd-fee" className="kbi-sd-in kbi-sd-num" inputMode="decimal" autoComplete="off" disabled={fixed} placeholder="0" value={money.feeInput === '0' ? '' : money.feeInput} onChange={(e) => { setTotalText(null); money.setFee(numeric(e.target.value)); }} />
               </div>
             )}

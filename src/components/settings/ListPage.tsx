@@ -2,7 +2,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { sidePanel } from '../../lib/side-panel';
 import { GripVertical } from 'lucide-react';
-import { channelKind, COLORS, isNameLocked, itemProblem, knownBy, LISTS, normalizePlatform, type Currency, type ListId, type ListItem, type Lists, type OrderKind } from '../../lib/settings-lists';
+import { channelKind, COLORS, feeIsOn, isNameLocked, itemProblem, knownBy, LISTS, normalizePlatform, type Currency, type ListId, type ListItem, type Lists, type OrderKind } from '../../lib/settings-lists';
 import { addItem, patchItem, removeItem, reorderItems, saveItem } from '../../lib/settings-store';
 import type { Ask } from '../sales/desktop/parts';
 import { Segments, Switch, type Run } from './parts';
@@ -10,8 +10,12 @@ import { Segments, Switch, type Run } from './parts';
 /** Jumlah pemakaian per ID item: kosong = sedang dihitung, null = gagal dihitung */
 export type Usage = Record<string, number | null | undefined>;
 
-const isIopen = (name: string) => normalizePlatform(name) === 'IopenMall';
-const PLATFORM_SWITCHES = [['isCod', 'COD'], ['isTransfer', 'Transfer']] as const;
+const PLATFORM_SWITCHES = [['isCod', 'COD'], ['isTransfer', 'Transfer'], ['feeOn', 'Biaya']] as const;
+/** Potongan yang sudah dicatat sendiri saat uangnya cair, supaya tidak ikut dimasukkan ke nominal */
+const FEE_NOTE: Record<string, string> = {
+  IopenMall: 'Potongan 2,5% dari iOPEN tidak perlu dimasukkan, dicatat sendiri saat uangnya cair.',
+  FamiStore: 'Ongkir dan biaya transfer FamiStore dicatat sendiri saat uangnya cair. Yang sudah masuk biaya ini tidak dicatat dua kali.',
+};
 
 export const ListPage: React.FC<{
   list: ListId;
@@ -24,7 +28,7 @@ export const ListPage: React.FC<{
   ask: (a: Ask) => void;
 }> = ({ list, lists, ready, usage, openId, run, ask }) => {
   const def = LISTS[list], items = lists[list];
-  const full = (x: ListItem): ListItem => (list === 'platform' ? { ...x, isCod: x.isCod !== false, isTransfer: x.isTransfer !== false } : x);
+  const full = (x: ListItem): ListItem => (list === 'platform' ? { ...x, isCod: x.isCod !== false, isTransfer: x.isTransfer !== false, feeOn: feeIsOn(x) } : x);
   const found = openId ? items.find((x) => x.id === openId) : undefined;
   const [draft, setDraft] = useState<ListItem | null>(found ? full(found) : null);
   const [busy, setBusy] = useState(false);
@@ -56,6 +60,7 @@ export const ListPage: React.FC<{
   const used = old ? usage[old.id] : 0;
   const set = (next: Partial<ListItem>) => setDraft({ ...draft!, ...next });
   const problem = draft && itemProblem(list, old, draft, items, used ?? undefined);
+  const noFee = list === 'platform' && !!draft?.feeOn && !draft.adminFee;
   const renamed = !!(draft && old && draft.name.trim() && draft.name.trim() !== old.name);
   const known = renamed ? knownBy(list, old!.name) : null;
   const locked = !!old && isNameLocked(list, old.name);
@@ -99,7 +104,7 @@ export const ListPage: React.FC<{
           {items.map((raw, i) => {
             const x = full(raw);
             const tag = list === 'channel' ? channelKind(x) : list === 'belanja' ? x.currency : list === 'logistik' ? (x.platforms?.length ? `Hanya ${x.platforms.join(', ')}` : 'Semua platform') : '';
-            const sub = x.hidden ? 'Disembunyikan dari form' : list === 'platform' && isIopen(x.name) && x.adminFee ? `Biaya NT$ ${x.adminFee} per order` : '';
+            const sub = x.hidden ? 'Disembunyikan dari form' : list === 'platform' && x.feeOn ? `Biaya NT$ ${x.adminFee} per order` : '';
             return (
               <div key={x.id} data-row className="kbi-set-row" data-on={draft?.id === x.id || undefined} data-off={x.hidden || undefined}
                 data-drop={drag && drag.to !== drag.from && drag.to === i ? (drag.to < drag.from ? 'above' : 'below') : undefined} data-held={drag?.from === i || undefined}>
@@ -115,7 +120,7 @@ export const ListPage: React.FC<{
                 <span className="kbi-set-mid">
                   {list === 'platform'
                     ? <span className="kbi-set-sws">{PLATFORM_SWITCHES.map(([k, t]) => (
-                      <span key={k}><small>{t}</small><Switch on={!!x[k]} label={`${t} untuk ${x.name}`} onChange={() => patch(x, { [k]: !x[k] }, `${t} untuk ${x.name} ${x[k] ? 'dimatikan' : 'dinyalakan'}`)} /></span>
+                      <span key={k}><small>{t}</small><Switch on={!!x[k]} label={`${t} untuk ${x.name}`} onChange={() => (k === 'feeOn' && !x.feeOn && !x.adminFee ? setDraft({ ...x, feeOn: true }) : patch(x, { [k]: !x[k] }, `${t} untuk ${x.name} ${x[k] ? 'dimatikan' : 'dinyalakan'}`))} /></span>
                     ))}</span>
                     : tag}
                 </span>
@@ -130,7 +135,7 @@ export const ListPage: React.FC<{
       {draft && (
         <section ref={panel} className="kbi-set-card kbi-set-panel kbi-set-side" aria-label={old ? `Ubah ${old.name}` : `Tambah ${def.one}`}>
           <div className="kbi-set-head"><h3>{old ? `Ubah ${old.name}` : `Tambah ${def.one}`}</h3><button type="button" className="kbi-set-link" onClick={() => setDraft(null)}>Tutup</button></div>
-          <form key={draft.id} className="kbi-set-pan" onSubmit={(e) => { e.preventDefault(); if (!problem && !busy) save(); }}>
+          <form key={draft.id} className="kbi-set-pan" onSubmit={(e) => { e.preventDefault(); if (!problem && !noFee && !busy) save(); }}>
             <div>
               <label className="kbi-set-lab" htmlFor="set-item-name">Nama</label>
               <input id="set-item-name" className="kbi-set-in" value={draft.name} disabled={locked} autoFocus={!old} autoComplete="off" onChange={(e) => set({ name: e.target.value })} />
@@ -156,16 +161,17 @@ export const ListPage: React.FC<{
             {list === 'platform' && (
               <div>
                 <span className="kbi-set-lab">Yang berlaku di platform ini</span>
-                {([['isCod', 'COD'], ['isTransfer', 'Transfer']] as const).map(([k, t]) => (
+                {PLATFORM_SWITCHES.map(([k, name]) => [k, k === 'feeOn' ? 'Biaya platform' : name] as const).map(([k, t]) => (
                   <div key={k} className="kbi-set-opt"><span>{t}</span><Switch on={!!draft[k]} label={t} onChange={() => set({ [k]: !draft[k] })} /></div>
                 ))}
               </div>
             )}
-            {list === 'platform' && (isIopen(draft.name) || (!!old && isIopen(old.name))) && (
+            {list === 'platform' && draft.feeOn && (
               <div>
                 <label className="kbi-set-lab" htmlFor="set-item-fee">Biaya per order (NT$)</label>
-                <input id="set-item-fee" className="kbi-set-in kbi-sd-num" inputMode="numeric" value={draft.adminFee || ''} placeholder="0" onChange={(e) => set({ adminFee: Number(e.target.value.replace(/\D/g, '')) || 0 })} />
-                <p className="kbi-set-hint">Terisi otomatis di form dan dipotong dari total order iOPEN.</p>
+                <input id="set-item-fee" className="kbi-set-in kbi-sd-num" inputMode="numeric" value={draft.adminFee || ''} placeholder="0" autoFocus={noFee && !!old} onChange={(e) => set({ adminFee: Number(e.target.value.replace(/\D/g, '')) || 0 })} />
+                <p className="kbi-set-hint">{noFee ? 'Isi nominalnya dulu. ' : ''}Terisi otomatis di SO baru dan bisa diubah di tiap SO. SO lama tidak berubah.</p>
+                {FEE_NOTE[normalizePlatform(draft.name)] && <p className="kbi-set-hint">{FEE_NOTE[normalizePlatform(draft.name)]}</p>}
               </div>
             )}
             {list === 'logistik' && (
@@ -183,7 +189,7 @@ export const ListPage: React.FC<{
             </div>
             <div className="kbi-set-acts">
               {old && <button type="button" className="kbi-set-link" data-tone={old.hidden ? undefined : 'red'} disabled={busy} onClick={drop}>{old.hidden ? 'Tampilkan lagi' : used === 0 ? 'Hapus' : 'Sembunyikan'}</button>}
-              <button type="submit" className="kbi-sd-btn kbi-sd-btn--big kbi-sd-btn--solid" disabled={!!problem || busy}>{busy ? 'Menyimpan…' : 'Simpan'}</button>
+              <button type="submit" className="kbi-sd-btn kbi-sd-btn--big kbi-sd-btn--solid" disabled={!!problem || noFee || busy}>{busy ? 'Menyimpan…' : 'Simpan'}</button>
             </div>
           </form>
         </section>

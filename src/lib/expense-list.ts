@@ -197,10 +197,11 @@ const orderOf = (p: { orderNo: string; resi: string }, orders: SalesOrder[]): Sa
 /**
  * Ongkir satu pencairan dibagi ke SO-nya, supaya laba per order ikut benar. Yang SO-nya tidak ketemu jadi satu baris gabungan.
  * SO yang ongkirnya sudah pernah dibayar dilewati (`skipped`), supaya tidak dobel.
+ * Biaya platform di SO sudah termasuk potongan ini: mengurangi ongkir SO itu dulu, sisanya mengurangi biaya transfer (`fee`).
  */
-export const payoutLines = (p: FamiPayout, orders: SalesOrder[], entries: any[]): { lines: OngkirLine[]; skipped: string[] } => {
+export const payoutLines = (p: FamiPayout, orders: SalesOrder[], entries: any[]): { lines: OngkirLine[]; skipped: string[]; fee: number } => {
   const bySo = new Map<string, { o: SalesOrder; cents: number }>();
-  let rest = Math.round(p.shipping * 100);
+  let rest = Math.round(p.shipping * 100), spare = 0;
   for (const x of p.orders) {
     const o = orderOf(x, orders), cents = Math.round(x.shipping * 100);
     if (!o || !(cents > 0)) continue;
@@ -210,11 +211,14 @@ export const payoutLines = (p: FamiPayout, orders: SalesOrder[], entries: any[])
   const lines: OngkirLine[] = [], skipped: string[] = [];
   for (const { o, cents } of bySo.values()) {
     const own = entries.filter((e) => e.soId === o.id || (!e.soId && clean(e.sourceOrderNo) === clean(o.orderCode)));
-    if (own.some(isPaidOngkir)) { skipped.push(displayCode(o)); continue; }
-    lines.push({ cents, row: { id: own[0]?.id || `ok_auto_${o.id}`, saved: !!own[0], docNo: own[0]?.docNo || '', soId: o.id, code: displayCode(o), who: displayName(o), kurir: 'FamiStore', resi: '', ms: 0, cents } });
+    const paid = own.some(isPaidOngkir), left = paid ? 0 : Math.max(0, cents - (o.platformFee || 0));
+    spare += Math.max(0, (o.platformFee || 0) - (paid ? 0 : cents));
+    if (paid) skipped.push(displayCode(o));
+    if (!left) continue;
+    lines.push({ cents: left, row: { id: own[0]?.id || `ok_auto_${o.id}`, saved: !!own[0], docNo: own[0]?.docNo || '', soId: o.id, code: displayCode(o), who: displayName(o), kurir: 'FamiStore', resi: '', ms: 0, cents: left } });
   }
   if (rest > 0) lines.push({ cents: rest, row: { id: `ok_fs_${p.key}`, saved: false, docNo: '', soId: '', code: 'tanpa SO', who: `Ongkir FamiStore, cair ${dayText(p.date, true)}`, kurir: 'FamiStore', resi: '', ms: 0, cents: rest } });
-  return { lines, skipped };
+  return { lines, skipped, fee: Math.max(0, Math.round(p.fee * 100) - spare) };
 };
 /** "Potongan FamiStore NT$ 45 dicatat: ongkir NT$ 35, biaya transfer NT$ 10" */
 export const payoutText = ({ shipping, fee }: { shipping: number; fee: number }): string =>

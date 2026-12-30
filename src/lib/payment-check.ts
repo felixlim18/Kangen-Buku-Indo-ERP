@@ -23,7 +23,8 @@ export async function checkOrder(old: Receivable, by: string, fx: number): Promi
     if (!site || !isOpen(r)) return null;
     const info = await requestPlatformPayment(site, site === 'familymart' ? r.fmResi : r.orderNo);
     if (!info.transferred || !info.paidDate) return { r, state: 'wait', text: info.status || 'Belum cair' };
-    const cents = Math.round((info.amount || 0) * 100), paidDate = info.paidDate;
+    // FamiStore dan FamilyMart menyebut yang dibayar pembeli; yang masuk ke rekening = dikurangi biaya platform di SO
+    const cents = Math.round((info.amount || 0) * 100) - (site === 'famistore' || site === 'familymart' ? r.fee : 0), paidDate = info.paidDate;
     if (cents <= 0) return { r, state: 'error', text: `Jumlah uangnya tidak terbaca di ${PAYMENT_PLATFORM_LABELS[site]}.` };
     const fee = site === 'iopen' ? unrecordedPlatformFeeCents({ totalPrice: r.total, platformFee: r.fee, amountPaid: r.paid, writtenOff: r.off }, info) : 0;
     const state = fee ? 'match' : compare(r, cents);
