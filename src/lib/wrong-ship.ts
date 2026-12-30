@@ -101,7 +101,7 @@ const part = (it: SalesOrderItem, qty: number) => (qty >= it.qty ? it.lineTotal 
 /** Firestore menolak undefined */
 const clean = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
 const fresh = (it: SalesOrderItem, qty: number, lineTotal: number, unitPrice: number): SalesOrderItem => {
-  const { sentVia, replaces, fromWrongShip, markedTertinggal, markedRefund, tertinggalPriceMoved, tertinggalCancelled, splitTo, ...rest } = it;
+  const { sentVia, replaces, fromWrongShip, markedTertinggal, markedRefund, tertinggalPriceMoved, tertinggalCancelled, splitTo, promoPerUnit, promoFree, ...rest } = it;
   return clean({ ...rest, qty, lineTotal, unitPrice, cogsSnapshot: 0 });
 };
 /** Bagi `total` ke baris-baris sebanding harganya; baris terakhir menyerap pembulatan */

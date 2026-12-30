@@ -7,6 +7,7 @@ import type { AccountingTab as AccountingSub } from '../lib/accounting';
 import { useDueAssets } from '../lib/use-due-assets';
 import { useDueSalary } from '../lib/use-due-salary';
 import { useLowSupplies } from '../lib/use-low-supplies';
+import { useRunningPromos } from '../lib/use-promos';
 import { useNotes } from '../lib/use-notes';
 import { NoteBadge } from './notes/NoteBadge';
 
@@ -16,6 +17,7 @@ const DOUBLE_ENTRY_IDS = ['coa', 'journal', 'closing'];
 import { 
   BookOpen, 
   ShoppingCart, 
+  Tag,
   Package, 
   Grid, 
   Bell, 
@@ -119,6 +121,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const inExpenses = EXPENSE_IDS.includes(currentTab);
   const lowSupplies = useLowSupplies(hasPerm('perlengkapan')).length;
+  const promosOn = useRunningPromos(hasPerm('promo'));
   const { left: notesLeft, canOpen: canOpenNotes } = useNotes();
 
   const menuItems = [
@@ -127,6 +130,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: LAPORAN_IDS.find((id) => hasPerm(id)) || 'daily-report', label: 'Laporan', icon: LineChart },
     { id: 'catalog', label: 'Katalog Buku', icon: BookOpen },
     { id: 'sales', label: 'Sales Orders', icon: ShoppingCart },
+    { id: 'promo', label: 'Promo', icon: Tag },
     { id: 'purchases', label: 'Purchase Orders', icon: Package },
     { id: 'freight-in', label: 'Freight In', icon: Truck },
     { id: 'inventory', label: 'Stok & Value', icon: ShieldAlert },
@@ -240,7 +244,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       : 'px-3 font-medium text-neutral-500 dark:text-neutral-400 hover:bg-neutral-100/50 dark:hover:bg-neutral-850/40 hover:text-neutral-950 dark:hover:text-white'
                   }`
               }
-              title={item.id === 'perlengkapan' && lowSupplies ? `${item.label}: ${lowSupplies} barang hampir habis` : sidebarHidden ? item.label : undefined}
+              title={item.id === 'perlengkapan' && lowSupplies ? `${item.label}: ${lowSupplies} barang hampir habis` : item.id === 'promo' && promosOn ? `${item.label}: ${promosOn} berjalan` : sidebarHidden ? item.label : undefined}
             >
               {/* Vertical pill border indicator */}
               {!sidebarHidden && isActive && (
@@ -249,6 +253,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <Icon className={`h-4.5 w-4.5 transition duration-150 ${isActive ? 'text-blue-500 dark:text-blue-400' : 'text-neutral-400 group-hover:text-neutral-900 dark:group-hover:text-white'}`} />
               {!sidebarHidden && <span>{item.label}</span>}
               {item.id === 'dashboard' && canOpenNotes && <NoteBadge n={notesLeft} className={sidebarHidden ? 'absolute top-0.5 right-0.5' : 'ml-auto'} />}
+              {item.id === 'promo' && promosOn > 0 && !sidebarHidden && (
+                <span className="ml-auto min-w-5 h-5 text-[11px] px-1 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-900 dark:text-emerald-200 font-semibold font-numeric inline-flex items-center justify-center" aria-label={`${promosOn} promo berjalan`}>{promosOn}</span>
+              )}
               {item.id === 'perlengkapan' && lowSupplies > 0 && (
                 <span className={`${sidebarHidden ? 'absolute top-0.5 right-0.5 min-w-4 h-4 text-[10px]' : 'ml-auto min-w-5 h-5 text-[11px]'} px-1 rounded-full bg-amber-100 dark:bg-amber-950 text-amber-900 dark:text-amber-200 font-semibold font-numeric inline-flex items-center justify-center`} aria-label={`${lowSupplies} barang hampir habis`}>{lowSupplies}</span>
               )}

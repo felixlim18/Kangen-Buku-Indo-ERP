@@ -56,6 +56,7 @@ const MODULES = [
       { key: 'financial.payroll', label: 'Gaji', sensitive: true }
     ]
   },
+  { key: 'promo', label: 'Promo', sub: [] },
   { key: 'perlengkapan', label: 'Perlengkapan', sub: [] },
   { key: 'financial.partners', label: 'Partner', sub: [] },
   { key: 'expenses', label: 'Expenses', sub: [

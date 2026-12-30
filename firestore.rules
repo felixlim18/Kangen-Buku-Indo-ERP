@@ -108,6 +108,18 @@ service cloud.firestore {
       allow read, write: if isOwner();
     }
 
+    // Promo: dibaca semua anggota (diskonnya terisi di form order). Yang membuat buku rugi hanya boleh disimpan owner;
+    // staff dengan izin Promo tetap boleh menghentikannya. lossBooks dihitung aplikasi waktu disimpan (lib/promo.ts).
+    match /promos/{id} {
+      allow read: if member();
+      allow create: if isOwner() || (hasPerm('promo') && request.resource.data.get('lossBooks', 0) == 0);
+      allow update: if isOwner() || (hasPerm('promo') && (
+        request.resource.data.get('lossBooks', 0) == 0
+        || (request.resource.data.get('stoppedOn', '') != '' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stoppedOn', 'updatedAt']))
+      ));
+      allow delete: if hasPerm('promo');
+    }
+
     // Data operasional ERP: semua anggota aktif boleh baca & tulis. Akses per-tab
     // diatur di UI (Manajemen User); di sini batasnya "anggota terdaftar & aktif".
     match /{collection}/{id} {

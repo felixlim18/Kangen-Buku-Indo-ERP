@@ -32,6 +32,7 @@ const AccountingTab = lazyNamed(() => import('./components/accounting/Accounting
 const DoubleEntryTab = lazyNamed(() => import('./components/double-entry/DoubleEntryTab'), 'DoubleEntryTab');
 const FreightInTab = lazy(() => import('./components/FreightInTab'));
 const AssetsTab = lazyNamed(() => import('./components/assets/AssetsTab'), 'AssetsTab');
+const PromoTab = lazyNamed(() => import('./components/PromoTab'), 'PromoTab');
 const PerlengkapanTab = lazyNamed(() => import('./components/PerlengkapanTab'), 'PerlengkapanTab');
 const IklanTab = lazyNamed(() => import('./components/IklanTab'), 'IklanTab');
 const BebanLainnyaTab = lazy(() => import('./components/BebanLainnyaTab'));
@@ -97,7 +98,7 @@ const MainAppContent: React.FC = () => {
     if (!profile) return;
     if (!hasPerm(activeTab)) {
       const availableTabs = [
-        'dashboard', 'catalog', 'sales', 'purchases', 'freight-in', 'inventory',
+        'dashboard', 'catalog', 'sales', 'promo', 'purchases', 'freight-in', 'inventory',
         'income', 'piutang', 'perlengkapan', 'iklan', 'ongkir', 'beban-lainnya', 'partners', 'fixed-assets',
         'financial', 'double-entry', 'report-sales-detail', 'report-user-activity', 'user-management', 'settings'
       ];
@@ -323,6 +324,7 @@ const MainAppContent: React.FC = () => {
             {activeTab === 'fixed-assets' && <AssetsTab />}
             {activeTab === 'income' && <IncomeTab setTab={setActiveTab} />}
             {activeTab === 'piutang' && <PiutangTab setTab={setActiveTab} askCheck={askCheck} onCheckShown={() => setAskCheck(false)} />}
+            {activeTab === 'promo' && <PromoTab setTab={setActiveTab} />}
             {activeTab === 'perlengkapan' && <PerlengkapanTab />}
             {activeTab === 'iklan' && <IklanTab setTab={setActiveTab} can={hasPerm} />}
             {activeTab === 'beban-lainnya' && <BebanLainnyaTab setTab={setActiveTab} can={hasPerm} />}

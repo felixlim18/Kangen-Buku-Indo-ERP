@@ -9,6 +9,9 @@ import { nt } from './expense-list';
 export type Rule = Pick<BusinessPartner, 'komisiMode' | 'komisiValue' | 'komisiPer' | 'komisiSet' | 'coProducedBooks' | 'profitSharePercent'>;
 type Item = Pick<SalesOrderItem, 'bookId' | 'qty' | 'lineTotal'> & Partial<SalesOrderItem>;
 
+/** Harga satu baris sesudah potongan promo. Diskon manual di order tidak mengurangi komisi, sama seperti sebelumnya. */
+export const netLine = (it: Item): number => Math.max(0, (it.lineTotal || 0) - (it.promoPerUnit || 0) * (it.qty || 0));
+
 export const isRuleSet = (r: Rule): boolean => !!(r.komisiSet || r.komisiValue || r.profitSharePercent || r.coProducedBooks?.length);
 const agreedPrice = (kp: CoProducedBook, day: string): number => {
   const list = [...(kp.agreedPriceHistory || [])].sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
@@ -20,7 +23,7 @@ const agreedPrice = (kp: CoProducedBook, day: string): number => {
 export const shareBasis = (kp: CoProducedBook): 'harga' | 'laba' | 'jual' => kp.basis || (kp.agreedPriceHistory?.length ? 'harga' : 'jual');
 export const shareCents = (kp: CoProducedBook, it: Item, day: string): number => {
   const cost = (it.cogsSnapshot || 0) * it.qty, basis = shareBasis(kp);
-  const base = basis === 'jual' ? it.lineTotal : basis === 'laba' ? it.lineTotal - cost : agreedPrice(kp, day) * it.qty - cost;
+  const base = basis === 'jual' ? netLine(it) : basis === 'laba' ? netLine(it) - cost : agreedPrice(kp, day) * it.qty - cost;
   return (Math.max(0, base) * (kp.sharePercent || 0)) / 100;
 };
 
@@ -31,8 +34,8 @@ export const commission = (rule: Rule, items: Item[], day: string): number => {
   for (const it of items) {
     const kp = shares.get(it.bookId);
     if (kp) total += shareCents(kp, it, day);
-    else if (it.itemKomisiMode && it.itemKomisiValue !== undefined) total += it.itemKomisiMode === 'nominal' ? it.itemKomisiValue * it.qty : (it.lineTotal * it.itemKomisiValue) / 100;
-    else { rest += it.lineTotal; if (!it.isFree) books += it.qty; }
+    else if (it.itemKomisiMode && it.itemKomisiValue !== undefined) total += it.itemKomisiMode === 'nominal' ? it.itemKomisiValue * it.qty : (netLine(it) * it.itemKomisiValue) / 100;
+    else { rest += netLine(it); if (!it.isFree) books += Math.max(0, it.qty - (it.promoFree || 0)); }
   }
   const value = rule.komisiValue ?? rule.profitSharePercent ?? 0;
   if (rest > 0 && value > 0) total += rule.komisiMode === 'nominal' ? value * (rule.komisiPer === 'buku' ? books : 1) : (rest * value) / 100;
@@ -83,7 +86,7 @@ export const partnerViews = (partners: BusinessPartner[], orders: SalesOrder[], 
       const { items } = own, waiting = own.waiting && items.some((it) => it.sentVia && (p.coProducedBooks || []).some((b) => b.bookId === it.bookId && shareBasis(b) !== 'jual'));
       const row: PartnerOrder = {
         id: o.id, code: `#${String(o.orderCode || '').replace(/^#+/, '')}`, ms: o.status === 'completed' ? getCompletedDateMs(o) : getOrderDateMs(o), status: o.status,
-        books: items.reduce((n, it) => n + (it.isFree ? 0 : it.qty || 0), 0), sales: o.partnerId === p.id ? o.totalPrice || 0 : items.reduce((n, it) => n + (it.lineTotal || 0), 0),
+        books: items.reduce((n, it) => n + (it.isFree ? 0 : it.qty || 0), 0), sales: o.partnerId === p.id ? o.totalPrice || 0 : items.reduce((n, it) => n + netLine(it), 0),
         cents: commission(p, items, dayOfOrder(o)),
       };
       if (o.status === 'completed') { books += row.books; sales += row.sales; count++; }

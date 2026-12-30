@@ -10,6 +10,7 @@ import { NoteBadge } from './notes/NoteBadge';
 import {
   LayoutDashboard,
   ShoppingCart,
+  Tag,
   Package,
   Boxes,
   Grid,
@@ -167,6 +168,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
       case 'fixed-assets': return 'Aset & Amortisasi';
       case 'income': return 'Penerimaan Transfer';
       case 'piutang': return 'Piutang Usaha';
+      case 'promo': return 'Promo';
       case 'perlengkapan': return 'Perlengkapan';
       case 'iklan': return 'Iklan';
       case 'ongkir': return 'Ongkir Transfer';
@@ -195,6 +197,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
   const operasional = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'sales', label: 'Sales Orders', icon: ShoppingCart },
+    { id: 'promo', label: 'Promo', icon: Tag },
     { id: 'purchases', label: 'Purchase Orders', icon: Package },
     { id: 'freight-in', label: 'Freight In', icon: Truck },
     { id: 'inventory', label: 'Stok & Value', icon: Boxes },

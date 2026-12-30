@@ -4,6 +4,7 @@ import { Loader2, X } from 'lucide-react';
 import type { SalesOrder } from '../../../types';
 import { isUnpaidTransferOrder } from '../../../lib/db-helpers';
 import { formatDiscount, formatNTDShort } from '../../../lib/decimal-utils';
+import { discountLines } from '../../../lib/promo';
 import { nominalNote } from '../../../lib/receivables';
 import { buyerHistory } from '../../../lib/order-buyers';
 import { getOrderDateMs, getTimestampMs, shortDate } from '../../../lib/order-dates';
@@ -131,7 +132,7 @@ export const OrderDetail: React.FC<OrderDetailProps> = (props) => {
               <div className="kbi-sd-totals kbi-sd-num">
                 {(!!o.discount || !!o.platformFee || !!o.separateCents) && <div><span>Subtotal</span><span>{formatNTDShort(subtotal)}</span></div>}
                 {!!o.separateCents && <div><span>Dibayar terpisah</span><span>−{formatNTDShort(o.separateCents)}</span></div>}
-                {!!o.discount && <div><span>Diskon</span><span>{formatDiscount(o.discount).replace(/\.00$/, '')}</span></div>}
+                {discountLines(o).map((l) => <div key={l.label}><span>{l.label}</span><span>{formatDiscount(l.cents).replace(/\.00$/, '')}</span></div>)}
                 {!!o.discountNote && <p className="kbi-sd-sub">{o.discountNote}</p>}
                 {!!o.platformFee && (
                   <>

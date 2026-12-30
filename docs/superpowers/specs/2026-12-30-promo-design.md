@@ -1,0 +1,37 @@
+# Tab Promo dan diskon yang tersambung ke SO
+
+Disetujui Felix 2026-12-30 lewat mockup (https://claude.ai/artifact/KHfSYareyKWqjWnNkZHCQi) ditambah saran 1, 2, 3, 4, 6, 7, 8.
+Saran 5 (CS AI membaca promo) tidak dikerjakan.
+
+## Data
+- Koleksi `promos`: nama, jenis, aturan, buku (`all` atau daftar id), tanggal mulai dan sampai, pembeli, otomatis, batas order, sekali per pembeli, dihentikan.
+- SO: `promoId`, `promoName`, `promoCents`. `promoCents` adalah BAGIAN dari `discount`, jadi total, jurnal, iOPEN, piutang, dan laporan lama tidak berubah cara hitungnya.
+- Baris buku SO: `promoPerUnit` (sen, boleh pecahan) dan `promoFree` (jumlah yang gratis). Per unit supaya tetap benar kalau SO dikirim sebagian.
+- Jumlah pemakaian dihitung dari SO, tanpa penghitung terpisah: order batal dan return mengembalikan kuota dengan sendirinya.
+
+## Jenis
+Potongan harga, Beli banyak (bertingkat), Minimal belanja, Paket buku, Hadiah buku (beli N gratis M: yang termurah atau judul tertentu).
+Potongan promo dibulatkan ke NT$ utuh. Buku gratis, tagihan salah kirim, dan buku yang pindah ke SO lain tidak ikut dihitung.
+
+## Di SO
+- Satu order satu promo. Order baru: promo otomatis dengan potongan terbesar terpasang sendiri, bisa diganti atau dikosongkan. "Diskon" tetap ada untuk potongan manual, ditambahkan di luar promo.
+- Order lama: promo tidak pernah dipasang sendiri. Kalau isinya tidak berubah, potongannya tetap seperti waktu disimpan, walaupun promonya sudah diubah atau dihentikan.
+- Order lama yang isi atau jenis pembelinya berubah: promonya dihitung ulang dengan aturan promo sekarang, tanpa melihat tanggal dan kuota. Kalau potongannya berubah atau hilang, muncul konfirmasi sebelum disimpan.
+- Order yang sudah diproses terkunci seperti sekarang.
+
+## Komisi
+Persen penjualan dan bagi hasil dihitung dari harga sesudah promo; hadiah promo tidak dihitung sebagai buku untuk komisi per buku.
+Bagi hasil dengan harga sepakat tidak berubah. Diskon manual tidak mengurangi komisi, sama seperti sebelumnya.
+
+## Pengaman rugi
+Tiap buku dicek pada diskon terbesar yang mungkin, di harga terendah dari pembeli yang dipilih, dibanding modal rata-rata.
+Promo dengan buku rugi hanya bisa disimpan owner (juga di firestore.rules lewat `lossBooks`). Admin tetap bisa menghentikannya.
+
+## Stok lama
+Buku yang ada di gudang, tidak terjual 90 hari, tidak baru datang (60 hari), dan belum ikut promo. Dipilih lalu dibuka di jendela Buat promo.
+
+## Laporan
+Penjualan: kartu Hasil promo berisi SO, penjualan, diskon, laba kotor, dan buku terjual per hari sebelum dibanding selama promo.
+
+## Batasan
+Dua admin yang menyimpan order terakhir dari kuota pada detik yang sama bisa melewati kuota satu order.
