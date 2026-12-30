@@ -8,6 +8,7 @@ import { confirmSalesOrderTransaction, reverseSalesOrderTransaction } from '../.
 import { ongkirOpen, ongkirPayments } from '../../src/lib/expense-list';
 import { cancelOngkir, deleteAd, deleteBeban, payManualOngkir, payOngkir, saveAd, saveBeban } from '../../src/lib/expense-posting';
 import { postPayout } from '../../src/lib/famistore-payout';
+import { postIopenPayout } from '../../src/lib/iopen-payout';
 import { partnerViews } from '../../src/lib/partner-commission';
 import { cancelPartnerPay, payPartner, savePartner } from '../../src/lib/partner-posting';
 import { buySupplies, cancelPurchase, catchUpSupplies, countStock, deleteSupply, receiveSupply, saveRule, suppliesIdle, useSuppliesFor } from '../../src/lib/supplies-posting';
@@ -102,6 +103,21 @@ await test('potongan FamiStore: yang sudah ada di biaya platform SO tidak dicata
   assert.deepEqual([b.amount, b.amountNTD, lines(await one('journalEntries', b.journalId))], [5, 500, [['5500', 500, 0], ['1101', 0, 500]]]);
   await deleteBeban(b);
   assert.equal(await count(), 0);
+});
+
+await test('biaya transfer iOPEN: sekali per 對帳單, yang lama dilewati, tetap begitu sesudah dihapus', async () => {
+  const day = today < '2026-12-29' ? '2026-12-29' : today, p = { no: 'BN26122100504971', date: day, payable: 3904, fee: 10, net: 3894 };
+  const before = (await all('journalEntries')).length, count = async () => (await all('journalEntries')).length - before;
+  const mine = async () => (await all('bebanLainnya')).filter((x) => x.id.startsWith('iopen_'));
+  assert.deepEqual([await postIopenPayout({ ...p, no: 'lama', date: '2026-12-28' }), await postIopenPayout({ ...p, no: 'nol', fee: 0 }), await count()], [0, 0, 0]);
+  // Dua perangkat bersamaan: hanya satu yang mencatat
+  assert.deepEqual([(await Promise.all([postIopenPayout(p), postIopenPayout(p)])).sort((a, b) => a - b), await count(), (await mine()).length], [[0, 1000], 1, 1]);
+  const [b] = await mine(), j = await one('journalEntries', b.journalId);
+  assert.deepEqual([b.amount, b.amountNTD, b.kategori, b.dibayarViaCode, b.tanggal, lines(j), j.refType, j.refId], [10, 1000, 'admin', '1101', day, [['5500', 1000, 0], ['1101', 0, 1000]], 'beban_lainnya', b.id]);
+  assert.match(j.description, /^Beban Lain-lain \(Administrasi\): Biaya transfer iOPEN, cair /);
+  assert.equal(await postIopenPayout({ ...p, no: 'BN2' }), 1000, '對帳單 lain di hari yang sama tetap dicatat');
+  for (const x of await mine()) await deleteBeban(x);
+  assert.deepEqual([await count(), await postIopenPayout(p), await count()], [0, 0, 0]);
 });
 
 await test('beban: simpan, ubah, hapus', async () => {

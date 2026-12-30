@@ -455,3 +455,23 @@ export const requestFamiPayouts = async (known: string[]): Promise<FamiPayout[]>
   if (msg.ok && Array.isArray(msg.payouts)) return msg.payouts;
   throw new Error(msg.error || 'Gagal membaca pencairan FamiStore');
 };
+
+/** Satu 對帳單 iOPEN berstatus 匯款成功. Semua jumlah dalam NT$, bukan sen. */
+export interface IopenPayout {
+  /** 對帳單編號 */
+  no: string;
+  date: string;
+  /** 應撥款金額: jumlah semua ordernya */
+  payable: number;
+  /** 跨行匯費, sekali per 對帳單 */
+  fee: number;
+  /** 實際撥款金額: yang masuk ke bank */
+  net: number;
+}
+/** Pencairan iOPEN yang belum ada di `known`. */
+export const requestIopenPayouts = async (known: string[]): Promise<IopenPayout[]> => {
+  if (document.documentElement.dataset.kbiIopenPayouts !== '1') throw new Error('Perlu extension KBI Auto 出貨 versi 1.28.0. Reload di chrome://extensions, lalu refresh ERP.');
+  const msg = await callExtension('IOPEN_PAYOUTS', { known }, SHIP_TIMEOUT_MS, 'Timeout menunggu iOPEN Mall');
+  if (msg.ok && Array.isArray(msg.payouts)) return msg.payouts;
+  throw new Error(msg.error || 'Gagal membaca pencairan iOPEN');
+};

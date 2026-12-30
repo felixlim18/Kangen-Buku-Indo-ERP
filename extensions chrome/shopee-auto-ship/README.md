@@ -59,6 +59,11 @@ Ongkir seller dan 跨行匯費 NT$ 10 dipotong 好賣+ per pencairan, bukan per 
 pencairan yang belum dicatat (`FAMISTORE_PAYOUTS`): 帳務管理 → 賣家帳務, baris **匯款成功**. Ongkir = 代收金額 − 對帳金額 − 跨行匯費,
 dibagi per order dari 看詳情 (賣家寄件運費). ERP mencatatnya di Ongkir Transfer dan Beban Lainnya (src/lib/famistore-payout.ts).
 
+### Biaya transfer iOPEN (跨行匯費)
+iOPEN memotong 跨行匯費 NT$ 10 sekali per 對帳單 (beberapa order sekaligus), bukan per order. Sesudah order terakhir dicek, ERP meminta
+pencairan yang belum dicatat (`IOPEN_PAYOUTS`): daftar 對帳單, baris **匯款成功**, dari daftar yang sama dengan cek pelunasan jadi biasanya
+tanpa permintaan baru. ERP mencatatnya di Beban Lainnya, satu per 對帳單編號 (src/lib/iopen-payout.ts).
+
 Cek pelunasan tetap satu per satu per platform, di tab kerja yang sama dengan Action (安排出貨 / 取寄件編號).
 
 ## iOPEN Mall (sales.iopenmall.tw, toko 050497)
