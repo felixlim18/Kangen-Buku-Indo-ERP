@@ -5,7 +5,7 @@ import type { Book } from '../../types';
 import { cleanCommas, formatInputWithCommas } from '../../lib/decimal-utils';
 import { nt, shortDay } from '../../lib/expense-list';
 import type { BuyerType } from '../../lib/order-form';
-import { BUYER_LABEL, evaluate, marginCheck, priceFor, promoProblem, TYPE_LABEL, type Promo, type PromoType } from '../../lib/promo';
+import { BUYER_LABEL, evaluate, floorOf, marginCheck, priceFor, promoProblem, TYPE_LABEL, type Promo, type PromoType } from '../../lib/promo';
 import { Field, FormWindow, today } from '../expenses/shared';
 import { Cover } from '../sales/desktop/parts';
 
@@ -45,7 +45,7 @@ const BookSearch: React.FC<{ label: string; books: Book[]; chosen: string[]; man
 
 /** Isi order contoh yang memenuhi syarat promonya */
 const sample = (p: Promo, books: Book[], buyer: BuyerType) => {
-  const pool = (p.books === 'all' ? books : books.filter((b) => (p.books as string[]).includes(b.id))).filter((b) => priceFor(b, buyer) && (p.type !== 'gift' || b.id !== p.giftId));
+  const pool = (p.books === 'all' ? books : books.filter((b) => (p.books as string[]).includes(b.id))).filter((b) => priceFor(b, buyer) && priceFor(b, buyer) >= floorOf(p) && (p.type !== 'gift' || b.id !== p.giftId));
   const items = pool.slice(0, p.type === 'pack' ? 99 : p.type === 'cut' ? 1 : 3).map((b) => ({ book: b, qty: 1 }));
   const need = p.type === 'tier' ? Math.max(1, ...p.tiers.map((t) => t.qty)) : p.type === 'multi' ? p.setQty : p.type === 'gift' ? p.buy + (p.giftId ? 0 : p.get) : 0;
   if (items[0] && need > items.length) items[0].qty += need - items.length;
@@ -143,6 +143,12 @@ export const PromoWindow: React.FC<{
               {chosen.length > 0 && <div className="kbi-pm-chips">{chosen.map((id) => <span key={id} className="kbi-pm-chip">{title(id)}<button type="button" aria-label={`Keluarkan ${title(id)}`} onClick={() => toggle(id)}><X size={14} /></button></span>)}</div>}
               <BookSearch label="Cari judul atau penulis" many books={active} chosen={chosen} onPick={toggle} />
             </>}
+            {p.type !== 'pack' && (
+              <div className="kbi-pm-rule kbi-pm-floor">
+                <div><span>Harga minimal per buku NT$</span><Num label="Harga minimal per buku" wide value={p.minPriceCents / 100} onChange={(n) => set({ minPriceCents: n * 100 })} /></div>
+                <span className="kbi-sd-sub">Kosongkan kalau semua harga ikut.</span>
+              </div>
+            )}
           </section>
 
           <section aria-label="Kapan">

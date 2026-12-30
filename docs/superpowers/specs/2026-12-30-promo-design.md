@@ -22,6 +22,14 @@ Tiap `setQty` buku dipotong `setCents`, berlaku kelipatan: potongan = (jumlah bu
 - Isian: N minimal 2, X lebih dari 0, X tidak melebihi N x harga termurah untuk semua jenis pembeli yang dipilih.
 - `firestore.rules` tidak berubah: pengaman ruginya tetap lewat `lossBooks`.
 
+### Harga minimal per buku (`minPriceCents`, ditambahkan 2026-12-30)
+Isian yang boleh dikosongkan: buku ikut promo hanya kalau harga satuannya (`unitPrice` di order, sebelum potongan promo) sama dengan atau di atas harga itu. 0 = semua harga ikut, dan promo lama tanpa field ini tetap sama hasilnya.
+- Buku di bawah harga minimal dianggap tidak ikut: tidak dihitung jumlahnya dan tidak dapat bagian potongan. Buku lain di order yang sama tetap dihitung.
+- Tidak berlaku untuk Paket buku (disimpan 0). Judul hadiah yang dipilih khusus tidak perlu memenuhinya.
+- Cek rugi, harga termurah, dan pemeriksaan isian hanya memakai buku yang memenuhi syarat, per jenis pembeli. Laju penjualan juga tidak menghitung buku di bawah harga itu.
+- ERP versi lama belum mengenal aturan ini dan masih memotong buku murah, jadi semua perangkat harus dimuat ulang sebelum promonya dibuat.
+- `firestore.rules` tidak berubah.
+
 ## Di SO
 - Satu order satu promo. Order baru: promo otomatis dengan potongan terbesar terpasang sendiri, bisa diganti atau dikosongkan. "Diskon" tetap ada untuk potongan manual, ditambahkan di luar promo.
 - Order lama: promo tidak pernah dipasang sendiri. Kalau isinya tidak berubah, potongannya tetap seperti waktu disimpan, walaupun promonya sudah diubah atau dihentikan.

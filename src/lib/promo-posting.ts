@@ -2,7 +2,7 @@
 import { collection, deleteDoc, doc, getDocs, limit, query, setDoc, Timestamp, updateDoc, where } from 'firebase/firestore';
 import { logActivity } from './activity-logger';
 import { db } from './firebase';
-import { ruleText, type Promo } from './promo';
+import { floorOf, ruleText, type Promo } from './promo';
 
 const ref = (id: string) => doc(db, 'promos', id);
 const log = (p: Promo, action: 'CREATE' | 'UPDATE' | 'DELETE', details: string) =>
@@ -13,6 +13,7 @@ export async function savePromo(p: Promo, titleOf: (id: string) => string): Prom
   const isNew = !p.id, target = isNew ? doc(collection(db, 'promos')) : ref(p.id), saved: Promo = { ...p, id: target.id, name: p.name.trim() };
   const { id, createdAt, ...data } = saved;
   if (data.type === 'multi') data.value = 0; // lihat Promo.setQty
+  data.minPriceCents = floorOf(p);
   await setDoc(target, { ...data, createdAt: createdAt || Timestamp.now(), updatedAt: Timestamp.now() });
   log(saved, isNew ? 'CREATE' : 'UPDATE', `${ruleText(saved, titleOf)}, ${saved.from} sampai ${saved.to}${saved.lossBooks ? `, ${saved.lossBooks} buku rugi` : ''}`);
   return target.id;

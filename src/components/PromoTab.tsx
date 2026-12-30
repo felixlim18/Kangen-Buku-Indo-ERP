@@ -8,7 +8,7 @@ import { nt } from '../lib/expense-list';
 import { getAllBooksStockData } from '../lib/inventory-utils';
 import { getTimestampMs } from '../lib/order-dates';
 import {
-  booksText, BUYER_LABEL, liftOf, readPromo, ruleText, staleBooks, stateOf, statsOf, suggestPercent, timeText, usedBy, type Promo, type PromoState, type PromoStats, type StaleRow,
+  booksText, BUYER_LABEL, floorOf, liftOf, readPromo, ruleText, staleBooks, stateOf, statsOf, suggestPercent, timeText, usedBy, type Promo, type PromoState, type PromoStats, type StaleRow,
 } from '../lib/promo';
 import { deletePromo, savePromo, stopPromo } from '../lib/promo-posting';
 import { addDays, dayText } from '../lib/report';
@@ -153,14 +153,14 @@ export const PromoTab: React.FC<{ setTab?: (tab: string) => void }> = ({ setTab 
                 {canAmount && canValue && <div><dt>Laba kotor</dt><dd className="kbi-sd-num" data-tone={ds.profit < 0 ? 'red' : undefined}>{nt(ds.profit)}</dd></div>}
               </dl>
               {lift && (
-                <div className="kbi-pm-lift"><h3>{d.books === 'all' ? 'Buku terjual per hari' : 'Buku promo terjual per hari'}</h3>
+                <div className="kbi-pm-lift"><h3>{d.books === 'all' && !floorOf(d) ? 'Buku terjual per hari' : 'Buku promo terjual per hari'}</h3>
                   {([['Sebelum promo', lift.before, false], ['Selama promo', lift.during, true]] as [string, number, boolean][]).map(([t, n, on]) => <div key={t}><span>{t}</span><i data-on={on || undefined} style={{ width: `${Math.max(2, (n / Math.max(lift.before, lift.during, 0.01)) * 100)}%` }} /><b className="kbi-sd-num">{perDay(n)}</b></div>)}
                   {lift.days < 7 && <p className="kbi-sd-sub">Baru {lift.days} hari, jadi belum bisa jadi patokan.</p>}
                 </div>
               )}
               <dl className="kbi-sd-facts">
                 <div><dt>Aturan</dt><dd>{ruleText(d, titleOf)}</dd></div>
-                <div><dt>Buku</dt><dd>{d.books === 'all' ? 'Semua buku' : d.books.map(titleOf).join(', ')}</dd></div>
+                <div><dt>Buku</dt><dd>{booksText(d, titleOf, true)}</dd></div>
                 <div><dt>Berlaku</dt><dd className="kbi-sd-num">{dayText(d.from)} – {dayText(d.to)}</dd></div>
                 <div><dt>Pembeli</dt><dd>{d.buyers.map((b) => BUYER_LABEL[b]).join(', ')}</dd></div>
                 <div><dt>Batas</dt><dd>{[d.maxOrders ? `${d.maxOrders} order (${fade(d)} terpakai)` : '', d.oncePerBuyer ? 'sekali per pembeli' : ''].filter(Boolean).join(', ') || 'Tanpa batas'}</dd></div>
