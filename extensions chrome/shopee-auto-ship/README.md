@@ -66,6 +66,18 @@ tanpa permintaan baru. ERP mencatatnya di Beban Lainnya, satu per 對帳單編�
 
 Cek pelunasan tetap satu per satu per platform, di tab kerja yang sama dengan Action (安排出貨 / 取寄件編號).
 
+## Cek pelunasan otomatis sekali sehari (auto-check-bg.js)
+- 2 menit sesudah Chrome menyala, lalu tiap 30 menit: kalau hari ini (waktu Taiwan) belum dicek, extension membuka ERP
+  di tab latar belakang dengan `?kbiAutoCheck=<id>`. Kalau tidak ada jendela Chrome, dibuka di jendela kecil sendiri.
+- ERP (`src/lib/auto-payment-check.tsx`) menunggu login, mengambil semua piutang yang belum lunas dari platform yang
+  didukung extension, lalu menjalankan antrean **Cek pelunasan** yang sama dengan tombolnya (termasuk potongan per pencairan).
+- **Berhasil** (boleh ada yang belum cair atau jumlahnya beda): tab ERP ditutup, tanpa kabar.
+- **Gagal** (ada order yang gagal dicek, potongan gagal dicatat, ERP belum login, ERP tidak mulai dalam 5 menit, belum
+  selesai dalam 45 menit, atau tab ERP ditutup): tab ERP dibiarkan terbuka dan muncul popup Chrome dengan tombol **Ulangi**.
+  Popup ditekan = tab ERP itu ditampilkan. Sesudah gagal, extension tidak mencoba sendiri lagi hari itu.
+- Satu kali per hari dihitung saat cek selesai (berhasil atau gagal). Chrome ditutup di tengah cek = dicoba lagi saat Chrome menyala.
+- Chrome harus terbuka: laptop menyala tanpa Chrome tidak menjalankan apa pun.
+
 ## iOPEN Mall (sales.iopenmall.tw, toko 050497)
 1. Buka 新訂單 (tab 待出貨) dengan pencarian 訂單編號 = nomor order.
 2. Klik 取寄件編號 → halaman 已成功產生寄件編號 → ambil nomor resinya.

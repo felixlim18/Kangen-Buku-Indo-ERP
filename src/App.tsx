@@ -9,6 +9,7 @@ import { IopenAutoOrderWatcher } from './components/IopenAutoOrderWatcher';
 import { TransferResiCollector } from './components/TransferResiCollector';
 import { LabelBooksResponder } from './components/LabelBooksResponder';
 import { PaymentCheckProvider, usePaymentCheck } from './lib/payment-check-context';
+import { AutoPaymentCheck } from './lib/auto-payment-check';
 import { NotesPopup } from './components/notes/NotesPopup';
 import { useMediaQuery } from './lib/use-media-query';
 import type { ThemePref } from './components/SettingsTab';
@@ -356,6 +357,8 @@ export default function App() {
     <SidebarProvider>
       <AuthProvider>
         <PaymentCheckProvider>
+          {/* Cek pelunasan harian yang dibuka extension KBI Auto 出貨 (?kbiAutoCheck=…); tanpa tampilan */}
+          <AutoPaymentCheck />
           <MainAppContent />
         </PaymentCheckProvider>
       </AuthProvider>
