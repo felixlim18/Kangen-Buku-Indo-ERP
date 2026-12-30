@@ -1,6 +1,6 @@
 // Jendela Buat promo dan Ubah promo: aturannya di kiri, contoh hitungan dan pengaman rugi di kanan.
 import React, { useMemo, useState } from 'react';
-import { BadgePercent, Gift, Layers, Package, ShoppingBag, X, type LucideIcon } from 'lucide-react';
+import { BadgePercent, BookCopy, Gift, Layers, Package, ShoppingBag, X, type LucideIcon } from 'lucide-react';
 import type { Book } from '../../types';
 import { cleanCommas, formatInputWithCommas } from '../../lib/decimal-utils';
 import { nt, shortDay } from '../../lib/expense-list';
@@ -9,9 +9,9 @@ import { BUYER_LABEL, evaluate, marginCheck, priceFor, promoProblem, TYPE_LABEL,
 import { Field, FormWindow, today } from '../expenses/shared';
 import { Cover } from '../sales/desktop/parts';
 
-export const TYPE_ICON: Record<PromoType, LucideIcon> = { cut: BadgePercent, tier: Layers, min: ShoppingBag, pack: Package, gift: Gift };
+export const TYPE_ICON: Record<PromoType, LucideIcon> = { cut: BadgePercent, tier: Layers, multi: BookCopy, min: ShoppingBag, pack: Package, gift: Gift };
 const HINT: Record<PromoType, string> = {
-  cut: 'Harga buku turun % atau NT$', tier: 'Makin banyak buku, makin besar diskon', min: 'Belanja sekian, dipotong sekian', pack: 'Beberapa buku dengan satu harga', gift: 'Beli sekian, gratis sekian',
+  cut: 'Harga buku turun % atau NT$', tier: 'Makin banyak buku, makin besar diskon', multi: 'Tiap sekian buku, dipotong sekian', min: 'Belanja sekian, dipotong sekian', pack: 'Beberapa buku dengan satu harga', gift: 'Beli sekian, gratis sekian',
 };
 const HITS = 8;
 const int = (t: string) => Math.max(0, Math.floor(parseFloat(cleanCommas(t)) || 0));
@@ -47,7 +47,7 @@ const BookSearch: React.FC<{ label: string; books: Book[]; chosen: string[]; man
 const sample = (p: Promo, books: Book[], buyer: BuyerType) => {
   const pool = (p.books === 'all' ? books : books.filter((b) => (p.books as string[]).includes(b.id))).filter((b) => priceFor(b, buyer) && (p.type !== 'gift' || b.id !== p.giftId));
   const items = pool.slice(0, p.type === 'pack' ? 99 : p.type === 'cut' ? 1 : 3).map((b) => ({ book: b, qty: 1 }));
-  const need = p.type === 'tier' ? Math.max(1, ...p.tiers.map((t) => t.qty)) : p.type === 'gift' ? p.buy + (p.giftId ? 0 : p.get) : 0;
+  const need = p.type === 'tier' ? Math.max(1, ...p.tiers.map((t) => t.qty)) : p.type === 'multi' ? p.setQty : p.type === 'gift' ? p.buy + (p.giftId ? 0 : p.get) : 0;
   if (items[0] && need > items.length) items[0].qty += need - items.length;
   if (need && items.length > need) items.length = need;
   if (items[0] && p.type === 'min') { const sum = items.reduce((n, i) => n + priceFor(i.book, buyer), 0); if (sum < p.minCents) items[0].qty += Math.min(98, Math.ceil((p.minCents - sum) / priceFor(items[0].book, buyer))); }
@@ -118,6 +118,7 @@ export const PromoWindow: React.FC<{
                 ))}
                 <button type="button" className="kbi-sd-link" onClick={() => { const last = p.tiers[p.tiers.length - 1]; set({ tiers: [...p.tiers, { qty: (last?.qty || 1) + 1, percent: Math.min(100, (last?.percent || 0) + 5) }] }); }}>Tambah tingkat</button>
               </>}
+              {p.type === 'multi' && <div><span>Setiap beli</span><Num label="Kelipatan berapa buku" max={999} value={p.setQty} onChange={(setQty) => set({ setQty })} /><span>buku,</span><span className="kbi-pm-pair"><span>potong NT$</span><Num label="Potongan tiap kelipatan" wide value={p.setCents / 100} onChange={(n) => set({ setCents: n * 100 })} /></span></div>}
               {p.type === 'pack' && <div><span>Semua buku di bawah jadi NT$</span><Num label="Harga paket" wide value={p.packCents / 100} onChange={(n) => set({ packCents: n * 100 })} /></div>}
               {p.type === 'gift' && <>
                 <div><span>Beli</span><Num label="Beli berapa buku" max={99} value={p.buy} onChange={(buy) => set({ buy })} /><span>buku, gratis</span><Num label="Gratis berapa buku" max={99} value={p.get} onChange={(get) => set({ get })} /><span>buku</span></div>

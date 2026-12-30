@@ -25,7 +25,7 @@ const STAGES: [PromoState, string, string, string][] = [
 ];
 const STALE_SHOW = 5, USED_SHOW = 5;
 const perDay = (n: number) => n.toLocaleString('id-ID', { maximumFractionDigits: 1 });
-const blank = (now: string, x: Partial<Promo> = {}): Promo => ({ ...readPromo({ unit: 'persen', tiers: [{ qty: 2, percent: 5 }, { qty: 3, percent: 10 }], buy: 3, get: 1, books: 'all', from: now, to: addDays(now, 13), buyers: ['langsung'] }), name: '', ...x });
+const blank = (now: string, x: Partial<Promo> = {}): Promo => ({ ...readPromo({ unit: 'persen', tiers: [{ qty: 2, percent: 5 }, { qty: 3, percent: 10 }], setQty: 2, buy: 3, get: 1, books: 'all', from: now, to: addDays(now, 13), buyers: ['langsung'] }), name: '', ...x });
 
 interface StockData { catalog: Book[]; inventory: any[]; inventoryLedger: any[]; purchaseOrders: any[]; damagedStock: any[] }
 const STOCK = ['catalog', 'inventory', 'inventoryLedger', 'purchaseOrders', 'damagedStock'] as const;

@@ -12,6 +12,7 @@ const log = (p: Promo, action: 'CREATE' | 'UPDATE' | 'DELETE', details: string) 
 export async function savePromo(p: Promo, titleOf: (id: string) => string): Promise<string> {
   const isNew = !p.id, target = isNew ? doc(collection(db, 'promos')) : ref(p.id), saved: Promo = { ...p, id: target.id, name: p.name.trim() };
   const { id, createdAt, ...data } = saved;
+  if (data.type === 'multi') data.value = 0; // lihat Promo.setQty
   await setDoc(target, { ...data, createdAt: createdAt || Timestamp.now(), updatedAt: Timestamp.now() });
   log(saved, isNew ? 'CREATE' : 'UPDATE', `${ruleText(saved, titleOf)}, ${saved.from} sampai ${saved.to}${saved.lossBooks ? `, ${saved.lossBooks} buku rugi` : ''}`);
   return target.id;

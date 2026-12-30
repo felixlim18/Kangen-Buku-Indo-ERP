@@ -10,8 +10,17 @@ Saran 5 (CS AI membaca promo) tidak dikerjakan.
 - Jumlah pemakaian dihitung dari SO, tanpa penghitung terpisah: order batal dan return mengembalikan kuota dengan sendirinya.
 
 ## Jenis
-Potongan harga, Beli banyak (bertingkat), Minimal belanja, Paket buku, Hadiah buku (beli N gratis M: yang termurah atau judul tertentu).
+Potongan harga, Beli banyak (bertingkat), Kelipatan buku, Minimal belanja, Paket buku, Hadiah buku (beli N gratis M: yang termurah atau judul tertentu).
 Potongan promo dibulatkan ke NT$ utuh. Buku gratis, tagihan salah kirim, dan buku yang pindah ke SO lain tidak ikut dihitung.
+
+### Kelipatan buku (`multi`, ditambahkan 2026-12-30)
+Tiap `setQty` buku dipotong `setCents`, berlaku kelipatan: potongan = (jumlah buku yang ikut dibagi N, dibulatkan ke bawah) x X.
+- Judul boleh sama atau dicampur dari daftar buku yang ikut. Harga nego tetap dapat, karena syaratnya jumlah buku.
+- Potongan dibagi ke semua baris yang ikut menurut harganya, dan tidak melebihi harga bukunya.
+- `value` selalu disimpan 0. ERP versi lama yang masih terbuka membaca jenis yang tidak dikenal sebagai Potongan harga, jadi dengan 0 tidak ada potongan yang salah.
+- Cek rugi: persen terburuk = X / (N x harga termurah di daftar) per jenis pembeli, paling besar 100%, diterapkan ke harga tiap buku.
+- Isian: N minimal 2, X lebih dari 0, X tidak melebihi N x harga termurah untuk semua jenis pembeli yang dipilih.
+- `firestore.rules` tidak berubah: pengaman ruginya tetap lewat `lossBooks`.
 
 ## Di SO
 - Satu order satu promo. Order baru: promo otomatis dengan potongan terbesar terpasang sendiri, bisa diganti atau dikosongkan. "Diskon" tetap ada untuk potongan manual, ditambahkan di luar promo.
