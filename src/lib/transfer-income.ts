@@ -2,6 +2,7 @@
 // (pembulatan rupiah, kurang, lebih), dan rencana pengembalian uang. Yang menulis ke Firestore: transfer-posting.ts.
 // Semua jumlah NT$ dalam sen. Selisih apa pun (pembulatan rupiah, kurang yang dianggap lunas, lebih) masuk 5500 Beban Lain-lain.
 import type { ExtraBill, SalesOrder } from '../types';
+import { codBillOf, dpOf, upfrontPaid } from './dp';
 import { getOrderDateMs, getTimestampMs } from './order-dates';
 import { displayCode, displayName } from './sales-row-view';
 import { EXTRA_PAY_REF, EXTRA_REFUND_REF, unbilledText } from './wrong-ship';
@@ -29,8 +30,13 @@ export interface TransferOrder {
   billed: boolean;
   /** Draft yang belum dikonfirmasi (isDraft) */
   unconfirmed: boolean;
+  /** Yang harus ditransfer: seluruh total order, atau DP-nya saja untuk Transfer + COD */
   total: number;
   paid: number;
+  /** Transfer + COD: DP yang disepakati, 0 kalau bukan */
+  dp: number;
+  /** Sisa yang dibayar pembeli waktu mengambil paket, hanya untuk Transfer + COD */
+  cod: number;
   /** Lunas menurut order (paymentStatus 'paid' dihormati seperti isUnpaidTransferOrder) */
   settled: boolean;
   orderMs: number;
@@ -39,15 +45,17 @@ export interface TransferOrder {
 }
 
 export const fromSalesOrder = (o: SalesOrder): TransferOrder => {
-  const paid = o.amountPaid || 0, total = o.totalPrice || 0;
+  const dp = unbilledText(o) ? 0 : dpOf(o), paid = dp ? upfrontPaid(o) : o.amountPaid || 0, total = dp || o.totalPrice || 0;
   return {
     id: o.id, code: displayCode(o), name: displayName(o), channel: o.platformChannel || (o as any).platformOrder || 'Lainnya', via: (o as any).pickupLogistics || '',
-    billed: o.paymentMethod === 'Transfer' && !unbilledText(o), status: o.status || 'draft', unconfirmed: !!(o as any).isDraft, total, paid,
-    settled: o.paymentStatus === 'paid' || paid >= total - ROUNDING,
+    billed: (o.paymentMethod === 'Transfer' || dp > 0) && !unbilledText(o), status: o.status || 'draft', unconfirmed: !!(o as any).isDraft, total, paid, dp, cod: dp ? codBillOf(o) : 0,
+    settled: (!dp && o.paymentStatus === 'paid') || paid >= total - ROUNDING,
     orderMs: getOrderDateMs(o), books: (o.items || []).map((it) => it.bookName).filter(Boolean), order: o,
   };
 };
 
+/** Rupiah yang disepakati untuk DP ini, selama belum ada yang masuk. 0 = tidak ada kesepakatan rupiah. */
+export const agreedRp = (t: TransferOrder): number => (t.dp && !t.paid ? t.order.dpRp || 0 : 0);
 export const leftOf = (t: Pick<TransferOrder, 'total' | 'paid'>) => Math.max(0, t.total - t.paid);
 const OPEN = ['draft', 'confirmed', 'packed', 'shipped', 'returned'];
 /** Masih bisa menerima transfer di sini. Order Return tidak ditagih lagi. */
@@ -141,6 +149,8 @@ export interface ReceiveInput {
   /** Rupiah per NT$ */
   rate: number;
   mode?: Mode;
+  /** Rupiah yang sudah disepakati untuk sisa ini: kalau persis segitu yang masuk, dianggap lunas walau kurs berubah */
+  agreed?: number;
 }
 export interface ReceivePlan {
   kind: ReceiveKind;
@@ -168,14 +178,14 @@ export const roundedRp = (left: number, rate: number) => {
   return Math.floor(bill / RP_STEP) * RP_STEP || bill;
 };
 
-export const planReceive = ({ left, cash, value, rate, mode }: ReceiveInput): ReceivePlan => {
+export const planReceive = ({ left, cash, value, rate, mode, agreed }: ReceiveInput): ReceivePlan => {
   const idr = cash === '1102';
   const rp = idr ? Math.round(value) : 0;
   const cashCents = idr ? (rate > 0 ? Math.round((rp / rate) * 100) : 0) : Math.round(value * 100);
   const empty: ReceivePlan = { kind: 'empty', cashCents: 0, rp: 0, credited: 0, gap: 0, rpCredited: 0, rpGap: 0, leftAfter: left, mode: null, needMode: false };
   if (!(cashCents > 0)) return empty;
   const bill = billRp(left, rate);
-  const bulat = idr && rp >= Math.floor(bill / RP_STEP) * RP_STEP && rp <= Math.ceil(bill / RP_STEP) * RP_STEP;
+  const bulat = idr && !!agreed && rp === agreed || idr && rp >= Math.floor(bill / RP_STEP) * RP_STEP && rp <= Math.ceil(bill / RP_STEP) * RP_STEP;
   let kind: ReceiveKind, credited: number, m: Mode | null = null;
   if (Math.abs(cashCents - left) <= 1) { kind = 'pas'; credited = left; }
   else if (bulat) { kind = 'bulat'; credited = left; }

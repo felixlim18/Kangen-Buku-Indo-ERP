@@ -23,6 +23,7 @@ import {
   FileText
 } from 'lucide-react';
 import { SalesOrder, Book } from '../../types';
+import { codBillOf, dpOf, payMethodText } from '../../lib/dp';
 import { formatDiscount, formatNTD } from '../../lib/decimal-utils';
 import { discountLines } from '../../lib/promo';
 import { nominalNote } from '../../lib/receivables';
@@ -174,7 +175,7 @@ export const SalesOrderDetailDrawer: React.FC<SalesOrderDetailDrawerProps> = ({
   const phoneFormatted = order.phoneNumber?.trim() || '–';
   const logisticsFormatted = getEffectiveOrderLogistics(order, availableLogistics, '–');
   const pickupDetailsFormatted = order.pickupDetails?.trim() || '–';
-  const paymentMethodFormatted = unbilledText(order) || order.paymentMethod?.trim() || '–';
+  const paymentMethodFormatted = unbilledText(order) || payMethodText(order) || '–';
   const platformOrderFormatted = order.platformOrder?.trim() || '–';
   const sumberCampaignFormatted = order.orderType?.trim() || '–';
   const orderNumberFormatted = order.orderNumber?.trim() || '–';
@@ -607,6 +608,9 @@ export const SalesOrderDetailDrawer: React.FC<SalesOrderDetailDrawerProps> = ({
                   {formatNTD(order.totalPrice)}
                 </span>
               </div>
+              {dpOf(order) > 0 && [['Transfer di Muka', dpOf(order)], ['Dibayar COD', codBillOf(order)]].map(([k, v]) => (
+                <div key={k} className="flex items-center justify-between"><span className="text-neutral-500">{k}</span><span className="font-mono font-semibold text-neutral-800 dark:text-neutral-200">{formatNTD(v as number)}</span></div>
+              ))}
               {!!order.discountNote && <p className="text-neutral-500 dark:text-neutral-400">{order.discountNote}</p>}
               {nominalNote(order) && <p className="text-neutral-500 dark:text-neutral-400">{nominalNote(order)}</p>}
             </div>

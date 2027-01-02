@@ -6,7 +6,7 @@ import { ACC, ACC_KAS, journalId, journalRef, keepDraft, plain, rateFor, readDay
 import type { Kas } from '../lib/bank-kas';
 import { toLocalDateStr } from '../lib/date-utils';
 import { ntExact, rpText } from '../lib/expense-list';
-import { fromSalesOrder, isBalanced, isOwing, leftOf, PAY_REF, planReceive, receiveLines, ROUNDING, statusText, type Cash, type ReceivePlan, type TransferOrder } from '../lib/transfer-income';
+import { agreedRp, fromSalesOrder, isBalanced, isOwing, leftOf, PAY_REF, planReceive, receiveLines, ROUNDING, statusText, type Cash, type ReceivePlan, type TransferOrder } from '../lib/transfer-income';
 import type { SalesOrder } from '../types';
 
 const MAX_ORDERS = 50;
@@ -37,11 +37,11 @@ export async function prepareReceive(a: any): Promise<string> {
     if (rows.some((r) => r.id === t.id)) throw new Error(`Order "${code}" ditulis dua kali.`);
     if (typeof n !== 'number' || !Number.isFinite(n) || n <= 0) throw new Error(`Berapa uang yang masuk untuk ${t.code}? Sisa tagihannya ${ntExact(left)}. Tanyakan, jangan menebak.`);
     if (tooFine(n, kas === 'idr' ? 1 : 100)) throw new Error(kas === 'idr' ? 'Rupiah harus angka bulat.' : 'NT$ paling banyak dua angka di belakang koma.');
-    const plan = planReceive({ left, cash: cashCode(kas), value: n, rate: kurs, mode: w.anggap_lunas === true ? 'beban' : 'tagih' });
+    const plan = planReceive({ left, cash: cashCode(kas), value: n, rate: kurs, mode: w.anggap_lunas === true ? 'beban' : 'tagih', agreed: agreedRp(t) });
     if (!(plan.cashCents > 0)) throw new Error('Jumlahnya terlalu kecil.');
     rows.push({ id: t.id, code: t.code, name: t.name, paid: t.paid, total: t.total, status: t.status, plan });
     const gap = ntExact(Math.abs(plan.gap));
-    lines.push(`${t.code}, ${t.name}, sisa ${ntExact(left)}${t.paid ? ` (sudah masuk ${ntExact(t.paid)})` : ''}: masuk ${inText(kas, plan)}. ${plan.leftAfter ? `MASIH KURANG ${ntExact(plan.leftAfter)}, tetap ditagih.` : 'LUNAS.'}${
+    lines.push(`${t.code}, ${t.name}, sisa ${ntExact(left)}${t.paid ? ` (sudah masuk ${ntExact(t.paid)})` : ''}: masuk ${inText(kas, plan)}. ${plan.leftAfter ? `MASIH KURANG ${ntExact(plan.leftAfter)}, tetap ditagih.` : t.dp ? `LUNAS untuk transfer di mukanya, sisa ${ntExact(t.cod)} dibayar COD.` : 'LUNAS.'}${
       plan.kind === 'lebih' ? ` PERINGATAN: lebih ${gap} dari tagihan, dicatat ke Beban Lain-lain sebagai pengurang. Tanyakan apakah jumlahnya benar.` : plan.kind === 'kurang' && plan.gap ? ` Kurangnya ${gap} dicatat ke Beban Lain-lain.` : plan.gap ? ` Selisih pembulatan ${gap} ke Beban Lain-lain.` : ''}`);
   }
   const total = rows.reduce((n, r) => n + (kas === 'idr' ? r.plan.rp : r.plan.cashCents), 0);
@@ -62,14 +62,14 @@ export async function receiveJob(d: ReceiveDraft): Promise<Job> {
     run: async (tx) => {
       const snaps = await tx.getAll(...refs);
       snaps.forEach((s, i) => {
-        const o = s.data(), r = d.rows[i];
-        if (!o || (o.amountPaid || 0) !== r.paid || (o.totalPrice || 0) !== r.total || !isOwing(fromSalesOrder({ ...o, id: s.id } as SalesOrder))) throw new Error(`Order ${r.code} berubah sejak draft dibuat. Buat draftnya lagi.`);
+        const o = s.data(), r = d.rows[i], t = o && fromSalesOrder({ ...o, id: s.id } as SalesOrder);
+        if (!t || t.paid !== r.paid || t.total !== r.total || !isOwing(t)) throw new Error(`Order ${r.code} berubah sejak draft dibuat. Buat draftnya lagi.`);
       });
       return (now) => d.rows.forEach((r, i) => {
         const description = `${r.code} - Pendapatan Diterima di Muka${r.plan.leftAfter > 0 ? ' (Sebagian)' : r.paid > 0 ? ' (Sisa)' : ''}`;
         tx.set(journalRef(ids[i]), { id: ids[i], date, description, refType: PAY_REF, refId: r.id, isAuto: true, createdAt: now, createdVia: VIA, lines: all_[i], ...(d.kas === 'idr' ? { exchangeRate: d.kurs } : {}), ...(d.catatan ? { transferNote: d.catatan } : {}) });
         tx.set(flows[i], { id: flows[i].id, date, ledger: d.kas === 'idr' ? 'IDR' : 'NTD', direction: 'inflow', amount: d.kas === 'idr' ? r.plan.rp : r.plan.cashCents, notes: description, category: 'operating', accountCode: cash, refId: r.id, journalId: ids[i] });
-        tx.update(refs[i], payFields(r.paid + r.plan.credited, r.total, now));
+        tx.update(refs[i], payFields(r.paid + r.plan.credited, snaps[i].data()?.totalPrice || 0, now));
       });
     },
   };

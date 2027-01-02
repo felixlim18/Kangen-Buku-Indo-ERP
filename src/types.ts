@@ -176,6 +176,9 @@ export interface SalesOrder {
   paymentStatus?: 'paid' | 'unpaid' | 'partial';
   isUnpaid?: boolean;
   amountPaid?: number; // cents
+  dpCents?: number;           // Transfer + COD: yang ditransfer di muka (sen). paymentMethod-nya 'COD', sisanya ditagih waktu paket diambil (lib/dp.ts)
+  dpRp?: number;              // rupiah yang disepakati untuk DP itu, kalau dibayar dalam rupiah
+  dpApplied?: number | null;  // DP yang dipakai waktu Selesai (sen); amountPaid sesudahnya juga memuat pelunasan COD
   paymentTermsDays?: 30 | 60 | 90; // Umur piutang, hanya relevan untuk paymentMethod COD
   /** Nominal yang diubah dari Piutang Usaha; selisihnya sudah masuk `discount` dan `totalPrice` */
   nominalChanges?: { id: string; date: string; from: number; to: number; note: string; by: string; at?: any }[];

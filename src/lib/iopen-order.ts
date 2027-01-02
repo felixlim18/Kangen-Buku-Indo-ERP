@@ -2,6 +2,7 @@
 // di toko iOPEN Mall sendiri (mall.iopenmall.tw/050497) lewat extension KBI, lalu 訂單編號 diisi ke SO.
 // Modul ini murni (tanpa Firebase) supaya aturan data bisa diuji: scripts/test-iopen-order.ts.
 
+import { dpOf, isUpfrontUnpaid } from './dp';
 import { isIncomplete } from './order-data';
 import { billedOnParent, isUnbilled } from './wrong-ship';
 
@@ -14,7 +15,7 @@ export interface IopenOrderStore {
 
 export interface IopenOrderRequest {
   soCode: string;
-  /** NT$ utuh = subtotal - diskon */
+  /** NT$ utuh = subtotal - diskon - DP */
   amount: number;
   name: string;
   phone: string;
@@ -57,6 +58,7 @@ export const isIopenOrderCandidate = (o: any): boolean =>
   o.buyerType === 'langsung' &&
   logisticsKey(o.pickupLogistics) === '7eleven' &&
   o.paymentMethod === 'COD' &&
+  !isUpfrontUnpaid(o) && // Transfer + COD: order dibuat sesudah DP masuk, jadi sisa yang ditagih sudah pasti
   !String(o.orderNumber ?? '').trim() &&
   (!o.status || o.status === 'draft') &&
   !o.isDraft;
@@ -71,6 +73,7 @@ export const iopenOrderBlockReason = (o: any): string | null => {
   if (logisticsKey(o.pickupLogistics) !== '7eleven') return 'Pengiriman bukan 7-Eleven';
   if (billedOnParent(o)) return 'Nilainya NT$ 0, ditagih di SO induk';
   if (o.paymentMethod !== 'COD') return 'Pembayaran bukan COD';
+  if (isUpfrontUnpaid(o)) return 'Transfer di mukanya belum diterima';
   if (o.status && o.status !== 'draft') return 'Status SO bukan Pending';
   if (o.isDraft) return 'SO masih Draft, simpan dulu jadi Pending';
   if (isIncomplete(o)) return 'Lengkapi datanya dulu';
@@ -130,10 +133,10 @@ export const iopenStore = (raw: unknown): IopenOrderStore => {
   return store;
 };
 
-/** Total yang dibayar customer (NT$ utuh) = subtotal - diskon, keduanya dalam sen. */
+/** Yang dibayar customer di toko (NT$ utuh) = subtotal - diskon - DP yang sudah ditransfer, semuanya dalam sen. */
 export const iopenAmount = (o: any): number => {
-  const cents = Math.round(Number(o.subtotal || 0) - Number(o.discount || 0));
-  if (cents <= 0) throw new Error('Total (subtotal - diskon) harus lebih dari 0');
+  const cents = Math.round(Number(o.subtotal || 0) - Number(o.discount || 0) - dpOf(o));
+  if (cents <= 0) throw new Error(dpOf(o) ? 'Sisa COD (total - transfer di muka) harus lebih dari 0' : 'Total (subtotal - diskon) harus lebih dari 0');
   if (cents % 100 !== 0) throw new Error(`Total bukan angka NT$ bulat: ${cents / 100}`);
   return cents / 100;
 };

@@ -153,7 +153,7 @@ await test('batalkan pembayaran dan pinjaman: sama dengan layar ERP', async () =
 
 // ===================================================================== Transfer pembeli
 const order = (id: string, n: number, total: number, x: any = {}) => both(`salesOrders/${id}`, (T) => ({ orderCode: `#S2612280${String(n).padStart(2, '0')}`, orderDate: noon(T, first), customerName: `Pembeli ${n}`, paymentMethod: 'Transfer', paymentStatus: 'unpaid', isUnpaid: true, status: 'draft', isDraft: false, totalPrice: total, amountPaid: 0, items: [{ bookId: 'k', bookName: 'Buku', qty: 1 }], phoneNumber: '0911222333', ...x }));
-await order('t1', 1, 85000); await order('t2', 2, 65000); await order('t3', 3, 47000); await order('t4', 4, 30500); await order('t5', 5, 103000, { status: 'packed' }); await order('t6', 6, 20000);
+await order('t1', 1, 85000); await order('t2', 2, 65000); await order('t3', 3, 47000); await order('t4', 4, 30500); await order('t5', 5, 103000, { status: 'packed' }); await order('t6', 6, 20000); await order('t7', 7, 100000, { paymentMethod: 'COD', dpCents: 50000 }); // Transfer + COD
 await order('x1', 11, 100, { paymentMethod: 'COD' }); await order('x2', 12, 100, { status: 'completed' }); await order('x3', 13, 100, { status: 'cancelled' }); await order('x4', 14, 100, { paymentStatus: 'paid', amountPaid: 100, isUnpaid: false });
 const uiReceive = async (list: [string, number, any?][], o: any) => receiveTransfers(await Promise.all(list.map(async ([id, value, mode]) => { const t = fromSalesOrder({ ...(await uiGet(`salesOrders/${id}`)), id }); return { t, plan: planReceive({ left: leftOf(t), cash: o.cash, value, rate: 500, mode: mode || 'tagih' }) }; })), { date: today, rate: 500, closedPeriods: [], ...o });
 const made: string[] = [];
@@ -165,6 +165,7 @@ await test('transfer pembeli: pas, kurang, lebih, Rupiah dibulatkan, dan banyak 
     [{ masuk_ke: 'IDR', order: [{ kode: 'S261228005', jumlah: 510000 }] }, [['t5', 510000]], { cash: '1102' }, /MASIH KURANG/],
     [{ masuk_ke: 'IDR', order: [{ kode: 'S261228004', jumlah: 155000 }] }, [['t4', 155000]], { cash: '1102' }, /LUNAS\. Selisih pembulatan NT\$ 5 /],
     [{ masuk_ke: 'NTD', order: [{ kode: 'S261228006', jumlah: 250 }] }, [['t6', 250]], { cash: '1101' }, /PERINGATAN: lebih NT\$ 50 dari tagihan/],
+    [{ masuk_ke: 'NTD', order: [{ kode: 'S261228007', jumlah: 500 }] }, [['t7', 500]], { cash: '1101' }, /sisa NT\$ 500: masuk NT\$ 500\. LUNAS untuk transfer di mukanya, sisa NT\$ 500 dibayar COD/],
   ] as any[]) {
     const s = await save('siapkan_transfer', mine); assert.match(s.draft, re); assert.doesNotMatch(s.draft + s.saved, /0911222/); made.push(...JU(s.saved)); await uiReceive(list, o); await sameAll('salesOrders', 'cashFlow'); await sameAll('journalEntries');
   }

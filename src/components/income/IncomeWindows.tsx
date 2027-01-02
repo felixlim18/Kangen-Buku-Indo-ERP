@@ -7,7 +7,7 @@ import { db } from '../../lib/firebase';
 import { toLocalDateStr } from '../../lib/date-utils';
 import { formatInputWithCommas } from '../../lib/decimal-utils';
 import {
-  cashName, dayText, fromJournal, isBalanced, leftOf, liveIns, ntd, num, PAY_REF, parseAmount, planReceive, readPaste, receiveLines, reverseLines,
+  agreedRp, cashName, dayText, fromJournal, isBalanced, leftOf, liveIns, ntd, num, PAY_REF, parseAmount, planReceive, readPaste, receiveLines, reverseLines,
   roundedRp, billRp, rupiah, statusText, type Cash, type Line, type Mode, type Payment, type TransferOrder,
 } from '../../lib/transfer-income';
 import { deletePayment, moveToOrder, receiveTransfers, refundOrder } from '../../lib/transfer-posting';
@@ -99,37 +99,39 @@ const DateField: React.FC<{ label: string; value: string; onChange: (v: string) 
 const afterText = (t: TransferOrder, leftAfter: number) => {
   // Hanya order Pending (bukan draft) yang ada di grup Menunggu transfer; order lain cukup disebut kurangnya
   if (leftAfter > 0) return `Masih kurang ${ntd(leftAfter)}.${t.status === 'draft' && !t.unconfirmed ? ' Order tetap di Menunggu transfer sampai lunas.' : ''}`;
-  if (t.status === 'draft' && t.unconfirmed) return 'Order lunas. Masih draft, perlu dikonfirmasi.';
-  if (t.status === 'draft' || t.status === 'confirmed') return 'Order lunas. Kalau stoknya ada, order pindah ke Siap dikemas.';
-  return 'Order lunas.';
+  const ok = t.dp ? `Transfernya lunas, sisa ${ntd(t.cod)} dibayar COD.` : 'Order lunas.';
+  if (t.status === 'draft' && t.unconfirmed) return `${ok} Masih draft, perlu dikonfirmasi.`;
+  if (t.status === 'draft' || t.status === 'confirmed') return `${ok} Kalau stoknya ada, order pindah ke Siap dikemas.`;
+  return ok;
 };
 
 // ===== Terima transfer =====
 export const ReceiveWindow: React.FC<{ t: TransferOrder; env: IncomeEnv; cash?: Cash; onDone: Done; onClose: () => void; after?: (leftAfter: number) => string | undefined }> = ({ t, env, cash: cash0, onDone, onClose, after }) => {
-  const first: Cash = cash0 || '1101';
+  const agreed = agreedRp(t), first: Cash = cash0 || (agreed ? '1102' : '1101');
   const left = leftOf(t);
   const [cash, setCash] = useState<Cash>(first);
-  const fill = (c: Cash) => (c === '1102' ? roundedRp(left, env.rate).toLocaleString('en-US') : num(left));
+  const fill = (c: Cash) => (c === '1102' ? (agreed || roundedRp(left, env.rate)).toLocaleString('en-US') : num(left));
   const [text, setText] = useState(() => fill(first));
   const [mode, setMode] = useState<Mode>('tagih');
   const [date, setDate] = useState(toLocalDateStr());
   const [note, setNote] = useState('');
   const idr = cash === '1102', value = parseAmount(text);
-  const plan = planReceive({ left, cash, value, rate: env.rate, mode });
+  const plan = planReceive({ left, cash, value, rate: env.rate, mode, agreed });
   const lines = plan.cashCents > 0 ? receiveLines(plan, cash) : [];
   const pick = (c: Cash) => { setCash(c); setText(fill(c)); setMode('tagih'); };
   const badge = plan.kind === 'empty' ? '' : plan.kind === 'pas' || plan.kind === 'bulat' ? 'Lunas' : plan.kind === 'kurang' ? `Kurang ${num(left - plan.cashCents)}` : `Lebih ${num(plan.cashCents - left)}`;
   const bill = billRp(left, env.rate);
+  const why = agreed && plan.rp === agreed ? 'karena pembulatan dan perubahan kurs' : 'karena pembulatan', lunas = t.dp ? 'Transfer di mukanya' : 'Order';
   const info = plan.kind === 'bulat' && plan.gap
     ? (plan.gap > 0
-      ? `Kurang ${rupiah(bill - plan.rp)} (${ntd(plan.gap)}) karena pembulatan, otomatis dicatat ke Beban Lain-lain (5500). Order dianggap lunas.`
-      : `Lebih ${rupiah(plan.rp - bill)} (${ntd(-plan.gap)}) karena pembulatan, dicatat ke Beban Lain-lain (5500) sebagai pengurang. Order lunas.`)
-    : plan.kind === 'lebih' ? `Lebihnya ${ntd(-plan.gap)} dicatat ke Beban Lain-lain (5500) sebagai pengurang. Order lunas.`
+      ? `Kurang ${rupiah(bill - plan.rp)} (${ntd(plan.gap)}) ${why}, otomatis dicatat ke Beban Lain-lain (5500). ${lunas} dianggap lunas.`
+      : `Lebih ${rupiah(plan.rp - bill)} (${ntd(-plan.gap)}) ${why}, dicatat ke Beban Lain-lain (5500) sebagai pengurang. ${lunas} lunas.`)
+    : plan.kind === 'lebih' ? `Lebihnya ${ntd(-plan.gap)} dicatat ke Beban Lain-lain (5500) sebagai pengurang. ${lunas} lunas.${t.dp ? ' Kalau kelebihannya mau memotong COD, ubah dulu jumlah transfernya di Edit order.' : ''}`
     : plan.kind === 'pas' && idr && plan.gap ? `Selisih sen ${num(Math.abs(plan.gap))} dicatat ke Beban Lain-lain (5500).` : '';
   return (
     <Win
       title="Terima transfer" button={plan.cashCents > 0 ? `Terima ${idr ? rupiah(plan.rp) : ntd(plan.cashCents)}` : 'Terima transfer'} disabled={!(plan.cashCents > 0)}
-      sub={`${t.name}, ${t.code}, sisa ${ntd(left)}${t.paid ? ` (sudah masuk ${num(t.paid)})` : ''}`}
+      sub={`${t.name}, ${t.code}, ${t.dp ? 'transfer di muka' : 'sisa'} ${ntd(left)}${t.paid ? ` (sudah masuk ${num(t.paid)})` : ''}${t.dp ? `, COD ${ntd(t.cod)}` : ''}`}
       onClose={onClose}
       onSubmit={async () => {
         const [jid] = await receiveTransfers([{ t, plan }], { date, cash, rate: env.rate, note, closedPeriods: env.closed });
@@ -146,8 +148,8 @@ export const ReceiveWindow: React.FC<{ t: TransferOrder; env: IncomeEnv; cash?: 
           </span>
         </label>
         <div className="kbi-ar-pills kbi-ar-quick">
-          <button type="button" aria-pressed={text === fill(cash)} onClick={() => setText(fill(cash))}>{idr ? `Dibulatkan ${rupiah(roundedRp(left, env.rate))}` : `Pas ${ntd(left)}`}</button>
-          {idr && <span className="kbi-sd-sub kbi-sd-num">Kurs hari ini Rp {env.rate.toLocaleString('en-US')} per NT$ 1 · tagihan {rupiah(bill)}, dibulatkan ke bawah per Rp 5.000</span>}
+          <button type="button" aria-pressed={text === fill(cash)} onClick={() => setText(fill(cash))}>{idr ? `${agreed ? 'Sesuai kesepakatan' : 'Dibulatkan'} ${rupiah(agreed || roundedRp(left, env.rate))}` : `Pas ${ntd(left)}`}</button>
+          {idr && <span className="kbi-sd-sub kbi-sd-num">Kurs hari ini Rp {env.rate.toLocaleString('en-US')} per NT$ 1 · {ntd(left)} = {rupiah(bill)}{agreed ? '' : ', dibulatkan ke bawah per Rp 5.000'}</span>}
         </div>
       </div>
       {plan.needMode && (
@@ -180,9 +182,9 @@ export const BulkWindow: React.FC<{ owing: TransferOrder[]; env: IncomeEnv; onDo
   const [found, setFound] = useState('');
   const [q, setQ] = useState('');
   const idr = cash === '1102';
-  const fill = (t: TransferOrder) => (idr ? roundedRp(leftOf(t), env.rate).toLocaleString('en-US') : num(leftOf(t)));
+  const fill = (t: TransferOrder) => (idr ? (agreedRp(t) || roundedRp(leftOf(t), env.rate)).toLocaleString('en-US') : num(leftOf(t)));
   const rows: Row[] = list.map((t) => ({ t, on: !!sel[t.id], text: vals[t.id] ?? fill(t) }));
-  const plans = rows.map((r) => ({ r, plan: planReceive({ left: leftOf(r.t), cash, value: parseAmount(r.text), rate: env.rate, mode: 'tagih' }) }));
+  const plans = rows.map((r) => ({ r, plan: planReceive({ left: leftOf(r.t), cash, value: parseAmount(r.text), rate: env.rate, mode: 'tagih', agreed: agreedRp(r.t) }) }));
   const good = plans.filter(({ r, plan }) => r.on && plan.cashCents > 0 && plan.kind !== 'lebih');
   const sum = good.reduce((a, { plan }) => a + (idr ? plan.rp : plan.cashCents), 0);
   const match = (text: string) => {
@@ -229,7 +231,7 @@ export const BulkWindow: React.FC<{ owing: TransferOrder[]; env: IncomeEnv; onDo
           return (
             <div role="row" key={r.t.id} data-on={r.on || undefined}>
               <span role="cell"><input type="checkbox" aria-label={`Pilih ${r.t.name}`} checked={r.on} onChange={() => setSel({ ...sel, [r.t.id]: !r.on })} /></span>
-              <span role="cell"><b className="kbi-sd-cut">{r.t.name}</b><span className="kbi-sd-sub kbi-sd-num kbi-sd-cut">{r.t.code} · {r.t.channel}</span></span>
+              <span role="cell"><b className="kbi-sd-cut">{r.t.name}</b><span className="kbi-sd-sub kbi-sd-num kbi-sd-cut">{r.t.code} · {r.t.dp ? `transfer di muka, COD ${num(r.t.cod)}` : r.t.channel}</span></span>
               <span role="cell" className="kbi-sd-num">{ntd(leftOf(r.t))}</span>
               <span role="cell"><input className="kbi-sd-in kbi-sd-num" inputMode="decimal" aria-label={`Uang masuk ${r.t.name}`} disabled={!r.on} value={r.text} onChange={(e) => setVals({ ...vals, [r.t.id]: formatInputWithCommas(e.target.value.replace(/-/g, '')) })} /></span>
               <span role="cell" className="kbi-sd-num" data-tone={tone}>{res}</span>
@@ -319,7 +321,7 @@ export const RefundWindow: React.FC<{
             </>
           )}
           {how === 'pindah' && (
-            <Picks label={`Pindah ke SO milik ${t.name}`} value={to} onPick={setTo} options={targets.map((o) => [o.id, `${o.code} · tagihan ${ntd(o.total)}`, `${o.books.join(', ')} · sisa ${ntd(leftOf(o))}`] as [string, string, string])} />
+            <Picks label={`Pindah ke SO milik ${t.name}`} value={to} onPick={setTo} options={targets.map((o) => [o.id, `${o.code} · ${o.dp ? 'transfer di muka' : 'tagihan'} ${ntd(o.total)}`, `${o.books.join(', ')} · sisa ${ntd(leftOf(o))}`] as [string, string, string])} />
           )}
           {over && <p className="kbi-sd-err" role="alert">Uangnya lebih besar dari sisa tagihan SO tujuan. Tambah bukunya dulu di SO itu, atau kembalikan uangnya.</p>}
           <div className="kbi-sd-field">

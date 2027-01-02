@@ -1,6 +1,7 @@
 // Layar Penerimaan Transfer: Perlu diterima, Sudah diterima (belum selesai), dan Riwayat uang masuk (khusus owner).
 // Di HP rinciannya satu halaman penuh. Data dan jendelanya dipegang IncomeTab.
 import React, { useMemo, useState } from 'react';
+import { payMethodText } from '../../lib/dp';
 import { sidePanel } from '../../lib/side-panel';
 import { createPortal } from 'react-dom';
 import { ChevronLeft, ListPlus, Search, X } from 'lucide-react';
@@ -45,9 +46,10 @@ const Detail: React.FC<{ t: TransferOrder; pays: Payment[]; p: IncomeScreenProps
   useModalEsc(p.mobile, close);
   const left = leftOf(t), owing = isOwing(t), zero = t.total <= 0, bills = t.order.extraBills || [], waiting = bills.filter((b) => b.status === 'open' && b.kind === 'extra');
   const big = !t.billed ? ntd(waiting.reduce((a, b) => a + b.cents, 0)) : t.status === 'cancelled' ? 'Dibatalkan' : owing ? ntd(left) : zero ? 'NT$ 0' : 'Lunas';
-  const status = !t.billed ? (waiting.length ? 'Tambahan bayar belum masuk' : 'Tidak ada tambahan yang ditunggu') : t.status === 'cancelled' ? (t.order as any).refundNote || 'Order dibatalkan' : owing ? (t.paid ? 'Sisa yang belum masuk' : 'Belum ada transfer masuk') : zero ? 'Total order NT$ 0, periksa ordernya' : 'Transfer sudah diterima semua';
-  const rows: [string, string, boolean?][] = !t.billed ? [[`Total order ${t.order.paymentMethod || ''}, tidak berubah`, ntd(t.total), true]] : [
-    ['Tagihan', ntd(t.total), true], ['Sudah diterima', t.paid ? `− ${ntd(t.paid)}` : 'NT$ 0'], ['Sisa', ntd(owing ? left : 0), true],
+  const status = !t.billed ? (waiting.length ? 'Tambahan bayar belum masuk' : 'Tidak ada tambahan yang ditunggu') : t.status === 'cancelled' ? (t.order as any).refundNote || 'Order dibatalkan' : owing ? (t.paid ? 'Sisa yang belum masuk' : 'Belum ada transfer masuk') : zero ? 'Total order NT$ 0, periksa ordernya' : t.dp ? `Transfer di muka sudah diterima, sisa ${ntd(t.cod)} dibayar COD` : 'Transfer sudah diterima semua';
+  const rows: [string, string, boolean?][] = !t.billed ? [[`Total order ${payMethodText(t.order)}, tidak berubah`, ntd(t.total), true]] : [
+    ...(t.dp ? [['Total order', ntd(t.dp + t.cod)], ['Dibayar COD', `− ${ntd(t.cod)}`]] as [string, string][] : []),
+    [t.dp ? 'Transfer di muka' : 'Tagihan', ntd(t.total), true], ['Sudah diterima', t.paid ? `− ${ntd(t.paid)}` : 'NT$ 0'], ['Sisa', ntd(owing ? left : 0), true],
   ];
   const history = [...pays].sort((a, b) => (b.date + b.createdMs).localeCompare(a.date + a.createdMs));
   const body = (
@@ -172,7 +174,7 @@ export const IncomeScreen: React.FC<IncomeScreenProps> = (p) => {
           key: t.id, t, act: !['returned'].includes(t.status) ? { label: 'Terima transfer', run: () => p.onReceive(t) } : undefined,
           cells: [
             { a: t.channel, b: t.via, wide: true },
-            { a: ntd(t.total), b: t.paid ? `sudah ${num(t.paid)}` : '', right: true, wide: true },
+            { a: ntd(t.total), b: [t.dp && `COD ${num(t.cod)}`, t.paid && `sudah ${num(t.paid)}`].filter(Boolean).join(', '), right: true, wide: true },
             { a: ntd(leftOf(t)), right: true, strong: true },
             { a: statusText(t), b: d === 0 ? 'Order hari ini' : `Order ${d} hari lalu`, tone: d >= 14 ? 'red' : d > 3 ? 'amber' : undefined },
           ],

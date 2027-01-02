@@ -2,6 +2,7 @@
 // Modul ini murni (tanpa Firebase dan React): scripts/test-order-detail.ts.
 import type { SalesOrder } from '../types';
 import { AUTO_SHIP_LABELS } from './auto-ship';
+import { DP_LABEL, dpOf } from './dp';
 import { isIopenManualCandidate } from './iopen-order';
 import { ageDays, getOrderDateMs, getShippedDateMs, getTimestampMs, isShippingDateFuture, shortDate } from './order-dates';
 import { getKemasItems, getOrderResi, getResiSource, isMarketplaceOrder, isPendingOrder, isResellerOrder, type MissingBook } from './sales-queue';
@@ -233,7 +234,7 @@ export const detailFacts = (o: SalesOrder, { courier, unpaidTransfer, bankAccoun
         copyable('Nomor order', text(o.orderNumber)),
         ...[iopenFact(o)].filter((f): f is DetailFact => !!f),
         copyable('Nama akun', text(o.customerName) ? account : '', false),
-        { label: 'Bayar', value: isKu(o) ? 'Tidak ditagih, kirim ulang' : unbilledText(o) ? unbilledText(o) : o.paymentMethod === 'Transfer' ? (unpaidTransfer ? 'Transfer, belum lunas' : 'Transfer, lunas') : text(o.paymentMethod), tone: unpaidTransfer ? 'amber' : undefined },
+        { label: 'Bayar', value: isKu(o) ? 'Tidak ditagih, kirim ulang' : unbilledText(o) ? unbilledText(o) : o.paymentMethod === 'Transfer' ? (unpaidTransfer ? 'Transfer, belum lunas' : 'Transfer, lunas') : dpOf(o) ? `${DP_LABEL}, ${unpaidTransfer ? 'transfernya belum lunas' : 'transfernya sudah masuk'}` : text(o.paymentMethod), tone: unpaidTransfer ? 'amber' : undefined },
         { label: 'Platform order', value: text(o.platformOrder) },
         { label: 'Campaign', value: text(o.orderType) },
         ...tail,

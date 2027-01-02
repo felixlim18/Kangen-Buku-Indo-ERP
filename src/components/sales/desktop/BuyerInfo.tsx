@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { createPortal } from 'react-dom';
 import { Info, X } from 'lucide-react';
 import type { SalesOrder } from '../../../types';
+import { codBillOf, dpOf } from '../../../lib/dp';
 import { formatNTDShort } from '../../../lib/decimal-utils';
 import { isMarketplaceOrder } from '../../../lib/order-detail';
 import { displayName } from '../../../lib/sales-row-view';
@@ -48,7 +49,7 @@ const Card: React.FC<CardProps & { anchor: HTMLElement; onClose: () => void }> =
   const facts: { label: string; value: string; num?: boolean; copy?: boolean; note?: string }[] = [
     { label: 'Nama', value: displayName(o), copy: true },
     { label: 'Telepon', value: (o.phoneNumber || '').trim(), num: true, copy: true },
-    ...(canViewAmount ? [{ label: 'Total belanja', value: formatNTDShort(total + fee), num: true, note: fee ? `Masuk ${formatNTDShort(total)} sesudah biaya platform` : '' }] : []),
+    ...(canViewAmount ? [{ label: 'Total belanja', value: formatNTDShort(total + fee), num: true, note: [dpOf(o) ? `COD ${formatNTDShort(codBillOf(o))}, sisanya ditransfer` : '', fee ? `Masuk ${formatNTDShort(total)} sesudah biaya platform` : ''].filter(Boolean).join('. ') }] : []),
     { label: 'Alamat', value: (o.pickupDetails || '').trim(), copy: true },
   ];
 

@@ -20,6 +20,7 @@ import {
 } from '../../../lib/sales-queue';
 import { displayCode, displayName, shownItems, type ActionKey, type FactField, type Row } from '../../../lib/sales-row-view';
 import { getResolvedPlatform } from '../../../lib/shipping-order';
+import { codBillOf, dpOf } from '../../../lib/dp';
 import { findSameOrderNumber } from '../../../lib/order-form';
 import { logSoWith } from '../../../lib/so-activity';
 // Sebelum komponennya: OrderWindows.css menimpa sebagian aturan dasar di sini
@@ -132,7 +133,7 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
     if (!isPendingOrder(o) || stock !== 'ready') return undefined;
     if (left > 0) return `Masih kurang ${formatNTDShort(left)}. Order tetap di Menunggu transfer sampai lunas.`;
     const g = placeAfterPayment(o, orders, { stockOf, isUnpaidTransfer: isUnpaidTransferOrder });
-    return `Order lunas, pindah ke ${GROUPS[g].title}.`;
+    return `${dpOf(o) ? 'Transfer di mukanya' : 'Order'} lunas, pindah ke ${GROUPS[g].title}.`;
   };
   // Order yang mau dikemas memakai buku milik order lebih awal: satu order (Kemas) atau beberapa (Kemas semua)
   const [overtake, setOvertake] = useState<{ items: OvertakeItem[]; safe: SalesOrder[]; all: boolean } | null>(null);
@@ -333,7 +334,7 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
     setAsk({
       title: one ? `Kirim order ${displayName(one)}?` : `Kirim ${list.length} order?`,
       body: one
-        ? `${[courierOf(one), `resi ${getOrderResi(one)}`].filter(Boolean).join(', ')}. ${today}`
+        ? `${[courierOf(one), `resi ${getOrderResi(one)}`].filter(Boolean).join(', ')}. ${dpOf(one) && canViewAmount ? `Tagihan COD ${formatNTDShort(codBillOf(one))}. ` : ''}${today}`
         : `Semuanya sudah punya resi. ${today}${skipped ? ` ${skipped} order tidak ikut karena tanggal kirimnya belum tiba atau stoknya minus.` : ''}`,
       yes: one ? 'Kirim' : `Kirim ${list.length} order`,
       run: () => {

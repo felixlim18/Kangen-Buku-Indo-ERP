@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { createPortal } from 'react-dom';
 import { X, Eye, Undo2, Send, Copy, Save, Loader2, Check, ArrowUpDown, Zap, Printer, ChevronDown, Library } from 'lucide-react';
 import { SalesOrder } from '../types';
+import { codBillOf, dpOf, payMethodText } from '../lib/dp';
 import { confirmSalesOrderTransaction, isUnpaidTransferOrder } from '../lib/db-helpers';
 import { doc, updateDoc, Timestamp, getDoc, setDoc, getDocs, collection } from 'firebase/firestore';
 import { db } from '../lib/firebase';
@@ -1227,7 +1228,7 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
                               </span>
                               {/* Metode bayar - sama seperti daftar Sales Order (kosong = COD) */}
                               {(() => {
-                                const method = unbilledText(row.order) || row.order.paymentMethod || 'COD';
+                                const method = unbilledText(row.order) || payMethodText(row.order) || 'COD';
                                 const isTransfer = method === 'Transfer';
                                 const unpaid = isUnpaidTransferOrder(row.order);
                                 return (
@@ -1298,6 +1299,7 @@ export const BulkProcessModal: React.FC<BulkProcessModalProps> = ({
                                     <div className="flex flex-col">
                                       <span className="text-[9px] font-bold text-neutral-400 uppercase tracking-widest mb-0.5">Total</span>
                                       <span className="text-[11.5px] font-bold text-[#173a6b]">NT$ {((row.order.totalPrice || 0) / 100).toLocaleString()}</span>
+                                      {dpOf(row.order) > 0 && <span className="text-[10.5px] text-neutral-600">COD NT$ {(codBillOf(row.order) / 100).toLocaleString()}</span>}
                                     </div>
                                   )}
                                 </div>

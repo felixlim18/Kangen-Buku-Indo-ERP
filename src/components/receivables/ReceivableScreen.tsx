@@ -64,7 +64,7 @@ const Detail: React.FC<{ r: Receivable; p: ScreenProps }> = ({ r, p }) => {
   useModalEsc(mobile, close);
   const rows: [string, number, boolean?][] = r.source === 'manual'
     ? [['Jumlah piutang', r.total, true], ['Sudah diterima', -r.paid]]
-    : [['Harga buku', r.subtotal], ...(r.discount ? [['Diskon', -r.discount] as [string, number]] : []), ...(r.fee ? [['Biaya platform', -r.fee] as [string, number]] : []), ['Masuk ke rekening', r.total, true], ['Sudah diterima', -r.paid]];
+    : [['Harga buku', r.subtotal], ...(r.discount ? [['Diskon', -r.discount] as [string, number]] : []), ...(r.fee ? [['Biaya platform', -r.fee] as [string, number]] : []), ...(r.dp ? [['Sudah ditransfer di muka', -r.dp] as [string, number]] : []), ['Masuk ke rekening', r.total, true], ['Sudah diterima', -r.paid]];
   if (r.off) rows.push(['Tidak akan dibayar', -r.off]);
   rows.push(['Sisa', open ? left : 0, true]);
   const body = (

@@ -1,6 +1,7 @@
 // Kirim sebagian: buku yang belum bisa dikirim pindah ke SO baru, dan pembagiannya bisa dibatalkan.
 // Modul ini murni (tanpa Firebase dan React): scripts/test-split-order.ts. Yang menulis ke database ada di db-helpers.ts.
 import type { SalesOrder, SalesOrderItem } from '../types';
+import { dpOf } from './dp';
 import { getKemasItems, isMarketplaceOrder, isResellerOrder } from './sales-queue';
 
 export type SplitPricing = 'separate' | 'zero';
@@ -45,6 +46,7 @@ export const planSplit = (o: SalesOrder, bookIds: string[], pricing: SplitPricin
   if (moved.length === here.length) throw new Error('Minimal 1 buku tetap dikirim di order ini.');
 
   const separate = pricing === 'separate', cents = separate ? sum(moved) : 0, market = isMarketplaceOrder(o);
+  if (separate && dpOf(o) && (o.totalPrice || 0) - cents <= dpOf(o)) throw new Error('Sisa harga di order ini jadi lebih kecil dari transfer di mukanya. Ubah dulu jumlah transfernya di Edit order.');
   return {
     parent: {
       items: o.items.map((it) => (moved.includes(it) ? { ...it, markedTertinggal: true, markedRefund: true, splitTo: childId, ...(separate ? { tertinggalPriceMoved: true } : {}) } : it)),

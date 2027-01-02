@@ -19,6 +19,7 @@ import {
   Undo2
 } from 'lucide-react';
 import { SalesOrder, Book } from '../../types';
+import { codBillOf, dpOf, payMethodText } from '../../lib/dp';
 import { formatDiscount, formatNTD } from '../../lib/decimal-utils';
 import { getEffectiveOrderLogistics } from '../../lib/sales-logistics-utils';
 import { isIncomplete, missingData } from '../../lib/order-data';
@@ -309,7 +310,7 @@ export const SalesOrderMobileCard: React.FC<SalesOrderMobileCardProps> = React.m
 
             <span className="text-neutral-300 dark:text-neutral-700">•</span>
             <span className="font-semibold text-neutral-700 dark:text-neutral-300">
-              {unbilledText(order) || order.paymentMethod || 'COD'}
+              {unbilledText(order) || payMethodText(order) || 'COD'}
             </span>
 
             {effectiveLogistics && (
@@ -343,6 +344,7 @@ export const SalesOrderMobileCard: React.FC<SalesOrderMobileCardProps> = React.m
                 <div className="font-mono text-sm font-black text-brand-600 dark:text-brand-400">
                   {formatNTD(order.totalPrice)}
                 </div>
+                {dpOf(order) > 0 && <div className="text-[10px] text-neutral-500 dark:text-neutral-400">COD {formatNTD(codBillOf(order))}</div>}
                 {!!order.platformFee && (
                   <div className="text-[10px] text-amber-600">Pembeli bayar {formatNTD(order.totalPrice + order.platformFee)}</div>
                 )}

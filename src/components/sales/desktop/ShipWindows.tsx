@@ -3,6 +3,7 @@ import React, { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, ArrowRight, Check, Copy, GitFork, Loader2, ScanLine, Truck, X } from 'lucide-react';
 import type { SalesOrder, SalesOrderItem } from '../../../types';
+import { codBillOf, dpOf } from '../../../lib/dp';
 import { getKemasItems } from '../../../lib/sales-queue';
 import { displayCode, displayName } from '../../../lib/sales-row-view';
 import { formatNTDShort } from '../../../lib/decimal-utils';
@@ -39,7 +40,7 @@ export const ShipWindow: React.FC<{
   };
   const items = (order.items || []).filter((it) => !it.markedTertinggal && !it.markedRefund);
   const pcs = items.reduce((n, it) => n + (it.qty || 0), 0);
-  const cod = order.paymentMethod === 'COD';
+  const cod = order.paymentMethod === 'COD', dp = dpOf(order);
   const orderNo = (order.orderNumber || order.orderCode || order.id || '').replace(/^#+/, '');
   const locked = early || short.length > 0 || busy;
   return createPortal(
@@ -66,8 +67,8 @@ export const ShipWindow: React.FC<{
             {showAmount && (
               <div className="kbi-sd-ship__card">
                 <small>{cod ? 'Tagihan COD' : 'Total'}</small>
-                <b>{formatNTDShort(order.totalPrice || 0)}</b>
-                <span>{pcs} buku</span>
+                <b>{formatNTDShort(dp ? codBillOf(order) : order.totalPrice || 0)}</b>
+                <span>{dp ? `${formatNTDShort(dp)} sudah ditransfer, ` : ''}{pcs} buku</span>
               </div>
             )}
           </div>

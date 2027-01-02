@@ -74,6 +74,7 @@ import { PromoBox, type PromoBoxProps } from './promo/PromoBox';
 import { AskDialog } from './sales/desktop/parts';
 import { displayCode } from '../lib/sales-row-view';
 import { partnerCommission } from '../lib/order-form';
+import { codBillOf, DP_LABEL, dpDigits, dpOf, dpProblem, payMethodText, readDp, upfrontPaid } from '../lib/dp';
 import { ShipWindow, SplitWindow } from './sales/desktop/ShipWindows';
 import { OvertakeCheck, OvertakeWindow, type OvertakeEnv, type OvertakeItem } from './sales/OvertakeWindow';
 import { InvoiceFrame, ImportWindow } from './sales/desktop/SmallWindows';
@@ -792,6 +793,11 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
   const [platformOrder, setPlatformOrder] = useState<string>('Shopee');
   const [orderType, setOrderType] = useState<string>('');
   const [paymentMethod, setPaymentMethod] = useState<SalesOrder['paymentMethod']>('COD');
+  /** Transfer + COD: paymentMethod tetap 'COD', ditambah jumlah yang ditransfer di muka (lib/dp.ts) */
+  const [dpOn, setDpOn] = useState(false);
+  const [dpCur, setDpCur] = useState<'ntd' | 'rp'>('ntd');
+  const [dpText, setDpText] = useState('');
+  const payChoice: string = paymentMethod === 'COD' && dpOn ? 'DP' : paymentMethod;
   const [phoneNumber, setPhoneNumber] = useState('');
   const [pickupLogistics, setPickupLogistics] = useState<SalesOrder['pickupLogistics']>('');
   const [pickupDetails, setPickupDetails] = useState('');
@@ -825,8 +831,15 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
   const [showPaymentChangeConfirmModal, setShowPaymentChangeConfirmModal] = useState(false);
   const [pendingPaymentMethod, setPendingPaymentMethod] = useState<string | null>(null);
 
+  const pickPayment = (method: string) => {
+    setDpOn(method === 'DP');
+    setPaymentMethod((method === 'DP' ? 'COD' : method) as SalesOrder['paymentMethod']);
+  };
   const handlePaymentMethodChange = (newMethod: string) => {
-    if (newMethod === paymentMethod) return;
+    if (newMethod === payChoice) return;
+    if (newMethod === 'DP' && !dpText && editingOrder?.amountPaid) setDpText(String(Math.floor(editingOrder.amountPaid / 100)));
+    // COD dan Transfer + COD memakai platform yang sama, jadi platform dan nomor ordernya tidak dikosongkan
+    if (paymentMethod === 'COD' && newMethod !== 'Transfer') return setDpOn(newMethod === 'DP');
 
     const isPlatformFilled = Boolean(platformOrder && platformOrder.trim() !== '');
     const isOrderNoFilled = Boolean(orderNumber && orderNumber.trim() !== '');
@@ -835,13 +848,13 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
       setPendingPaymentMethod(newMethod);
       setShowPaymentChangeConfirmModal(true);
     } else {
-      setPaymentMethod(newMethod as any);
+      pickPayment(newMethod);
     }
   };
 
   const handleConfirmPaymentMethodChange = () => {
     if (pendingPaymentMethod) {
-      setPaymentMethod(pendingPaymentMethod as any);
+      pickPayment(pendingPaymentMethod);
       setPlatformOrder('');
       setOrderNumber('');
     }
@@ -1618,9 +1631,9 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
   }, [isSeedingDone]);
 
   // Fetch kurs resmi bulanan (cached di Firestore, auto-update tiap bulan) saat modal
-  // dibuka dan metode pembayaran Transfer.
+  // dibuka dan metode pembayaran Transfer atau Transfer + COD.
   useEffect(() => {
-    if (isNewOrderOpen && paymentMethod === 'Transfer') {
+    if (isNewOrderOpen && (paymentMethod === 'Transfer' || dpOn)) {
       let isMounted = true;
       fetchCurrentExchangeRate().then((rate) => {
         if (isMounted && rate && rate > 0) setExchangeRateTWDtoIDR(rate);
@@ -1629,7 +1642,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
         isMounted = false;
       };
     }
-  }, [isNewOrderOpen, paymentMethod]);
+  }, [isNewOrderOpen, paymentMethod, dpOn]);
 
   // Filter dynamic config results
   const resolvedOrderTypes = (orderTypes.length > 0 || isConfigInitialized) ? orderTypes : DEFAULT_ORDER_TYPES.map((name, idx) => ({ id: `default_type_${idx}`, name }));
@@ -1947,6 +1960,14 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
   const cartTotalPrice = Math.max(0, cartSubtotal - discountCents - platformFeeCents);
   /** Sisa kirim sebagian NT$ 0: metode bayarnya dikunci. Kalau diberi harga, terbuka lagi. */
   const isRestFree = !!editingOrder && billedOnParent({ ...editingOrder, totalPrice: cartTotalPrice });
+  /** Order Transfer + COD yang sudah diproses: cara bayar dan DP-nya terkunci, seperti harganya */
+  const isDpLocked = !!isLockedOrder && dpOf(editingOrder) > 0;
+  const dpPaid = editingOrder && editingOrder.status !== 'completed' ? editingOrder.amountPaid || 0 : 0;
+  const dp = readDp(dpText, dpCur, exchangeRateTWDtoIDR, editingOrder);
+  const dpIssue = buyerType === 'marketplace' || isResend || isRestFree || (isLockedOrder && payChoice === (dpOf(editingOrder) ? 'DP' : editingOrder?.paymentMethod)) ? ''
+    : dpProblem({ method: paymentMethod, on: dpOn, dp: dp.cents, total: cartTotalPrice, paid: dpPaid });
+  /** Yang dibayar pembeli waktu mengambil paket, menurut isian form */
+  const dpCodCents = codBillOf({ paymentMethod: 'COD', dpCents: dp.cents, totalPrice: cartTotalPrice, platformFee: platformFeeCents });
 
   // Business partner profit share percentage calculation
   const partnerSharePercent = parseFloat(partnerProfitPercent) || 0;
@@ -2039,9 +2060,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
           // Guard yang sama seperti tombol "Ya, Selesai & Berhasil" di modal - tanpa ini
           // Enter melewati pengecekan dan user cuma dapat alert error dari server.
           const targetOrder = orders.find(o => o.id === confirmingSelesaiOrderId);
-          const isTransfer = targetOrder?.paymentMethod === 'Transfer';
-          const transferAlreadyPaid = targetOrder?.paymentStatus === 'paid' || (targetOrder?.amountPaid || 0) >= (targetOrder?.totalPrice || 0) - 5;
-          if (isTransfer && !transferAlreadyPaid) return;
+          if (targetOrder && isUnpaidTransferOrder(targetOrder)) return;
           if (!(await promptDoubleConfirmation("Menyelesaikan Pembayaran dan Status Orderan"))) return;
           try {
             setIsSelesaiSubmitting(true);
@@ -2101,6 +2120,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
     platformChannel,
     orderType,
     paymentMethod,
+    dpOn, dpCur, dpText, exchangeRateTWDtoIDR,
     phoneNumber,
     pickupLogistics,
     pickupDetails,
@@ -2276,6 +2296,11 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
       }
     }
 
+    if (dpIssue) {
+      safeAlert(`${payChoice === 'DP' ? DP_LABEL : 'Cara bayar'}: ${dpIssue}.`);
+      return null;
+    }
+
     if (cartItems.length === 0) {
       safeAlert("Peringatan: Keranjang orderan masih kosong. Silakan cari dan tambahkan buku terlebih dahulu.");
       return null;
@@ -2301,7 +2326,11 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
       const finalPhone = isMarketplace ? '' : cleanPhone;
       const finalPickupLogistics = isMarketplace ? '' : (pickupLogistics || '');
       const finalPickupDetails = isMarketplace ? '' : (pickupDetails || '');
-      const finalPaymentMethod = isResend ? editingOrder!.paymentMethod || '' : isRestFree ? (isLockedOrder ? editingOrder!.paymentMethod || '' : 'Transfer') : isMarketplace ? '' : (paymentMethod || '');
+      const finalPaymentMethod = isDpLocked ? 'COD' : isResend ? editingOrder!.paymentMethod || '' : isRestFree ? (isLockedOrder ? editingOrder!.paymentMethod || '' : 'Transfer') : isMarketplace ? '' : (paymentMethod || '');
+      const withDp = finalPaymentMethod === 'COD' && dpOn && !isResend && !isRestFree;
+      const dpFields = withDp
+        ? { dpCents: dp.cents, dpRp: dp.rp || null, ...(dpPaid ? { paymentStatus: dpPaid >= cartTotalPrice - 5 ? 'paid' : 'partial' } : {}) }
+        : editingOrder?.dpCents ? { dpCents: null, dpRp: null } : {};
       const finalOrderType = isMarketplace ? '' : (orderType || '');
       const finalPlatformOrder = isMarketplace ? '' : (platformOrder || '');
       const finalPlatformChannel = isMarketplace ? (platformChannel || 'Shopee') : (platformChannel || '');
@@ -2382,6 +2411,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
           platformOrder: finalPlatformOrder,
           orderType: finalOrderType,
           paymentMethod: finalPaymentMethod,
+          ...dpFields,
           phoneNumber: finalPhone,
           pickupLogistics: finalPickupLogistics,
           pickupDetails: finalPickupDetails,
@@ -2446,6 +2476,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
           platformOrder: finalPlatformOrder,
           orderType: finalOrderType,
           paymentMethod: finalPaymentMethod,
+          ...dpFields,
           phoneNumber: finalPhone,
           pickupLogistics: finalPickupLogistics,
           pickupDetails: finalPickupDetails,
@@ -2523,6 +2554,9 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
     setPlatformOrder(pickPlatforms[0]?.name || 'Shopee');
     setOrderType('');
     setPaymentMethod('COD');
+    setDpOn(false);
+    setDpCur('ntd');
+    setDpText('');
     setPhoneNumber('');
     setPickupLogistics(pickLogistics[0]?.name || '');
     setPickupDetails('');
@@ -2610,7 +2644,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
         <div className="p-3 bg-neutral-50 rounded-lg border border-neutral-200">
           <p className="font-bold text-neutral-400 uppercase text-[10px] tracking-wider mb-1">Metode Pengiriman:</p>
           <p className="font-bold text-neutral-800">{order.pickupLogistics}</p>
-          <p className="mt-1">Metode Bayar: <strong className="uppercase">{unbilledText(order) || order.paymentMethod}</strong></p>
+          <p className="mt-1">Metode Bayar: <strong className="uppercase">{unbilledText(order) || payMethodText(order)}</strong></p>
           <p className="mt-1 text-neutral-600">Keterangan: {order.pickupDetails || '-'}</p>
         </div>
       </div>
@@ -2662,6 +2696,12 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
             <span>GRAND TOTAL (TWD):</span>
             <span className="font-numeric text-brand-600">{formatNTD(order.totalPrice)}</span>
           </div>
+          {dpOf(order) > 0 && (
+            <>
+              <div className="flex justify-between"><span className="text-neutral-600">Transfer di muka:</span><span className="font-numeric">{formatNTD(dpOf(order))}</span></div>
+              <div className="flex justify-between font-bold"><span className="text-neutral-600">Dibayar COD:</span><span className="font-numeric">{formatNTD(codBillOf(order))}</span></div>
+            </>
+          )}
         </div>
       )}
 
@@ -4357,7 +4397,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
         order.phoneNumber || '',
         order.platformChannel || '',
         order.orderType || '',
-        order.paymentMethod || '',
+        payMethodText(order),
         order.pickupLogistics || '',
         order.pickupDetails || '',
         (order.totalPrice || 0) / 100,
@@ -4395,6 +4435,9 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
     setPlatformOrder(order.platformOrder || (order.wrongShipOf || order.parentOrderId ? '' : 'Shopee'));
     setOrderType(order.orderType || '');
     setPaymentMethod(order.paymentMethod || 'COD');
+    setDpOn(dpOf(order) > 0);
+    setDpCur(dpOf(order) && order.dpRp ? 'rp' : 'ntd');
+    setDpText(dpOf(order) ? String(order.dpRp || Math.round(dpOf(order) / 100)) : '');
     setPhoneNumber(phoneDigits(order.phoneNumber).slice(0, 10));
     setPickupLogistics(order.pickupLogistics || (isIncomplete(order) ? '' : pickLogistics[0]?.name) || '');
     setPickupDetails(order.pickupDetails || '');
@@ -4661,7 +4704,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
     const phoneFormatted = o.phoneNumber?.trim() || '–';
     const logisticsFormatted = getEffectiveOrderLogistics(o, resolvedLogistics, '–');
     const pickupDetailsFormatted = o.pickupDetails?.trim() || '–';
-    const paymentMethodFormatted = unbilledText(o) || o.paymentMethod?.trim() || '–';
+    const paymentMethodFormatted = unbilledText(o) || payMethodText(o) || '–';
 
     const platformOrderFormatted = o.platformOrder?.trim() || '–';
     const sumberCampaignFormatted = o.orderType?.trim() || '–';
@@ -5078,6 +5121,12 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
                         <span className="k">{o.platformFee ? 'Masuk ke Rekening / Piutang' : 'Total Akhir (TWD)'}</span>
                         <span className="v n">{formatNTD(o.totalPrice)}</span>
                       </div>
+                      {dpOf(o) > 0 && (
+                        <>
+                          <div className="srow"><span className="k">Transfer di muka</span><span className="v n">{formatNTD(dpOf(o))}</span></div>
+                          <div className="srow"><span className="k">Dibayar COD</span><span className="v n">{formatNTD(codBillOf(o))}</span></div>
+                        </>
+                      )}
                     </>
                   ) : (
                     <div className="srow" style={{ color: '#9ca3af', fontStyle: 'italic' }}>
@@ -5436,7 +5485,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
     return {
       values: {
         buyerType, date: orderDateInput, customerName, customerPlatformName, phone: phoneNumber, channel: platformChannel,
-        partnerId: selectedPartner?.id || '', courier: pickupLogistics, payment: paymentMethod, store: pickupDetails, photo: addressPhotoUrl,
+        partnerId: selectedPartner?.id || '', courier: pickupLogistics, payment: payChoice, store: pickupDetails, photo: addressPhotoUrl,
         platform: platformOrder, orderNumber, askedDate: estimatedShippingDate, campaign: orderType, note: customerNote,
         confirmFirst: perluKonfirmasiSebelumKirim, items: promoItems,
       },
@@ -5459,7 +5508,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
           setAddressPhotoUrl(last.pickupDetails ? '' : last.addressPhotoUrl || '');
           if (filteredChannels.some(c => c.name === last.platformChannel)) setPlatformChannel(last.platformChannel!);
           if (availableLogistics.some(l => l.name === last.pickupLogistics)) setPickupLogistics(last.pickupLogistics);
-          if (last.paymentMethod) setPaymentMethod(last.paymentMethod);
+          if (last.paymentMethod) { setDpOn(false); setPaymentMethod(last.paymentMethod); }
           if (buyerType === 'reseller' && last.partnerId) pickPartner(last.partnerId);
         },
       },
@@ -5488,6 +5537,10 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
           // Total = subtotal - diskon - biaya platform, jadi biaya platform tidak ikut jadi diskon
           if (!isNaN(total)) setDiscountInput(String(Math.round(Math.max(0, (cartSubtotal - platformFeeCents - promoCents) / 100 - total) * 100) / 100));
         },
+      },
+      dp: {
+        cur: dpCur, text: dpText, cents: dp.cents, cod: dpCodCents, rate: exchangeRateTWDtoIDR, paid: dpPaid, issue: dpIssue, locked: isDpLocked, canPick: !isLockedOrder || isDpLocked,
+        setCur: (cur) => { setDpCur(cur); setDpText(''); }, setText: (t) => setDpText(dpDigits(t)),
       },
       lists: {
         channels: filteredChannels.map(c => c.name),
@@ -6498,6 +6551,12 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
                         <span className="text-xs font-bold text-neutral-600 dark:text-neutral-350 font-text">Total Tagihan</span>
                         <span className="font-numeric text-sm font-black text-[#2b5a9e]">{formatNTD(selectedOrderForProses.totalPrice)}</span>
                       </div>
+                      {dpOf(selectedOrderForProses) > 0 && (
+                        <div className="flex justify-between items-center">
+                          <span className="text-xs font-bold text-neutral-600 dark:text-neutral-350 font-text">Tagihan COD, sesudah transfer {formatNTD(dpOf(selectedOrderForProses))}</span>
+                          <span className="font-numeric text-sm font-black text-[#2b5a9e]">{formatNTD(codBillOf(selectedOrderForProses))}</span>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
@@ -6744,8 +6803,8 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
       {confirmingSelesaiOrderId && (() => {
         const targetOrder = orders.find(o => o.id === confirmingSelesaiOrderId);
         const isTransfer = targetOrder?.paymentMethod === 'Transfer';
-        const transferAlreadyPaid = targetOrder?.paymentStatus === 'paid' || (targetOrder?.amountPaid || 0) >= (targetOrder?.totalPrice || 0) - 5;
-        const blockedByUnpaidTransfer = isTransfer && !transferAlreadyPaid;
+        const blockedByUnpaidTransfer = !!targetOrder && isUnpaidTransferOrder(targetOrder);
+        const dpTaken = targetOrder && dpOf(targetOrder) ? upfrontPaid(targetOrder) : 0;
         if (isDesktopTier && targetOrder) {
           return (
             <CompleteWindow
@@ -6773,12 +6832,12 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
                 Konfirmasi status penyelesaian transaksi order ini.
               </p>
               <div className={`space-y-1 p-3 rounded-xl border text-xs ${blockedByUnpaidTransfer ? 'bg-red-50 dark:bg-red-950/20 border-red-200 dark:border-red-900 text-red-700 dark:text-red-400' : 'bg-neutral-50 dark:bg-neutral-950/40 border-neutral-100 dark:border-neutral-800 text-neutral-500'}`}>
-                {isTransfer ? (
+                {isTransfer || blockedByUnpaidTransfer ? (
                   blockedByUnpaidTransfer
-                    ? <span>Metode <b>Transfer</b>, tapi order ini <b>belum tercatat lunas</b>. Catat penerimaan transfer dulu lewat tab "Penerimaan Transfer (Income)" sebelum menyelesaikan order.</span>
+                    ? <span>Metode <b>{payMethodText(targetOrder!)}</b>, tapi transfernya <b>belum tercatat lunas</b>. Catat penerimaan transfer dulu lewat tab "Penerimaan Transfer (Income)" sebelum menyelesaikan order.</span>
                     : <span>Metode <b>Transfer</b> (sudah lunas) &rarr; jurnal Dr Pendapatan Diterima di Muka / Cr Revenue. Order tidak masuk Piutang Usaha.</span>
                 ) : (
-                  <span>Metode <b>COD</b> &rarr; order akan otomatis masuk <b>Piutang Usaha</b> (Dr Piutang Usaha / Cr Revenue).</span>
+                  dpTaken ? <span>Metode <b>{DP_LABEL}</b> &rarr; hanya sisanya{canViewAmount && <> <b>{formatNTD((targetOrder!.totalPrice || 0) - dpTaken)}</b></>} yang masuk <b>Piutang Usaha</b>. Transfer yang sudah diterima menjadi Revenue.</span> : <span>Metode <b>COD</b> &rarr; order akan otomatis masuk <b>Piutang Usaha</b> (Dr Piutang Usaha / Cr Revenue).</span>
                 )}
               </div>
               {!isTransfer && (
@@ -7178,16 +7237,38 @@ createPortal(
                   <div>
                     <label className="kbi-so-label">Metode Bayar</label>
                     <div className="kbi-so-select-wrap">
-                      <select className="kbi-so-ledger-input" disabled={isFormLockedForMetadata || isResend || isRestFree} value={isResend || isRestFree ? '' : paymentMethod} onChange={(e: any) => handlePaymentMethodChange(e.target.value)}>
+                      <select className="kbi-so-ledger-input" disabled={isFormLockedForMetadata || isResend || isRestFree || isDpLocked} value={isResend || isRestFree ? '' : payChoice} onChange={(e: any) => handlePaymentMethodChange(e.target.value)}>
                         {isResend && <option value="">Tidak ditagih, kirim ulang</option>}
                         {isRestFree && <option value="">Ditagih di SO induk</option>}
                         <option value="COD">COD</option>
                         <option value="Transfer">Transfer</option>
+                        {(!isLockedOrder || isDpLocked) && <option value="DP">{DP_LABEL}</option>}
                       </select>
                       <ChevronDown className="w-4 h-4 absolute right-3 top-1/2 -translate-y-1/2 text-neutral-400" />
                     </div>
                   </div>
                 </div>
+
+                {payChoice === 'DP' && !isResend && !isRestFree && (
+                  <div className="kbi-so-field-row" style={{ alignItems: 'start' }}>
+                    <div>
+                      <label className="kbi-so-label" htmlFor="kbi-so-dp">Ditransfer di Muka</label>
+                      <div className="flex gap-2">
+                        <select aria-label="Mata uang transfer" className="kbi-so-ledger-input" style={{ width: '5.5rem', flex: 'none' }} disabled={isDpLocked} value={dpCur} onChange={(e) => { setDpCur(e.target.value as 'ntd' | 'rp'); setDpText(''); }}>
+                          <option value="ntd">NT$</option>
+                          <option value="rp">Rp</option>
+                        </select>
+                        <input id="kbi-so-dp" className="kbi-so-ledger-input font-numeric" inputMode="numeric" autoComplete="off" disabled={isDpLocked} placeholder={dpCur === 'rp' ? '250,000' : '500'} value={dpText && Number(dpText).toLocaleString('en-US')} onChange={(e) => setDpText(dpDigits(e.target.value))} />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="kbi-so-label">Dibayar COD</label>
+                      <p className="text-sm font-bold text-neutral-800 dark:text-neutral-100 pt-2">{dp.cents > 0 && !dpIssue ? formatNTDShort(dpCodCents) : '–'}</p>
+                      {dpCur === 'rp' && dp.cents > 0 && <p className="text-[11px] text-neutral-500 dark:text-neutral-400">Transfernya dihitung {formatNTDShort(dp.cents)}</p>}
+                    </div>
+                  </div>
+                )}
+                {dpIssue && (dpText || payChoice !== 'DP') && <p className="text-xs text-red-600 dark:text-red-400" role="alert">{dpIssue}</p>}
 
                 <div className="kbi-so-field-row" style={{ alignItems: 'start' }}>
                   <div>
