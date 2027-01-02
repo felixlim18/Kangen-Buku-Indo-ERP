@@ -2,6 +2,7 @@
 // SalesTab (dipakai juga oleh form di HP); komponen ini memegang tampilan, pembeli lama, dan pemeriksaan sebelum simpan.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, Loader2, Minus, Plus, Search, X } from 'lucide-react';
+import { DP_LABEL } from '../../../lib/dp';
 import { isIncomplete } from '../../../lib/order-data';
 import { isKu, itemNote, billedOnParent, tagCode } from '../../../lib/wrong-ship';
 import type { Book, BusinessPartner, SalesOrder, SalesOrderItem } from '../../../types';
@@ -78,6 +79,16 @@ export interface OrderFormProps {
     setFee: (v: string) => void;
     setTotal: (v: string) => void;
   };
+  /** Transfer + COD: yang ditransfer di muka. Jumlahnya dalam sen, teksnya hanya angka */
+  dp: {
+    cur: 'ntd' | 'rp'; text: string; cents: number;
+    /** Sisa yang dibayar pembeli waktu mengambil paket */
+    cod: number;
+    rate: number; paid: number; issue: string; locked: boolean;
+    /** false = order COD atau Transfer yang sudah diproses tidak bisa dijadikan Transfer + COD lagi */
+    canPick: boolean;
+    setCur: (v: 'ntd' | 'rp') => void; setText: (v: string) => void;
+  };
   lists: {
     channels: string[];
     couriers: string[];
@@ -140,7 +151,7 @@ const Field: React.FC<{ id: string; label: string; error?: string; wide?: 2 | 3;
 );
 
 export const OrderForm: React.FC<OrderFormProps> = (props) => {
-  const { values: v, onChange: set, cart, money, lists, orders, books, editing, lock, stockReady, stockOf, controlOf, saving } = props;
+  const { values: v, onChange: set, cart, money, dp, lists, orders, books, editing, lock, stockReady, stockOf, controlOf, saving } = props;
   const market = v.buyerType === 'marketplace';
   const locked = lock === 'all';
   const processed = lock !== 'none';
@@ -160,7 +171,7 @@ export const OrderForm: React.FC<OrderFormProps> = (props) => {
   const olds = focus === 'buyer' && !editing && !filled ? findBuyers(buyers, v.customerName) : [];
   const key = market ? '' : buyerKey({ buyerType: v.buyerType, phoneNumber: v.phone, customerPlatformName: v.customerPlatformName, platformChannel: v.channel } as SalesOrder);
   const known = key ? buyers.find((b) => b.key === key) : undefined;
-  const notes = known && !processed ? buyerNotes(known, v.payment === 'COD', editing?.id) : [];
+  const notes = known && !processed ? buyerNotes(known, v.payment !== 'Transfer', editing?.id) : [];
   const usePast = (b: Buyer) => {
     set.buyer(b.last);
     setFilled(b);
@@ -181,9 +192,9 @@ export const OrderForm: React.FC<OrderFormProps> = (props) => {
   const draft = useMemo((): SalesOrder => ({
     ...(editing || {}), id: editing?.id || 'baru', orderCode: editing?.orderCode || '#S999999999', status: 'draft', isDraft: false, needsData: false,
     orderDate: { seconds: new Date(`${v.date || new Date().toISOString().slice(0, 10)}T12:00:00`).getTime() / 1000 },
-    buyerType: v.buyerType, paymentMethod: v.payment, pickupLogistics: v.courier, estimatedShippingDate: v.askedDate,
+    buyerType: v.buyerType, paymentMethod: v.payment === 'DP' ? 'COD' : v.payment, dpCents: v.payment === 'DP' ? dp.cents : 0, pickupLogistics: v.courier, estimatedShippingDate: v.askedDate,
     perluKonfirmasiSebelumKirim: v.confirmFirst, orderNumber: v.orderNumber, items: v.items, totalPrice: money.total,
-  } as SalesOrder), [editing, v.date, v.buyerType, v.payment, v.courier, v.askedDate, v.confirmFirst, v.orderNumber, v.items, money.total]);
+  } as SalesOrder), [editing, v.date, v.buyerType, v.payment, v.courier, v.askedDate, v.confirmFirst, v.orderNumber, v.items, money.total, dp.cents]);
   const outcome = useMemo((): Outcome | null => (stockReady && !processed && v.items.length ? orderOutcome(draft, orders, deps) : null), [draft, orders, deps, stockReady, processed, v.items.length]);
   const iopen = (!editing || incomplete) && willOrderIopen(draft, props.autoIopen);
   /** Kontrol Stok tanpa order ini sendiri */
@@ -201,7 +212,7 @@ export const OrderForm: React.FC<OrderFormProps> = (props) => {
   };
 
   // ===== Kelengkapan dan simpan =====
-  const problems = formProblems({ ...v, phoneNumber: v.phone, needsData: !processed && incomplete });
+  const problems = formProblems({ ...v, phoneNumber: v.phone, needsData: !processed && incomplete, dpIssue: noBill ? '' : dp.issue });
   const errorOf = (field: FieldKey) => (tried ? problems.find((p) => p.field === field)?.text : undefined);
   const twin = findSameOrderNumber(orders, v.orderNumber, editing?.id);
   const goTo = (field: FieldKey) => {
@@ -222,7 +233,7 @@ export const OrderForm: React.FC<OrderFormProps> = (props) => {
   };
 
   // Yang diketik sendiri. Platform dan kanal tidak ikut: keduanya bisa berubah sendiri mengikuti daftar di Pengaturan.
-  const typed = JSON.stringify([v.date, v.buyerType, v.customerName, v.customerPlatformName, v.phone, v.partnerId, v.courier, v.payment, v.store, v.photo.length, v.orderNumber, v.askedDate, v.campaign, v.note, v.confirmFirst, money.discountInput, money.promo.pick, v.items.map((it) => [it.bookId, it.qty, it.isFree])]);
+  const typed = JSON.stringify([v.date, v.buyerType, v.customerName, v.customerPlatformName, v.phone, v.partnerId, v.courier, v.payment, v.payment === 'DP' && [dp.cur, dp.text], v.store, v.photo.length, v.orderNumber, v.askedDate, v.campaign, v.note, v.confirmFirst, money.discountInput, money.promo.pick, v.items.map((it) => [it.bookId, it.qty, it.isFree])]);
   const atStart = useRef(typed);
   const hasContent = !!(v.customerName || v.customerPlatformName || v.phone || v.store || v.photo || v.orderNumber || v.note || v.items.length);
   const close = () => {
@@ -389,19 +400,38 @@ export const OrderForm: React.FC<OrderFormProps> = (props) => {
           {!market && (
             <section className="kbi-sd-sec" aria-label="Pengiriman dan pembayaran">
               <h3>Pengiriman dan pembayaran</h3>
-              <div className="kbi-sd-field" data-wide={2}>
+              <div className="kbi-sd-field" data-wide={3}>
                 <span className="kbi-sd-lab">Kirim lewat</span>
                 {couriers.length <= 4
                   ? <Segments id="kbi-sd-courier" label="Kirim lewat" options={couriers.map((c): [string, string] => [c, c])} value={v.courier} onPick={(c) => set.text('courier', c)} />
                   : <select id="kbi-sd-courier" className="kbi-sd-in" aria-label="Kirim lewat" value={v.courier} onChange={text('courier')}>{!v.courier && <option value="" />}{couriers.map((c) => <option key={c}>{c}</option>)}</select>}
                 {errorOf('courier') && <p className="kbi-sd-err">{errorOf('courier')}</p>}
               </div>
-              <div className="kbi-sd-field">
+              <div className="kbi-sd-field" data-wide={2}>
                 <span className="kbi-sd-lab">Bayar</span>
                 {noBill
                   ? <input className="kbi-sd-in" aria-label="Bayar" disabled value={noBill} title={resend ? undefined : `Sudah termasuk di ${tagCode(editing!.parentOrderCode)}`} />
-                  : <Segments label="Bayar" options={[['COD', 'COD'], ['Transfer', 'Transfer']]} value={v.payment} onPick={set.payment} />}
+                  : <fieldset disabled={dp.locked}><Segments id={v.payment === 'DP' ? undefined : 'kbi-sd-dp'} label="Bayar" options={[['COD', 'COD'], ['Transfer', 'Transfer'], ...(dp.canPick ? [['DP', DP_LABEL] as [string, string]] : [])]} value={v.payment} onPick={set.payment} /></fieldset>}
+                {v.payment !== 'DP' && !noBill && dp.issue && <p className="kbi-sd-err">{dp.issue}</p>}
               </div>
+              {v.payment === 'DP' && !noBill && (
+                <div className="kbi-sd-field kbi-sd-dp" data-wide={3}>
+                  <label htmlFor="kbi-sd-dp">Ditransfer di muka</label>
+                  <div>
+                    <fieldset disabled={dp.locked}><Segments label="Mata uang transfer" options={[['ntd', 'NT$'], ['rp', 'Rupiah']]} value={dp.cur} onPick={(c) => { dp.setCur(c as 'ntd' | 'rp'); document.getElementById('kbi-sd-dp')?.focus(); }} /></fieldset>
+                    <input
+                      id="kbi-sd-dp" className="kbi-sd-in kbi-sd-num" inputMode="numeric" autoComplete="off" disabled={dp.locked} placeholder={dp.cur === 'rp' ? '250,000' : '500'}
+                      value={dp.text && Number(dp.text).toLocaleString('en-US')} onChange={(e) => dp.setText(e.target.value)} {...bad('dp', 'kbi-sd-dp')}
+                    />
+                    <p className="kbi-sd-num">
+                      {dp.cents > 0 && !dp.issue ? <>Dibayar COD <b>{formatNTDShort(dp.cod)}</b></> : 'Sisanya dibayar COD'}
+                      {dp.cur === 'rp' && dp.cents > 0 && <span className="kbi-sd-sub">Transfernya dihitung {formatNTDShort(dp.cents)}{!dp.locked && `, kurs hari ini Rp ${dp.rate.toLocaleString('en-US')}`}</span>}
+                      {dp.paid > 0 && <span className="kbi-sd-sub">Sudah diterima {formatNTDShort(dp.paid)}</span>}
+                    </p>
+                  </div>
+                  {dp.issue && (tried || dp.text) && <p className="kbi-sd-err" id="kbi-sd-dp-err">{dp.issue}</p>}
+                </div>
+              )}
               <Field id="kbi-sd-store" label={store.label} wide={tall ? 3 : undefined} error={errorOf('store')}>
                 <textarea id="kbi-sd-store" className="kbi-sd-in" rows={tall ? 2 : 1} data-one-line={tall ? undefined : 'ya'} value={v.store} onChange={text('store')} placeholder={store.hint} {...bad('store', 'kbi-sd-store')} />
               </Field>

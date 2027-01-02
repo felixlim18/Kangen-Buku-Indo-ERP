@@ -126,15 +126,15 @@ export async function generateOrderCode(prefix: 'S' | 'P'): Promise<string> {
 
 export { getKodeFreightIn, getPoFreightCodes, getBookQtyInReceipt, getMovingAverageLandedCost } from './landed-cost';
 import { getMovingAverageLandedCost } from './landed-cost';
+import { isUpfrontUnpaid, splitOnComplete } from './dp';
 
 /**
- * Order Transfer dibayar di muka: belum boleh dikemas/diselesaikan sebelum
+ * Order Transfer dibayar di muka (Transfer + COD: DP-nya saja): belum boleh dikemas/diselesaikan sebelum
  * penerimaannya tercatat lunas di tab "Penerimaan Transfer (Income)".
  * Toleransi 5 sen sama seperti cek di completeSalesOrderTransaction.
  */
-export function isUnpaidTransferOrder(order: Pick<SalesOrder, 'paymentMethod' | 'paymentStatus' | 'amountPaid' | 'totalPrice'>): boolean {
-  if (order.paymentMethod !== 'Transfer') return false;
-  return order.paymentStatus !== 'paid' && (order.amountPaid || 0) < (order.totalPrice || 0) - 5;
+export function isUnpaidTransferOrder(order: Pick<SalesOrder, 'paymentMethod' | 'paymentStatus' | 'amountPaid' | 'totalPrice' | 'dpCents' | 'dpApplied'>): boolean {
+  return isUpfrontUnpaid(order);
 }
 
 /** SO sudah menerima pembayaran (lunas atau sebagian): opsi kirim sebagian "Harga dipisah" tidak boleh dipakai. */
@@ -176,7 +176,7 @@ export async function packSalesOrderTransaction(
       }
 
       if (isUnpaidTransferOrder(order)) {
-        throw new Error(`Order ${order.orderCode} metode Transfer belum tercatat lunas. Catat penerimaan transfer dulu lewat tab "Penerimaan Transfer" sebelum dikemas.`);
+        throw new Error(`Order ${order.orderCode} transfernya belum tercatat lunas. Catat penerimaan transfer dulu lewat tab "Penerimaan Transfer" sebelum dikemas.`);
       }
 
       if (order.estimatedShippingDate) {
@@ -576,6 +576,10 @@ export async function completeSalesOrderTransaction(
         }
       }
 
+      // Transfer + COD: DP sudah ada di 2110, jadi hanya sisanya yang menjadi piutang
+      const { dp, rest } = isUnpaid ? splitOnComplete(order) : { dp: 0, rest: 0 };
+      const owes = isUnpaid && (!dp || rest > 0);
+
       // Read inventory documents
       const invSnapsMap = new Map<string, { ref: any, snap: any }>();
       for (const item of order.items || []) {
@@ -654,7 +658,7 @@ export async function completeSalesOrderTransaction(
       // Prioritas: pilihan user di modal Selesai, lalu nilai lama di dokumen order.
       let dueDateStr: string | null = null;
       let appliedTermsDays: number | null = null;
-      if (isUnpaid) {
+      if (owes) {
         appliedTermsDays = paymentTermsDays || order.paymentTermsDays || 30;
         const dueDateObj = new Date();
         dueDateObj.setDate(dueDateObj.getDate() + appliedTermsDays);
@@ -667,9 +671,10 @@ export async function completeSalesOrderTransaction(
       // Update status to 'completed'
       transaction.update(orderRef, {
         status: 'completed',
-        paymentStatus: isUnpaid ? 'unpaid' : 'paid',
-        isUnpaid: isUnpaid,
-        amountPaid: isUnpaid ? 0 : order.totalPrice,
+        paymentStatus: owes ? 'unpaid' : 'paid',
+        isUnpaid: owes,
+        amountPaid: isUnpaid ? dp : order.totalPrice,
+        ...(dp ? { dpApplied: dp } : {}),
         dueDate: dueDateStr,
         paymentTermsDays: appliedTermsDays,
         completedAt: Timestamp.now(),
@@ -687,24 +692,26 @@ export async function completeSalesOrderTransaction(
       // Revenue diakui sebesar yang dibayar pembeli (totalPrice + biaya platform); biaya platform jadi beban 5330.
       // Contoh iOPEN: pembeli bayar 470, fee 38 -> D Piutang 432, D Biaya Platform 38, K Revenue 470.
       const platformFee = order.platformFee || 0;
-      const netToReceivable = order.totalPrice;
+      const netToReceivable = isUnpaid ? order.totalPrice - dp : order.totalPrice;
+      const dpLine = dp ? [{ account: 'Pendapatan Diterima di Muka', accountCode: '2110', debit: dp, credit: 0 }] : [];
+      const arLine = netToReceivable || !dp ? [{ account: 'Piutang Usaha', accountCode: '1110', debit: netToReceivable, credit: 0 }] : [];
       const buyerPaid = order.totalPrice + platformFee;
 
       if (isUnpaid) {
         // Option 1: Masuk Piutang
         if (platformFee > 0) {
           journalALines = [
-            { account: 'Piutang Usaha', accountCode: '1110', debit: netToReceivable, credit: 0 },
+            ...dpLine, ...arLine,
             { account: AUTO_ACCOUNTS.BEBAN_PLATFORM.name, accountCode: AUTO_ACCOUNTS.BEBAN_PLATFORM.code, debit: platformFee, credit: 0 },
             { account: 'Revenue', accountCode: '4100', debit: 0, credit: buyerPaid }
           ];
         } else {
           journalALines = [
-            { account: 'Piutang Usaha', accountCode: '1110', debit: order.totalPrice, credit: 0 },
+            ...dpLine, ...arLine,
             { account: 'Revenue', accountCode: '4100', debit: 0, credit: order.totalPrice }
           ];
         }
-        journalADesc = `Sales Order [${order.orderCode} - Barang Selesai (Piutang)]`;
+        journalADesc = `Sales Order [${order.orderCode} - Barang Selesai (${!dp ? 'Piutang' : rest ? 'Transfer + COD, sisa Piutang' : 'Lunas'})]`;
       } else {
         // Option 2: Sudah Dibayar
         if (platformFee > 0) {
@@ -1286,6 +1293,7 @@ export async function revertCompletedSalesOrderToShipped(
         paymentStatus: isUnbilled(order) ? 'paid' : keptPaid >= (order.totalPrice || 0) - 5 && keptPaid > 0 ? 'paid' : keptPaid > 0 ? 'partial' : 'unpaid',
         isUnpaid: false,
         amountPaid: keptPaid,
+        ...(order.dpApplied != null ? { dpApplied: null } : {}),
         completedAt: null,
         dueDate: null,
         updatedAt: Timestamp.now()

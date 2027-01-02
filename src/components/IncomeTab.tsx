@@ -23,6 +23,8 @@ export const IncomeTab: React.FC<{ setTab?: (tab: string) => void }> = ({ setTab
   const [orders, setOrders] = useState<TransferOrder[] | null>(null);
   // Order yang pernah salah kirim: uang selisihnya dicatat di sini, juga kalau ordernya COD
   const [wrongShipped, setWrongShipped] = useState<TransferOrder[]>([]);
+  // Transfer + COD: metodenya COD, tapi DP-nya diterima di sini
+  const [withDp, setWithDp] = useState<TransferOrder[] | null>(null);
   const [bill, setBill] = useState<WrongOpen | null>(null);
   const [payments, setPayments] = useState<Payment[]>([]);
   const [mobile, setMobile] = useState(() => window.innerWidth < 768);
@@ -37,6 +39,7 @@ export const IncomeTab: React.FC<{ setTab?: (tab: string) => void }> = ({ setTab
     const read = (s: QuerySnapshot) => s.docs.map((d) => fromSalesOrder({ ...(d.data() as SalesOrder), id: d.id }));
     const unsubs = [
       onSnapshot(query(collection(db, 'salesOrders'), where('paymentMethod', '==', 'Transfer')), (s) => setOrders(read(s)), failed('Sales Orders')),
+      onSnapshot(query(collection(db, 'salesOrders'), where('dpCents', '>', 0)), (s) => setWithDp(read(s).filter((t) => t.dp > 0)), failed('Transfer + COD')),
       onSnapshot(query(collection(db, 'salesOrders'), where('wrongShip.id', '>', '')), (s) => setWrongShipped(read(s).filter((t) => t.order.extraBills?.length)), failed('tambahan bayar')),
       onSnapshot(query(collection(db, 'journalEntries'), where('refType', 'in', [PAY_REF, REFUND_REF, EXTRA_PAY_REF, EXTRA_REFUND_REF])), (s) => setPayments(s.docs.map((d) => fromJournal(d.id, d.data())).filter((p): p is Payment => !!p)), failed('uang masuk')),
     ];
@@ -50,7 +53,7 @@ export const IncomeTab: React.FC<{ setTab?: (tab: string) => void }> = ({ setTab
     return () => clearTimeout(timer);
   }, [toast]);
 
-  const list = useMemo(() => { const seen = new Set((orders || []).map((t) => t.id)); return [...(orders || []), ...wrongShipped.filter((t) => !seen.has(t.id))]; }, [orders, wrongShipped]);
+  const list = useMemo(() => [...new Map([...wrongShipped, ...(withDp || []), ...(orders || [])].map((t) => [t.id, t])).values()], [orders, withDp, wrongShipped]);
   const owing = useMemo(() => list.filter(isOwing), [list]);
   // Staff hanya melihat yang perlu diterima dan yang belum selesai; riwayat (termasuk order Selesai) khusus owner
   const visiblePayments = owner ? payments : payments.filter((p) => { const t = list.find((o) => o.id === p.orderId); return !!t && !['completed', 'cancelled'].includes(t.status); });
@@ -60,7 +63,7 @@ export const IncomeTab: React.FC<{ setTab?: (tab: string) => void }> = ({ setTab
   return (
     <>
       <IncomeScreen
-        orders={list} payments={visiblePayments} loading={!orders} mobile={mobile} today={toLocalDateStr()} owner={owner} openId={openId}
+        orders={list} payments={visiblePayments} loading={!orders || !withDp} mobile={mobile} today={toLocalDateStr()} owner={owner} openId={openId}
         onOpen={setOpenId}
         onReceive={(t) => open({ kind: 'terima', t })}
         onBulk={() => open({ kind: 'banyak' })}

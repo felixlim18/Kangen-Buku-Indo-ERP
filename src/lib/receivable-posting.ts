@@ -94,12 +94,12 @@ export async function postEntries(list: { r: Receivable; entry: Entry }[], o: Po
       }
       tx.update(snap.ref, {
         paymentStatus: next.status, updatedAt: stamp,
-        ...(entry.pay ? { amountPaid: next.paid } : {}),
+        ...(entry.pay ? { amountPaid: next.paid + now.dp } : {}),
         ...(entry.off ? { writtenOff: next.off, writeOffNote: o.note?.trim() || null } : {}),
         ...(next.done ? { receivablePaidAt: at(entry.pay ? payDate : o.date) } : {}),
         ...(manual ? {} : { isUnpaid: !next.done, wasPiutang: true }),
-        ...(entry.fee ? { totalPrice: next.total, platformFee: next.fee } : {}),
-        ...(id.nominal ? { totalPrice: next.total, discount: next.discount, nominalChanges: arrayUnion({ id: id.nominal, date: o.date, from: now.total, to: entry.nominal, note: o.note?.trim() || '', by: o.by, at: stamp }) } : {}),
+        ...(entry.fee ? { totalPrice: next.total + now.dp, platformFee: next.fee } : {}),
+        ...(id.nominal ? { totalPrice: next.total + now.dp, discount: next.discount, nominalChanges: arrayUnion({ id: id.nominal, date: o.date, from: now.total, to: entry.nominal, note: o.note?.trim() || '', by: o.by, at: stamp }) } : {}),
       });
     });
   });
@@ -125,7 +125,7 @@ export async function undoEntry(r: Receivable, journalId: string, closedPeriods:
     const now = read(r, snap.data()), stamp = Timestamp.now();
     if (!journalId) {
       const next = afterUndo(now, { kind: 'pay', amount: ghost });
-      tx.update(snap.ref, { amountPaid: next.paid, paymentStatus: next.status, receivablePaidAt: null, updatedAt: stamp, ...(r.source === 'manual' ? {} : { isUnpaid: true, wasPiutang: true }) });
+      tx.update(snap.ref, { amountPaid: next.paid + now.dp, paymentStatus: next.status, receivablePaidAt: null, updatedAt: stamp, ...(r.source === 'manual' ? {} : { isUnpaid: true, wasPiutang: true }) });
       return;
     }
     const jRef = doc(db, 'journalEntries', journalId), jSnap = await tx.get(jRef);
@@ -150,10 +150,10 @@ export async function undoEntry(r: Receivable, journalId: string, closedPeriods:
     tx.delete(jRef);
     const done = next.status === 'paid' || next.status === 'written_off';
     tx.update(snap.ref, {
-      amountPaid: next.paid, writtenOff: next.off, paymentStatus: next.status, updatedAt: stamp,
+      amountPaid: next.paid + now.dp, writtenOff: next.off, paymentStatus: next.status, updatedAt: stamp,
       ...(done ? {} : { receivablePaidAt: null }),
       ...(r.source === 'manual' ? {} : { isUnpaid: !done, wasPiutang: true }),
-      ...(kind === 'nominal' ? { totalPrice: next.total, discount: next.discount, nominalChanges: (snap.data().nominalChanges || []).filter((c: any) => c.id !== journalId) } : {}),
+      ...(kind === 'nominal' ? { totalPrice: next.total + now.dp, discount: next.discount, nominalChanges: (snap.data().nominalChanges || []).filter((c: any) => c.id !== journalId) } : {}),
     });
   });
   logActivity({ action: 'DELETE', entityType: 'PIUTANG', entityId: r.id, code: r.source === 'manual' ? r.code : `#${r.code}`, details: `Catatan piutang dibatalkan (${journalId || 'pembayaran lama'}) · ${r.name}`, sensitive: true });

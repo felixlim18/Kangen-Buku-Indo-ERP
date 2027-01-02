@@ -8,7 +8,7 @@ import { commission, shareBasis } from './partner-commission';
 import { buildPendingQueue, isPendingOrder, type GroupKey, type MissingBook, type QueueDeps, type QueueEntry } from './sales-queue';
 
 export type BuyerType = 'langsung' | 'reseller' | 'marketplace';
-export type FieldKey = 'customerName' | 'customerPlatformName' | 'phoneNumber' | 'courier' | 'store' | 'books' | 'match';
+export type FieldKey = 'customerName' | 'customerPlatformName' | 'phoneNumber' | 'courier' | 'store' | 'dp' | 'books' | 'match';
 
 export interface Problem {
   field: FieldKey;
@@ -31,6 +31,8 @@ export interface FormValues {
   courier?: string;
   store?: string;
   photo?: string;
+  /** Yang salah di cara bayar Transfer + COD (dpProblem), atau '' */
+  dpIssue?: string;
 }
 
 /** Yang harus dibereskan sebelum disimpan, urut seperti di form. Aturannya sama dengan submitOrder di SalesTab. */
@@ -50,6 +52,7 @@ export const formProblems = (f: FormValues): Problem[] => {
     if (!(f.courier || '').trim()) list.push({ field: 'courier', short: 'kurir', text: 'Pilih kurirnya' });
     if (!(f.store || '').trim() && !f.photo) list.push({ field: 'store', short: 'toko tujuan', text: 'Isi toko atau alamatnya, atau pilih foto alamat' });
   }
+  if (personal && f.dpIssue) list.push({ field: 'dp', short: 'jumlah transfer', text: f.dpIssue });
   if (!f.items.length) list.push({ field: 'books', short: 'buku', text: 'Tambahkan minimal satu buku' });
   const unmatched = f.items.filter((it) => it.bookId === 'unknown').length;
   if (unmatched) list.push({ field: 'match', short: `${unmatched} buku belum cocok`, text: 'Cocokkan dengan katalog dulu', draftOk: true });

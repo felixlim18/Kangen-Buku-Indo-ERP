@@ -7,6 +7,7 @@ import {
   ageDays, getCancelledDateMs, getCompletedDateMs, getOrderDateMs, getPackedDateMs, getReturnedDateMs, getShippedDateMs,
   isShippingDateFuture, parseShippingDate,
 } from './order-dates';
+import { upfrontOf } from './dp';
 import { isIncomplete } from './order-data';
 import { isWaitingReturn } from './wrong-ship';
 
@@ -297,7 +298,7 @@ export const countStage = (groups: OrderGroups, stage: StageKey): number =>
 
 /** Ke grup mana order Pending ini pindah kalau transfernya lunas sekarang (untuk pesan setelah Terima). */
 export const placeAfterPayment = (order: SalesOrder, orders: SalesOrder[], deps: QueueDeps): GroupKey => {
-  const paid: SalesOrder = { ...order, paymentStatus: 'paid', amountPaid: order.totalPrice || 0 };
+  const paid: SalesOrder = { ...order, paymentStatus: 'paid', amountPaid: upfrontOf(order) };
   const queue = buildPendingQueue([...orders.filter((o) => o.id !== order.id), paid], deps);
   const groups = groupOrders([paid], queue);
   return ALL_GROUPS.find((g) => groups[g].length > 0) || 'wait';

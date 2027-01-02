@@ -3,6 +3,7 @@
 import React, { useId, useMemo, useRef, useState } from 'react';
 import { ArrowLeftRight, ChevronLeft, Loader2, Minus, Plus, X } from 'lucide-react';
 import type { Book, ExtraBill, SalesOrder, WrongShipChoice } from '../../../types';
+import { payMethodText } from '../../../lib/dp';
 import { isUnpaidTransferOrder } from '../../../lib/db-helpers';
 import { formatInputWithCommas, formatNTDShort } from '../../../lib/decimal-utils';
 import { getShippedDateMs, shortDate } from '../../../lib/order-dates';
@@ -176,7 +177,7 @@ export const WrongShipWindow: React.FC<{ order: SalesOrder; env: WrongEnv; onSav
         <span className="kbi-sd-act__icon" data-tone="amber" aria-hidden="true"><ArrowLeftRight size={18} /></span>
         <div>
           <h2 id={id}>Salah kirim</h2>
-          <p className="kbi-sd-num">{[displayName(o), displayCode(o), o.paymentMethod, `dikirim ${shortDate(getShippedDateMs(o))}`].filter(Boolean).join(', ')}</p>
+          <p className="kbi-sd-num">{[displayName(o), displayCode(o), payMethodText(o), `dikirim ${shortDate(getShippedDateMs(o))}`].filter(Boolean).join(', ')}</p>
         </div>
         <button type="button" className="kbi-sd-ghost kbi-ws-x" aria-label="Tutup" disabled={busy} onClick={onClose}><X size={18} /></button>
       </header>

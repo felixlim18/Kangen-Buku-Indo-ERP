@@ -1,6 +1,7 @@
 // Satu baris order di daftar kerja Sales Orders desktop. Isi teksnya dari sales-row-view.ts.
 import React from 'react';
 import { Loader2, MoreHorizontal, Pin, Printer } from 'lucide-react';
+import { upfrontLeft } from '../../../lib/dp';
 import { isUnpaidTransferOrder } from '../../../lib/db-helpers';
 
 /** Order transfer yang masih bisa menerima uang dari Sales Orders */
@@ -71,7 +72,7 @@ export const OrderRow: React.FC<OrderRowProps> = React.memo(({ row, view, search
         <span className="kbi-sd-cut">{t.courier}</span>
         {canTake && typeof busy !== 'string' ? (
           <button type="button" className="kbi-sd-paylink kbi-sd-num" disabled={!!busy} title="Terima transfer" onClick={stop(() => view.act('transfer', row))}>
-            Terima {formatNTDShort(Math.max(0, (order.totalPrice || 0) - (order.amountPaid || 0)))}
+            Terima {formatNTDShort(upfrontLeft(order))}
           </button>
         ) : (
           <span className="kbi-sd-sub kbi-sd-cut" data-tone={t.payTone} title={(order as any).iopenAutoOrder?.error || t.pay}>

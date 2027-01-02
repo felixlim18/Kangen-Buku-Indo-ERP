@@ -74,6 +74,11 @@ textarea.kbi-sd-in { height: auto; min-height: 42px; padding-block: 10px; line-h
 .kbi-sd-seg button[aria-pressed='true'] { background: var(--sd-card); color: var(--sd-tint-ink); font-weight: 600; box-shadow: 0 1px 3px rgba(40, 32, 12, .18); }
 .dark .kbi-sd-seg button[aria-pressed='true'] { background: var(--sd-line); }
 
+.kbi-sd-dp > div { display: flex; align-items: center; gap: 12px; }
+.kbi-sd-dp > div > fieldset { flex: none; }
+.kbi-sd-dp .kbi-sd-in { flex: 0 1 150px; width: 150px; text-align: right; }
+.kbi-sd-dp > div > p { min-width: 0; font-size: 14px; }
+
 .kbi-sd-picks { display: flex; flex-wrap: wrap; gap: 8px; }
 .kbi-sd-picks button {
   display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 13px;

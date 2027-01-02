@@ -16,6 +16,7 @@ import { Decimal } from 'decimal.js';
 import { getDb, getNextJournalId, Timestamp } from './firestore-admin';
 import { getPhysicalOnHandStockForBook } from '../lib/inventory-utils';
 import { getMovingAverageLandedCost } from '../lib/landed-cost';
+import { codBillOf, DP_LABEL, dpOf, isUpfrontUnpaid } from '../lib/dp';
 import { isIncomplete } from '../lib/order-data';
 import { billedOnParent, isSk, isUnbilled } from '../lib/wrong-ship';
 import { sanitizeResiNumber, detectLogisticsFromResi } from '../lib/sales-logistics-utils';
@@ -40,8 +41,7 @@ const fmtDate = (v: any) => {
 };
 
 // Sama dengan isUnpaidTransferOrder di db-helpers.ts (modul itu memakai SDK klien).
-const isUnpaidTransfer = (o: any) =>
-  o.paymentMethod === 'Transfer' && o.paymentStatus !== 'paid' && (o.amountPaid || 0) < (o.totalPrice || 0) - 5;
+const isUnpaidTransfer = (o: any) => isUpfrontUnpaid(o);
 
 // Sama dengan isShippingDateFuture di SalesTab.tsx, dibandingkan dengan tanggal Taipei.
 const isShipDateFuture = (s?: string) => {
@@ -124,7 +124,7 @@ const titleOf = (o: any) => isMarketplace(o)
   ? (o.platformChannel || o.platformOrder || 'Marketplace')
   : (o.customerName || o.customerPlatformName || 'Pembeli');
 const buyerOf = (o: any) => o.customerPlatformName || o.customerName || '';
-const payOf = (o: any) => isUnbilled(o) ? 'Tidak ditagih, kirim ulang' : billedOnParent(o) ? 'Tidak ditagih, sudah termasuk di SO induk' : `${o.paymentMethod || '-'} · ${fmtNTD(o.totalPrice || 0)}`;
+const payOf = (o: any) => isUnbilled(o) ? 'Tidak ditagih, kirim ulang' : billedOnParent(o) ? 'Tidak ditagih, sudah termasuk di SO induk' : dpOf(o) ? `${DP_LABEL} · ${fmtNTD(o.totalPrice || 0)}, COD ${fmtNTD(codBillOf(o))}` : `${o.paymentMethod || '-'} · ${fmtNTD(o.totalPrice || 0)}`;
 
 // LINE hanya bisa menampilkan gambar https (JPEG/PNG). Cover base64 lama & gambar default Unsplash dilewati.
 const coverUrl = (u: any) => (typeof u === 'string' && /^https:\/\//.test(u) && !u.includes('images.unsplash.com') ? u : '');

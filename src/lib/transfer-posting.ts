@@ -9,7 +9,7 @@ import { isPeriodClosed } from './period-closing-utils';
 import { logActivity } from './activity-logger';
 import { reverseSalesOrderTransaction, type CancelMoneyStep } from './db-helpers';
 import {
-  fromJournal, isBalanced, ntd, PAY_REF, REFUND_REF, receiveLines, reverseLines, rupiah, ROUNDING,
+  fromJournal, fromSalesOrder, isBalanced, ntd, PAY_REF, REFUND_REF, receiveLines, reverseLines, rupiah, ROUNDING,
   type Cash, type ReceivePlan, type TransferOrder,
 } from './transfer-income';
 
@@ -56,7 +56,9 @@ export async function receiveTransfers(items: ReceiveItem[], o: ReceiveOptions):
       if (['completed', 'cancelled', 'returned'].includes(data.status)) throw new Error(`${t.code} sudah ${data.status === 'completed' ? 'Selesai; terima pelunasannya di Piutang Usaha' : 'dibatalkan atau Return'}.`);
       const cur = data.amountPaid || 0;
       if (Math.abs(cur - t.paid) > ROUNDING) throw new Error(`${t.code} baru saja menerima pembayaran dari perangkat lain. Tutup jendela ini dan coba lagi.`);
-      if (cur + plan.credited > (data.totalPrice || 0) + 10) throw new Error(`${t.code}: sisa tagihannya hanya ${ntd(Math.max(0, (data.totalPrice || 0) - cur))}. Tidak dicatat.`);
+      // Transfer + COD: yang boleh masuk di sini hanya DP-nya, sisanya ditagih waktu paket diambil
+      const bill = fromSalesOrder({ ...(data as any), id: t.id }).total;
+      if (cur + plan.credited > bill + 10) throw new Error(`${t.code}: sisa tagihannya hanya ${ntd(Math.max(0, bill - cur))}. Tidak dicatat.`);
       const stamp = Timestamp.now();
       const desc = `${t.code} - Pendapatan Diterima di Muka${plan.leftAfter > 0 ? ' (Sebagian)' : cur > 0 ? ' (Sisa)' : ''}`;
       tx.set(doc(db, 'journalEntries', jid), {
@@ -205,7 +207,7 @@ export async function moveToOrder(t: TransferOrder, target: TransferOrder, o: { 
       const cur = (order as any).amountPaid || 0;
       if (Math.abs(cur - credited) > 10) throw new Error(`${t.code}: uang masuk tercatat ${ntd(credited)}, tapi order mencatat ${ntd(cur)}. Cek dulu di Jurnal Umum.`);
       const goalPaid = (goal.amountPaid || 0) + credited;
-      if (goalPaid > (goal.totalPrice || 0) + 10) throw new Error(`Uangnya (${ntd(credited)}) lebih besar dari sisa tagihan ${target.code}. Tambah bukunya dulu, atau kembalikan uangnya.`);
+      if (goalPaid > fromSalesOrder({ ...(goal as any), id: target.id }).total + 10) throw new Error(`Uangnya (${ntd(credited)}) lebih besar dari sisa tagihan ${target.code}. Tambah bukunya dulu, atau kembalikan uangnya.`);
       pays.forEach((d, i) => {
         // Keterangan diawali kode SO tujuan, supaya jurnal dan arus kas terbaca milik SO itu
         const description = `${String((d.data() as any).description || '').split(t.code).join(target.code)} (pindah dari ${t.code})`;

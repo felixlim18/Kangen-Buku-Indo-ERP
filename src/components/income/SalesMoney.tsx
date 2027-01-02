@@ -2,6 +2,7 @@
 // (kembalikan uang atau pindah ke SO lain). Kurs dan tutup buku baru dimuat saat jendelanya dibuka.
 import React, { useMemo } from 'react';
 import type { SalesOrder } from '../../types';
+import { dpOf } from '../../lib/dp';
 import { fromSalesOrder } from '../../lib/transfer-income';
 import { ReceiveWindow, RefundWindow } from './IncomeWindows';
 import { useIncomeEnv } from './useIncomeEnv';
@@ -13,7 +14,7 @@ export const SalesMoney: React.FC<{
 }> = ({ kind, order, orders, onDone, onClose, after }) => {
   const env = useIncomeEnv();
   const t = useMemo(() => fromSalesOrder(order), [order]);
-  const others = useMemo(() => (kind === 'batal' ? orders.filter((o) => o.paymentMethod === 'Transfer').map(fromSalesOrder) : []), [kind, orders]);
+  const others = useMemo(() => (kind === 'batal' ? orders.filter((o) => o.paymentMethod === 'Transfer' || dpOf(o) > 0).map(fromSalesOrder) : []), [kind, orders]);
   if (!env.ready) return null;
   return kind === 'terima'
     ? <ReceiveWindow t={t} env={env} onDone={onDone} onClose={onClose} after={after} />

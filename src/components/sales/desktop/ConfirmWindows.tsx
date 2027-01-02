@@ -2,6 +2,7 @@
 import React from 'react';
 import { Check, Loader2, MessageCircleQuestion, Package, RotateCcw, Trash2, Undo2 } from 'lucide-react';
 import type { SalesOrder } from '../../../types';
+import { dpOf, payMethodText, upfrontPaid } from '../../../lib/dp';
 import { displayCode, revertEffects } from '../../../lib/sales-row-view';
 import { unbilledText } from '../../../lib/wrong-ship';
 import { formatNTDShort } from '../../../lib/decimal-utils';
@@ -13,7 +14,7 @@ const lineOf = (o: SalesOrder, courier: string): string => {
   const items = o.items || [];
   const first = items[0]?.bookName || 'Tanpa judul';
   const more = items.length > 1 ? ` +${items.length - 1} judul` : '';
-  return [displayCode(o), `${first}${more}`, [courier, unbilledText(o).toLowerCase().replace('so induk', 'SO induk') || o.paymentMethod].filter(Boolean).join(' ')].filter(Boolean).join(' · ');
+  return [displayCode(o), `${first}${more}`, [courier, unbilledText(o).toLowerCase().replace('so induk', 'SO induk') || payMethodText(o)].filter(Boolean).join(' ')].filter(Boolean).join(' · ');
 };
 
 const BtnLabel: React.FC<{ busy: boolean; children: React.ReactNode }> = ({ busy, children }) => (
@@ -47,9 +48,9 @@ export const CompleteWindow: React.FC<{
     order={order} line={lineOf(order, courier)} amount={showAmount ? formatNTDShort(order.totalPrice || 0) : undefined} coverOf={() => cover} busy={busy} onClose={onClose}
     foot={<Foot busy={busy} onClose={onClose} onConfirm={onConfirm} label="Tandai selesai" cls="kbi-sd-btn--green" locked={blockedByUnpaidTransfer} />}
   >
-    {order.paymentMethod !== 'Transfer' && (
+    {order.paymentMethod !== 'Transfer' && !blockedByUnpaidTransfer && (
       <>
-        <h3 className="kbi-sd-act__label">Masuk Piutang Usaha, jatuh tempo</h3>
+        <h3 className="kbi-sd-act__label">{dpOf(order) ? `Sisa COD${showAmount ? ` ${formatNTDShort((order.totalPrice || 0) - upfrontPaid(order))}` : ''} masuk` : 'Masuk'} Piutang Usaha, jatuh tempo</h3>
         <div className="kbi-sd-pills">
           {([30, 60, 90] as const).map((d) => (
             <button key={d} type="button" className="kbi-sd-pill" aria-pressed={days === d} onClick={() => setDays(d)}>{d} hari</button>

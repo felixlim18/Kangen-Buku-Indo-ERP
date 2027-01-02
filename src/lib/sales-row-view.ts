@@ -3,6 +3,7 @@
 import type { SalesOrder } from '../types';
 import { AUTO_SHIP_LABELS } from './auto-ship';
 import { formatNTDShort } from './decimal-utils';
+import { DP_LABEL, dpOf, upfrontLeft, upfrontPaid } from './dp';
 import { isIopenManualCandidate } from './iopen-order';
 import {
   ageDays, getCancelledDateMs, getCompletedDateMs, getOrderDateMs, getPackedDateMs, getReturnedDateMs, getShippedDateMs,
@@ -181,10 +182,10 @@ const iopenText = (o: SalesOrder): string => {
 };
 
 const payment = (o: SalesOrder, unpaid: boolean): string => unbilledText(o) || (
-  o.paymentMethod === 'Transfer' ? (unpaid ? 'Belum lunas' : 'Transfer lunas') : o.paymentMethod || '');
+  o.paymentMethod === 'Transfer' ? (unpaid ? 'Belum lunas' : 'Transfer lunas') : dpOf(o) ? (unpaid ? 'Belum ditransfer' : DP_LABEL) : o.paymentMethod || '');
 
-/** Sisa tagihan Transfer, dalam sen */
-const leftToPay = (o: SalesOrder): number => Math.max(0, (o.totalPrice || 0) - (o.amountPaid || 0));
+/** Sisa yang harus ditransfer, dalam sen (Transfer + COD: sisa DP-nya) */
+const leftToPay = (o: SalesOrder): number => upfrontLeft(o);
 
 export interface RowOptions {
   /** Nama kurir dari getEffectiveOrderLogistics */
@@ -242,7 +243,7 @@ export const rowText = ({ order: o, group, entry }: Row, { courier, unpaidTransf
     }
     case 'transfer': {
       const paid = o.amountPaid || 0;
-      info = paid <= 0 ? 'Belum dibayar' : canViewAmount ? `Dibayar ${formatNTDShort(paid)}, sisa ${formatNTDShort(leftToPay(o))}` : 'Dibayar sebagian';
+      info = paid <= 0 ? (dpOf(o) ? 'Belum ditransfer' : 'Belum dibayar') : canViewAmount ? `Dibayar ${formatNTDShort(paid)}, sisa ${formatNTDShort(leftToPay(o))}` : 'Dibayar sebagian';
       infoTone = 'amber';
       // Alasan yang menunggu sesudah lunas, supaya tidak kaget saat order pindah ke Tertahan
       const also = entry?.hold && entry.hold !== 'transfer' ? holdText(o, entry, now) : '';
@@ -446,8 +447,8 @@ export const revertTarget = (o: SalesOrder): string => {
   }
 };
 
-/** Order transfer yang sudah menerima uang: tidak boleh dihapus, batalnya lewat jendela Kembalikan uang */
-export const hasTransferMoney = (o: SalesOrder): boolean => o.paymentMethod === 'Transfer' && (o.amountPaid || 0) > 0;
+/** Order yang sudah menerima transfer (termasuk DP Transfer + COD) dan belum Selesai: tidak boleh dihapus, batalnya lewat jendela Kembalikan uang */
+export const hasTransferMoney = (o: SalesOrder): boolean => (o.paymentMethod === 'Transfer' || dpOf(o) > 0) && upfrontPaid(o) > 0;
 
 /** Order di baris Proses Massal seperti sekarang di database: baris yang berhasil dikirim dari jendela itu sudah Dikirim. */
 export const bulkRowOrder = (o: SalesOrder, shippedHere: boolean): SalesOrder => (shippedHere ? { ...o, status: 'shipped' } : o);

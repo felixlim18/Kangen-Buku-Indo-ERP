@@ -2,6 +2,7 @@
 import React, { useMemo } from 'react';
 import { Loader2, X } from 'lucide-react';
 import type { SalesOrder } from '../../../types';
+import { codBillOf, dpOf } from '../../../lib/dp';
 import { isUnpaidTransferOrder } from '../../../lib/db-helpers';
 import { formatDiscount, formatNTDShort } from '../../../lib/decimal-utils';
 import { discountLines } from '../../../lib/promo';
@@ -140,7 +141,9 @@ export const OrderDetail: React.FC<OrderDetailProps> = (props) => {
                     <div><span>Biaya platform</span><span>−{formatNTDShort(o.platformFee)}</span></div>
                   </>
                 )}
-                <div className="is-total"><span>{o.platformFee ? 'Masuk ke rekening' : !market && o.paymentMethod === 'COD' ? 'Total COD' : 'Total'}</span><span>{formatNTDShort(o.totalPrice || 0)}</span></div>
+                <div className="is-total"><span>{o.platformFee ? 'Masuk ke rekening' : !market && o.paymentMethod === 'COD' && !dpOf(o) ? 'Total COD' : 'Total'}</span><span>{formatNTDShort(o.totalPrice || 0)}</span></div>
+                {dpOf(o) > 0 && <div><span>Transfer di muka</span><span>{formatNTDShort(dpOf(o))}</span></div>}
+                {dpOf(o) > 0 && <div><span>Dibayar COD</span><span>{formatNTDShort(codBillOf(o))}</span></div>}
                 {nominalNote(o) && <p className="kbi-sd-sub">{nominalNote(o)}</p>}
               </div>
             )}

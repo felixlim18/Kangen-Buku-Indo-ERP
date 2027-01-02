@@ -118,9 +118,9 @@ export const NominalWindow: React.FC<WindowProps & { r: Receivable; to?: number;
   if (r.paid > 0 && !quick.has(done)) quick.set(done, `Sesuai yang sudah masuk, ${amt(done)}`);
   if (!quick.has(r.total)) quick.set(r.total, `Nominal sekarang, ${amt(r.total)}`);
   const rows = ([
-    ['Harga buku', r.subtotal, r.subtotal], ['Diskon', -r.discount, ok ? -discount : -r.discount], ['Biaya platform', -r.fee, -r.fee],
+    ['Harga buku', r.subtotal, r.subtotal], ['Diskon', -r.discount, ok ? -discount : -r.discount], ['Biaya platform', -r.fee, -r.fee], ['Sudah ditransfer di muka', -r.dp, -r.dp],
     ['Masuk ke rekening', r.total, ok ? to : r.total, true], ['Sudah diterima', r.paid, ok && willPay ? r.paid + left : r.paid], ['Sisa piutang', leftOf(r), ok ? (willPay ? 0 : left) : leftOf(r)],
-  ] as [string, number, number, boolean?][]).filter(([k, a, b]) => (k !== 'Diskon' && k !== 'Biaya platform') || a || b);
+  ] as [string, number, number, boolean?][]).filter(([k, a, b]) => !['Diskon', 'Biaya platform', 'Sudah ditransfer di muka'].includes(k) || a || b);
   return (
     <Win
       title="Ubah nominal piutang" sub={`${r.name}, ${codes(r)}`} onClose={onClose} disabled={!ok}

@@ -1,5 +1,6 @@
 // Panel rincian order di samping daftar kerja. Rincian lengkap (jendela lama) tetap satu klik dari sini.
 import React, { useEffect, useState } from 'react';
+import { payMethodText, upfrontOf } from '../../../lib/dp';
 import { sidePanel } from '../../../lib/side-panel';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '../../../lib/firebase';
@@ -83,7 +84,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({ row, view, coverOfBook, 
   const main = mainAction(row, { canEdit: view.canEdit, canIncome: view.canIncome });
   // Ganti pilihan dan Batalkan salah kirim punya tempat sendiri di bagian Salah Kirim
   const actions = menuActions(row, view).filter((a) => a.key !== 'wrongChange' && a.key !== 'wrongCancel');
-  const transfer = order.paymentMethod === 'Transfer' && !unbilledText(order);
+  const transfer = upfrontOf(order) > 0 && !unbilledText(order);
   const pays = usePayments(order.id, transfer && view.canViewAmount && (order.amountPaid || 0) > 0);
   const tr = transfer ? fromSalesOrder(order) : null;
 
@@ -152,9 +153,11 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({ row, view, coverOfBook, 
 
       {tr && view.canViewAmount && (
         <section className="kbi-sd-pay kbi-sd-num" aria-label="Pembayaran transfer">
-          <h3>Pembayaran · Transfer <span data-tone={leftOf(tr) > 0 ? 'amber' : 'green'}>{leftOf(tr) > 0 ? (tr.paid ? 'Sebagian' : 'Belum dibayar') : 'Lunas'}</span></h3>
-          <div><span>Sudah diterima</span><span>{ntd(tr.paid)}</span></div>
-          {leftOf(tr) > 0 && <div><span>Sisa</span><span>{ntd(leftOf(tr))}</span></div>}
+          <h3>Pembayaran · {payMethodText(order)} <span data-tone={leftOf(tr) > 0 ? 'amber' : 'green'}>{leftOf(tr) > 0 ? (tr.paid ? 'Sebagian' : tr.dp ? 'Belum ditransfer' : 'Belum dibayar') : tr.dp ? 'Sudah ditransfer' : 'Lunas'}</span></h3>
+          {tr.dp > 0 && <div><span>Transfer di muka</span><span>{ntd(tr.dp)}</span></div>}
+          {tr.dp > 0 && <div><span>Dibayar COD</span><span>{ntd(tr.cod)}</span></div>}
+          <div><span>{tr.dp ? 'Transfer diterima' : 'Sudah diterima'}</span><span>{ntd(tr.paid)}</span></div>
+          {leftOf(tr) > 0 && <div><span>{tr.dp ? 'Kurang transfer' : 'Sisa'}</span><span>{ntd(leftOf(tr))}</span></div>}
           {!!pays?.length && <ul>{pays.map((p) => { const l = paymentLine(p); return <li key={p.journalId}><span>{dayText(p.date)}</span><span data-tone={l.out ? 'red' : undefined}>{l.text}</span></li>; })}</ul>}
           {view.canIncome && view.canEdit && (
             <div className="kbi-sd-pay__acts">

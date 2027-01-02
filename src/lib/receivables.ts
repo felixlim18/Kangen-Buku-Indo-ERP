@@ -30,6 +30,8 @@ export interface Receivable {
   fee: number;
   total: number;
   paid: number;
+  /** Transfer + COD: DP yang sudah dipakai waktu Selesai. Tidak termasuk `total` dan `paid`, karena tidak pernah jadi piutang. */
+  dp: number;
   off: number;
   due: string;
   sortMs: number;
@@ -52,14 +54,14 @@ export const fromOrder = (id: string, o: any): Receivable => ({
   id, source: 'so', code: String(o.orderCode || id).replace(/^#+/, ''), orderNo: String(o.orderNumber || '').trim(), fmResi: FM(sanitizeResiNumber(o.shipment?.shippingNumber)),
   name: displayName(o as SalesOrder), channel: o.platformChannel || o.platformOrder || 'Lainnya', via: o.pickupLogistics || '',
   subtotal: o.subtotal ?? (o.totalPrice || 0) + (o.discount || 0) + (o.platformFee || 0), discount: o.discount || 0, fee: o.platformFee || 0,
-  total: o.totalPrice || 0, paid: o.amountPaid || 0, off: o.writtenOff || 0, due: o.dueDate || '',
+  total: (o.totalPrice || 0) - (o.dpApplied || 0), paid: Math.max(0, (o.amountPaid || 0) - (o.dpApplied || 0)), dp: o.dpApplied || 0, off: o.writtenOff || 0, due: o.dueDate || '',
   sortMs: getTimestampMs(o.completedAt) || getTimestampMs(o.createdAt) || 0, paidMs: getTimestampMs(o.receivablePaidAt) || 0,
   platformPayment: o.platformPayment || undefined, changes: o.nominalChanges || [],
 });
 
 export const fromManual = (id: string, m: any): Receivable => ({
   id, source: 'manual', code: m.receivableCode || id, orderNo: '', fmResi: '', name: m.debtorName || 'Tanpa nama', channel: 'Manual', via: m.notes || '',
-  subtotal: m.amountNTD || 0, discount: 0, fee: 0, total: m.amountNTD || 0, paid: m.amountPaid || 0, off: m.writtenOff || 0, due: m.dueDate || '',
+  subtotal: m.amountNTD || 0, discount: 0, fee: 0, total: m.amountNTD || 0, paid: m.amountPaid || 0, dp: 0, off: m.writtenOff || 0, due: m.dueDate || '',
   sortMs: getTimestampMs(m.createdAt) || 0, paidMs: getTimestampMs(m.receivablePaidAt) || 0, changes: [],
 });
 
@@ -138,9 +140,10 @@ export const nominalProblem = (r: Receivable, to: number): string => {
 export const discountAfter = (r: Pick<Receivable, 'discount' | 'total'>, to: number): number => r.discount + r.total - to;
 
 /** Catatan di Sales Order kalau nominalnya pernah diubah dari Piutang Usaha */
-export const nominalNote = (o: { nominalChanges?: NominalChange[] }): string => {
-  const c = o.nominalChanges?.[o.nominalChanges.length - 1];
-  return c ? `Nominal diubah dari ${amt(c.from)} jadi ${amt(c.to)} di Piutang Usaha, ${dayText(c.date)}${c.by ? ` oleh ${c.by}` : ''}${c.note ? `. ${c.note}` : ''}` : '';
+export const nominalNote = (o: { nominalChanges?: NominalChange[]; dpApplied?: number | null }): string => {
+  // Di Piutang nominalnya tanpa DP, di Sales Order totalnya dengan DP
+  const c = o.nominalChanges?.[o.nominalChanges.length - 1], dp = o.dpApplied || 0;
+  return c ? `Nominal diubah dari ${amt(c.from + dp)} jadi ${amt(c.to + dp)} di Piutang Usaha, ${dayText(c.date)}${c.by ? ` oleh ${c.by}` : ''}${c.note ? `. ${c.note}` : ''}` : '';
 };
 
 // ===== Catat ke dokumen =====

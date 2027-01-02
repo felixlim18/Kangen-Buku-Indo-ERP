@@ -1,3 +1,4 @@
+import { payMethodText } from '../lib/dp';
 import crypto from 'crypto';
 import { Request, Response } from 'express';
 import { getDb, isAdminConfigured, doc, setDoc, getDoc, getDocs, collection } from './firestore-admin';
@@ -309,7 +310,7 @@ export async function lineNotifyOrderEndpoint(req: Request, res: Response) {
 👤 *Pembeli:* ${customerName} ${partnerName ? `(${partnerName})` : ''}
 🏷️ *Kategori:* ${buyerType || 'Retail'}
 🛒 *Channel:* ${platformChannel || 'Direct'}
-💳 *Pembayaran:* ${paymentMethod || '-'}
+💳 *Pembayaran:* ${payMethodText({ paymentMethod, dpCents: orderData.dpCents }) || '-'}
 📍 *Status:* ${statusBadge}
 ----------------------------------------
 📚 *Daftar Pesanan:*

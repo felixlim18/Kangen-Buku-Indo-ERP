@@ -2,6 +2,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowUpDown, Check, ChevronDown, Library, Loader2, Printer, Truck, Zap, X } from 'lucide-react';
 import type { SalesOrder, SalesOrderItem } from '../../../types';
+import { DP_LABEL, dpOf } from '../../../lib/dp';
 import type { PrintSection } from '../../../lib/auto-ship';
 import { getResiSource } from '../../../lib/sales-queue';
 import { isUnpaidTransferOrder } from '../../../lib/db-helpers';
@@ -67,6 +68,7 @@ const items = (o: SalesOrder) => (o.items || []).filter((it) => !it.markedTertin
 const payText = (o: SalesOrder): string => {
   if (unbilledText(o)) return unbilledText(o);
   const method = o.paymentMethod || 'COD';
+  if (dpOf(o)) return `${DP_LABEL}${isUnpaidTransferOrder(o) ? ', transfer belum lunas' : ''}`;
   if (method !== 'Transfer') return method;
   return isUnpaidTransferOrder(o) ? 'Transfer belum lunas' : 'Transfer lunas';
 };

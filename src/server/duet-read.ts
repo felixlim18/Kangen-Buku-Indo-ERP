@@ -10,6 +10,7 @@ import { balanceAt, cashCheck, cashLines, checkRows, dateOf, KIND_LABEL, lastBan
 import { toLocalDateStr } from '../lib/date-utils';
 import { billDebt, billName, cardBook, type CardBill } from '../lib/card';
 import { debtList, type Debt } from '../lib/debts';
+import { codBillOf, dpOf, payMethodText } from '../lib/dp';
 import { FALLBACK_IDR_PER_NTD } from '../lib/exchangeRateConstants';
 import { adBuy, beban, BEBAN_KIND, ntExact, rpText } from '../lib/expense-list';
 import { buildFreightViews, FREIGHT_LABEL, FREIGHT_STAGES, matchesFreight } from '../lib/freight-list';
@@ -132,13 +133,13 @@ async function penjualanText({ ym, today }: Ask): Promise<string[]> {
   ];
 }
 const orderStatus = (o: SalesOrder) => statusText(fromSalesOrder(o));
-const orderLine = (o: SalesOrder) => parts(displayCode(o), day(getOrderDateMs(o)), displayName(o), o.platformChannel, orderStatus(o), ntExact(nominalOf(o)), o.paymentMethod, `${(o.items || []).length} judul`);
+const orderLine = (o: SalesOrder) => parts(displayCode(o), day(getOrderDateMs(o)), displayName(o), o.platformChannel, orderStatus(o), ntExact(nominalOf(o)), payMethodText(o), `${(o.items || []).length} judul`);
 async function orderText({ ym, picked, cari }: Ask): Promise<string[]> {
   const orders = (await all('salesOrders') as SalesOrder[]).sort((a, b) => getOrderDateMs(b) - getOrderDateMs(a));
   const rows = orders.filter((o) => (cari && !picked ? true : day(getOrderDateMs(o)).startsWith(ym)) && (!cari || has(cari, o.orderCode, o.orderNumber, o.customerName, o.customerPlatformName, o.shipment?.shippingNumber, o.platformChannel, orderStatus(o), ...(o.items || []).map((i) => i.bookName))));
   if (cari && rows.length && rows.length <= 3) return rows.flatMap((o) => [
     orderLine(o), ...(o.items || []).map((i) => `- ${i.bookName} x${i.qty}${i.isFree ? ', hadiah' : `, ${ntExact(i.lineTotal ?? (i.unitPrice || 0) * i.qty)}`}${i.markedTertinggal ? ', TERTINGGAL' : ''}${i.markedRefund ? ', REFUND' : ''}`),
-    `  ${parts(o.orderNumber && `Nomor order ${o.orderNumber}`, o.discount > 0 && `diskon ${ntExact(o.discount)}`, !!o.platformFee && `biaya platform ${ntExact(o.platformFee)}`, `total ${ntExact(o.totalPrice || 0)}`, `sudah dibayar ${ntExact(o.amountPaid || 0)}`, o.pickupLogistics && `kirim lewat ${o.pickupLogistics}`, o.shipment?.shippingNumber && `resi ${o.shipment.shippingNumber}`, !!o.shippedAt && `dikirim ${day(getTimestampMs(o.shippedAt) || 0)}`, !!o.completedAt && `selesai ${day(getTimestampMs(o.completedAt) || 0)}`, o.parentOrderCode && `dari ${o.parentOrderCode}`)}`,
+    `  ${parts(o.orderNumber && `Nomor order ${o.orderNumber}`, o.discount > 0 && `diskon ${ntExact(o.discount)}`, !!o.platformFee && `biaya platform ${ntExact(o.platformFee)}`, `total ${ntExact(o.totalPrice || 0)}`, `sudah dibayar ${ntExact(o.amountPaid || 0)}`, dpOf(o) > 0 && `transfer di muka ${ntExact(dpOf(o))}, tagihan COD ${ntExact(codBillOf(o))}`, o.pickupLogistics && `kirim lewat ${o.pickupLogistics}`, o.shipment?.shippingNumber && `resi ${o.shipment.shippingNumber}`, !!o.shippedAt && `dikirim ${day(getTimestampMs(o.shippedAt) || 0)}`, !!o.completedAt && `selesai ${day(getTimestampMs(o.completedAt) || 0)}`, o.parentOrderCode && `dari ${o.parentOrderCode}`)}`,
   ]);
   const by = new Map<string, number>(); for (const o of rows) by.set(orderStatus(o), (by.get(orderStatus(o)) || 0) + 1);
   return [`${rows.length} order${cari ? ` cocok dengan "${cari}"` : ''}${cari && !picked ? '' : ` di ${monthName(ym)}`}${by.size ? `: ${[...by].map(([k, n]) => `${n} ${k}`).join(', ')}` : ''}. Terbaru di atas.`, ...list(rows, orderLine)];
