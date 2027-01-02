@@ -285,6 +285,7 @@ export const RefundWindow: React.FC<{
   const shipped = t.status === 'shipped';
   const after = [
     returned ? 'SO tetap Return. Bukunya diurus lewat Sudah diambil di Sales Orders.' : `SO ${t.code} dibatalkan${t.status === 'packed' ? ', bukunya kembali ke stok' : ''}.`,
+    !returned && t.order.websiteOrder ? `Pesanan website #${t.order.websiteOrder.number} ikut batal dan pembeli menerima email.` : '',
     how === 'balik' ? `Uang ${outText} tercatat keluar ${dayText(date)}.` : target ? `SO ${target.code} jadi sudah dibayar ${ntd(target.paid + sum)}, sisa ${ntd(Math.max(0, leftOf(target) - sum))}.` : '',
   ].filter(Boolean);
   return (

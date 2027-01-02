@@ -32,6 +32,8 @@ import { getKemasItems, isPendingOrder } from '../../lib/sales-queue';
 import { isIncomplete } from '../../lib/order-data';
 import { canUndoSplit } from '../../lib/split-order';
 import { isKu, isSk, isWaitingReturn, itemNote, startBlock, unbilledText } from '../../lib/wrong-ship';
+import { webLabel } from '../../lib/website-order';
+import { WebNotice } from './WebsiteOrder';
 import { WrongTag } from './wrong-ship/WrongShipPart';
 
 interface SalesOrderDetailDrawerProps {
@@ -316,6 +318,7 @@ export const SalesOrderDetailDrawer: React.FC<SalesOrderDetailDrawerProps> = ({
 
           {/* Scrollable Content Body */}
           <div data-vaul-no-drag className="flex-1 overflow-y-auto overscroll-contain p-4 space-y-4 text-neutral-800 dark:text-neutral-200">
+            <WebNotice order={order} canEdit />
             {/* 1. Informasi Pesanan Card */}
             <div className="bg-white dark:bg-neutral-900 rounded-2xl p-4 border border-neutral-200/80 dark:border-neutral-800 shadow-xs space-y-3.5">
               <div className="flex items-center gap-2 border-b border-neutral-100 dark:border-neutral-800 pb-2.5">
@@ -334,7 +337,7 @@ export const SalesOrderDetailDrawer: React.FC<SalesOrderDetailDrawerProps> = ({
                     {isMarketplace ? 'Marketplace' : isReseller ? 'Reseller' : 'Direct Order'}
                   </div>
                   <div className="text-[11px] text-neutral-500">
-                    {order.platformChannel || order.platformOrder || order.orderType || '—'}
+                    {order.websiteOrder ? `${webLabel(order)} #${order.websiteOrder.number}` : order.platformChannel || order.platformOrder || order.orderType || '—'}
                   </div>
                 </div>
 

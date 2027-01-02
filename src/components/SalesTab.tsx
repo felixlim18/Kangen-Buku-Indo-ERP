@@ -133,6 +133,8 @@ import { formatPrintResult, getPrintSection, publishLabelBooks, requestPrintLabe
 import { isIopenManualCandidate, iopenOrderBlockReason, buildIopenOrderRequest } from '../lib/iopen-order';
 import { runIopenOrder, setIopenAuto, IOPEN_AUTO_SETTINGS_DOC, type IopenAutoSettings } from '../lib/iopen-auto-order';
 import { feeIsOn, normalizePlatform, settingsNav, visibleItems } from '../lib/settings-lists';
+import { cancelNotDelete, webIdsToLearn } from '../lib/website-order';
+import { WebCancelWindow, WebNotice } from './sales/WebsiteOrder';
 import { buildShopeeDraft, shopeeIdsToLearn, shopeeListingKey, normalizeTitle, matchBookByShopeeId } from '../lib/shopee-import';
 import { createCatalogBook } from '../lib/catalog-create';
 
@@ -605,6 +607,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
 
   // Delete Order Confirmation state
   const [selectedOrderForDelete, setSelectedOrderForDelete] = useState<SalesOrder | null>(null);
+  const [webCancelOrder, setWebCancelOrder] = useState<SalesOrder | null>(null);
   const [isDeleteOrderSubmitting, setIsDeleteOrderSubmitting] = useState(false);
 
   // Split Order (Opsi Kirim Partial) state
@@ -1777,7 +1780,8 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
   const replaceUnknownCartItem = (idx: number, book: Book) => {
     const old = cartItems[idx];
     if (!old) return;
-    const price = book.shopeePrice || book.generalPrice || 0;
+    // Pesanan website: harganya sudah disetujui pembeli waktu checkout
+    const price = old.websiteProductId ? old.unitPrice : book.shopeePrice || book.generalPrice || 0;
     const nextItems = [...cartItems];
     nextItems[idx] = {
       ...old,
@@ -1785,7 +1789,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
       bookName: book.bookName,
       bookCover: book.cover || '',
       unitPrice: old.isFree ? 0 : price,
-      lineTotal: old.isFree ? 0 : price * old.qty,
+      lineTotal: old.isFree ? 0 : old.websiteProductId ? old.lineTotal : price * old.qty,
       cogsSnapshot: inventories.find(i => i.bookId === book.id)?.movingAverageCost || 0,
     };
     setCartItems(nextItems);
@@ -1846,6 +1850,12 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
   // Simpan pasangan buku <-> listing Shopee setelah draft disimpan, supaya Tarik Shopee berikutnya
   // langsung cocok lewat ID. Gagal di sini tidak menggagalkan penyimpanan order.
   const rememberShopeeIds = async (items: SalesOrderItem[]) => {
+    for (const { bookId, websiteId } of webIdsToLearn(items, books)) {
+      try {
+        await updateDoc(doc(db, 'catalog', bookId), { websiteId });
+        setBooks(prev => prev.map(b => (b.id === bookId ? { ...b, websiteId } : b)));
+      } catch (err) { console.warn('Gagal menyimpan Website ID ke katalog:', err); }
+    }
     const learn = shopeeIdsToLearn(items, books);
     if (!learn.length) return;
     try {
@@ -3190,7 +3200,8 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
 
   const handleDeleteOrder = (order: SalesOrder) => {
     if (stopWrong(order, 'Belum bisa dihapus', removeBlock(order) || splitRemoveBlock(order, orders))) return;
-    setSelectedOrderForDelete(order);
+    // Pesanan website dibatalkan, bukan dihapus: kalau dihapus, pesanannya di website tetap jalan
+    if (cancelNotDelete(order)) setWebCancelOrder(order); else setSelectedOrderForDelete(order);
   };
 
   /** Bagian Salah Kirim di rincian HP dan tablet */
@@ -4804,7 +4815,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
                   ) : (
                     <>
                       <div>Direct Order</div>
-                      <div className="text-[12px] text-neutral-500 font-medium mt-0.5">{o.platformChannel || o.platformOrder || o.orderType || '–'}</div>
+                      <div className="text-[12px] text-neutral-500 font-medium mt-0.5">{o.websiteOrder ? `Orderan Website #${o.websiteOrder.number}` : o.platformChannel || o.platformOrder || o.orderType || '–'}</div>
                     </>
                   )}
                 </div>
@@ -5084,6 +5095,7 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
                 </div>
               </div>
 
+              <WebNotice order={o} canEdit={isStaffValue} />
               {wrongPartOf(o)}
 
               <div>
@@ -5450,7 +5462,8 @@ export const SalesTab: React.FC<SalesTabProps> = ({ setTab }) => {
       case 'iopenTry': return handleIopenOrder(order, true);
       case 'refund': return setRefundConfirmOrder(order);
       case 'dropLeft': return handleCancelTertinggal(order);
-      case 'remove': return handleDeleteOrder(order);
+      case 'remove':
+      case 'cancelWeb': return handleDeleteOrder(order);
       case 'detail': return setViewingOrderDetail(order);
       case 'transfer': // dibaca IncomeTab
         localStorage.setItem('open_income_order', order.id);
@@ -8434,6 +8447,8 @@ createPortal(
           document.body
         );
       })())}
+
+      {webCancelOrder && <WebCancelWindow order={webCancelOrder} cover={coverOfOrder(webCancelOrder)} uid={user?.uid || 'anonymous'} onClose={() => setWebCancelOrder(null)} />}
 
       {/* ================= MODAL: Konfirmasi Hapus Orderan ================= */}
       {selectedOrderForDelete && (isDesktopTier ? (

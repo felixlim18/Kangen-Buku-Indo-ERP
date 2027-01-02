@@ -13,6 +13,7 @@ import {
   getKemasItems, getOrderResi, getResiSource, hasUnmatchedBook, isLateShipped, shippedAge, type GroupKey, type MissingBook, type Overtaken, type QueueEntry,
 } from './sales-queue';
 import { missingData } from './order-data';
+import { cancelNotDelete, webLabel, webNotice } from './website-order';
 import { canUndoSplit, listText } from './split-order';
 import { isKu, isSk, isUnbilled, isWaitingReturn, startBlock, unbilledText, wrongShipTag, type TagTone } from './wrong-ship';
 
@@ -24,6 +25,8 @@ export type ActionKey =
   | 'revert' | 'split' | 'undoSplit' | 'invoice' | 'reco' | 'iopen' | 'remove'
   // Order transfer yang sudah dibayar: batal lewat jendela Kembalikan uang (Penerimaan Transfer)
   | 'cancelPaid' | 'refundPaid'
+  // Pesanan website dibatalkan, bukan dihapus (lib/website-order.ts)
+  | 'cancelWeb'
   // Salah kirim (lib/wrong-ship.ts)
   | 'wrong' | 'wrongChange' | 'wrongCancel' | 'returnResi' | 'buyAgain'
   // Hanya di rincian lengkap (order-detail.ts)
@@ -208,7 +211,7 @@ export const rowText = ({ order: o, group, entry }: Row, { courier, unpaidTransf
   const wanted = group === 'ready' && entry?.ahead ? wantedText(entry.ahead, now) : '';
   const iopen = iopenText(o);
   const pay = payment(o, unpaidTransfer);
-  const channel = o.platformChannel || o.platformOrder || '';
+  const channel = webLabel(o) || o.platformChannel || o.platformOrder || '';
   const ordered = shortDate(getOrderDateMs(o), now);
   const days = ageDays(getOrderDateMs(o), now);
   const resi = getOrderResi(o);
@@ -295,6 +298,7 @@ export const rowText = ({ order: o, group, entry }: Row, { courier, unpaidTransf
       break;
   }
 
+  if (group !== 'cancel' && webNotice(o)) { info = 'Batal di website'; infoTone = 'red'; infoIsResi = false; }
   // Di hasil pencarian statusnya sudah tertulis di chip
   if (searching && group === 'ready') { info = ''; sub = 'siap dikemas'; }
   if (searching && (group === 'shipped' || group === 'done' || group === 'cancel')) info = '';
@@ -385,6 +389,7 @@ export const orderFacts = ({ order: o, group, entry }: Row, courier: string, now
     { label: 'Nama pembeli', value: buyer, copy: buyer },
     { label: 'Telepon', value: o.phoneNumber || '', copy: o.phoneNumber },
     { label: 'Kirim lewat', value: [courier, store].filter(Boolean).join(', '), copy: store },
+    { label: 'No. website', value: o.websiteOrder ? `#${o.websiteOrder.number}` : '', copy: o.websiteOrder?.number },
     { label: 'Nomor order', value: o.orderNumber || '', copy: o.orderNumber, edit: edit('orderNumber') },
     ...(resi ? [] : [resiFact]), // masih kosong: tidak mendahului data pembeli
     { label: 'Tertahan', value: group === 'hold' ? holdText(o, entry, now) : '' },
@@ -500,7 +505,7 @@ export const menuActions = ({ order: o, group, entry }: Row, { canEdit, canIncom
       isIopenManualCandidate(o) && { key: 'iopen', label: 'Buat order iOPEN' },
       entry?.hold !== 'pin' && (o.isPinned ? { key: 'unpin', label: 'Lepas pin' } : { key: 'pin', label: 'Pin order' }),
       reco,
-      hasTransferMoney(o) ? canIncome && { key: 'cancelPaid', label: 'Batalkan order', danger: true } : !isKu(o) && { key: 'remove', label: 'Hapus order', danger: true },
+      hasTransferMoney(o) ? canIncome && { key: 'cancelPaid', label: 'Batalkan order', danger: true } : cancelNotDelete(o) ? { key: 'cancelWeb', label: 'Batalkan order', danger: true } : !isKu(o) && { key: 'remove', label: 'Hapus order', danger: true },
     );
   } else {
     list.push(

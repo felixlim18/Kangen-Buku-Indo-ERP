@@ -63,10 +63,12 @@ export const OrderRow: React.FC<OrderRowProps> = React.memo(({ row, view, search
           {order.isPinned && row.group !== 'hold' && <Pin size={12} aria-label="Di-pin" />}{t.buyer}
         </span>
         <span className="kbi-sd-sub kbi-sd-from">
-          <i style={{ background: view.channelColor(t.channel) }} aria-hidden="true" />
+          <i style={{ background: view.channelColor(order.websiteOrder ? 'Website' : t.channel) }} aria-hidden="true" />
           {/* SO turunan: akhirannya (-SK, -KU, -BL, -SISA) harus terbaca, jadi nama salurannya cukup lewat warna */}
-          <span className="kbi-sd-cut" title={`${t.channel} ${t.code}`}>{!order.wrongShipOf && !order.parentOrderId && <span className="kanal">{t.channel} </span>}<span className="kbi-sd-num">{t.code}</span></span>
+          <span className="kbi-sd-cut" title={`${t.channel} ${t.code}`}>{!order.wrongShipOf && !order.parentOrderId && <span className={order.websiteOrder ? undefined : 'kanal'}>{t.channel} </span>}{!order.websiteOrder && <span className="kbi-sd-num">{t.code}</span>}</span>
         </span>
+        {/* "Orderan Website" panjang: kodenya di baris sendiri supaya tidak terpotong */}
+        {order.websiteOrder && <span className="kbi-sd-sub kbi-sd-num">{t.code}</span>}
       </td>
       <td className="c-kirim">
         <span className="kbi-sd-cut">{t.courier}</span>

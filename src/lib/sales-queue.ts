@@ -309,7 +309,7 @@ export const matchesSearch = (o: SalesOrder, text: string): boolean => {
   const q = text.trim().toLowerCase();
   if (!q) return true;
   return [
-    o.orderCode, o.customerName, o.customerPlatformName, o.phoneNumber, o.orderNumber, getOrderResi(o), o.pickupDetails,
+    o.orderCode, o.customerName, o.customerPlatformName, o.phoneNumber, o.orderNumber, o.websiteOrder && `#${o.websiteOrder.number}`, getOrderResi(o), o.pickupDetails,
     ...(o.items || []).map((it) => it.bookName),
   ].some((v) => String(v || '').toLowerCase().includes(q));
 };

@@ -15,6 +15,8 @@ import { leftOutText } from '../../../lib/split-order';
 import { displayCode, displayName, GROUP_STATUS, missingText, type ActionKey, type Row, type RowAction } from '../../../lib/sales-row-view';
 import type { RowView } from './OrderRow';
 import { itemNote } from '../../../lib/wrong-ship';
+import { webLabel } from '../../../lib/website-order';
+import { WebNotice } from '../WebsiteOrder';
 import { WrongShipPart, WrongTag, type WrongShipPartProps } from '../wrong-ship/WrongShipPart';
 import { BigWindow, Cover, Menu } from './parts';
 import './OrderWindows.css';
@@ -57,7 +59,7 @@ export const OrderDetail: React.FC<OrderDetailProps> = (props) => {
   const { canEdit, canIncome, canViewAmount } = view;
   const name = displayName(o);
   const market = isMarketplaceOrder(o);
-  const channel = o.platformChannel || o.platformOrder || '';
+  const channel = webLabel(o) || o.platformChannel || o.platformOrder || '';
   const unpaidTransfer = isUnpaidTransferOrder(o);
   const status = GROUP_STATUS[group];
   const reason = orderReason(row, { purchaseOrders, stockReady, canShip, canViewAmount });
@@ -96,6 +98,7 @@ export const OrderDetail: React.FC<OrderDetailProps> = (props) => {
       </ol>
 
       <div className="kbi-sd-detail__scroll">
+        <WebNotice order={o} canEdit={canEdit} />
         <div className="kbi-sd-why" data-kind={reason.tone}>
           <p><b>{reason.head}</b> {reason.text}</p>
           {actions.split && <button type="button" className="kbi-sd-btn" disabled={!!busy} onClick={() => run('split')}>{actions.split.label}</button>}

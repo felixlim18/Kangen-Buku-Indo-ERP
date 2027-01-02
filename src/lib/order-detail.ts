@@ -231,6 +231,7 @@ export const detailFacts = (o: SalesOrder, { courier, unpaidTransfer, bankAccoun
       title: 'Order',
       facts: [
         { label: 'Reseller', value: isResellerOrder(o) ? text(o.partnerName) : '' },
+        copyable('Pesanan website', o.websiteOrder ? `#${o.websiteOrder.number}` : ''),
         copyable('Nomor order', text(o.orderNumber)),
         ...[iopenFact(o)].filter((f): f is DetailFact => !!f),
         copyable('Nama akun', text(o.customerName) ? account : '', false),

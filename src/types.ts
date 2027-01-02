@@ -60,6 +60,8 @@ export interface SalesOrderItem {
   shopeeItemId?: string;
   shopeeModelId?: string;
   shopeeSku?: string;
+  /** ID produk atau variasi di website, supaya buku yang dicocokkan manual bisa diingat (lib/website-order.ts) */
+  websiteProductId?: string;
   // Promo (lib/promo.ts): bagian potongan promo per buku dalam sen (boleh pecahan), dan jumlah yang gratis dari promo Hadiah buku
   promoPerUnit?: number;
   promoFree?: number;
@@ -185,6 +187,8 @@ export interface SalesOrder {
   dueDate?: string; // YYYY-MM-DD, dihitung dari completedAt + paymentTermsDays saat SO diselesaikan
   customerNote?: string;
   orderNumber?: string;
+  /** Pesanan kangenbukuindo.com. Nomornya sengaja tidak di `orderNumber`, yang dipakai untuk iOPEN dan resi */
+  websiteOrder?: import('./lib/website-order').WebsiteOrderInfo;
   estimatedShippingDate?: string;
   buyerType?: 'langsung' | 'reseller' | 'marketplace';
   perluKonfirmasiSebelumKirim?: boolean;

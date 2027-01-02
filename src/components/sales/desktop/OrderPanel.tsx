@@ -17,6 +17,7 @@ import { Cover, Menu } from './parts';
 import { canReceiveHere } from './OrderRow';
 import { leftOutText } from '../../../lib/split-order';
 import { itemNote, unbilledText } from '../../../lib/wrong-ship';
+import { WebNotice } from '../WebsiteOrder';
 import { WrongShipPart, WrongTag, type WrongShipPartProps } from '../wrong-ship/WrongShipPart';
 
 /** Uang masuk dan keluar order transfer ini, langsung dari jurnalnya */
@@ -100,6 +101,8 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({ row, view, coverOfBook, 
         <h2>{accountName(order)}</h2>
         <p>{[t.channel, typeof busy === 'string' ? busy : t.pay].filter(Boolean).join(', ')}</p>
       </div>
+
+      <WebNotice order={order} canEdit={view.canEdit} />
 
       <ol className="kbi-sd-steps">
         {orderSteps(order).map((s) => (

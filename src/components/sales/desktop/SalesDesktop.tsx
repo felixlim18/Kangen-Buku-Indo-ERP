@@ -41,7 +41,7 @@ import { OvertakeAllWindow, OvertakeWindow, type OvertakeEnv, type OvertakeItem 
 /** Tindakan yang membuka jendela lama di SalesTab. `ship` = order yang harus dicek dulu sebelum dikirim. */
 export type OrderWindow =
   | 'edit' | 'packNow' | 'transfer' | 'ship' | 'print' | 'complete' | 'return' | 'pickedUp' | 'revert' | 'split' | 'invoice'
-  | 'reco' | 'iopen' | 'remove' | 'iopenTry' | 'refund' | 'dropLeft' | 'detail';
+  | 'reco' | 'iopen' | 'remove' | 'cancelWeb' | 'iopenTry' | 'refund' | 'dropLeft' | 'detail';
 
 export interface SalesDesktopProps {
   /** Semua order: dipakai membagi stok, jadi tidak boleh yang sudah difilter */
@@ -368,8 +368,8 @@ export const SalesDesktop: React.FC<SalesDesktopProps> = (props) => {
         yes: 'Buang dan edit', no: 'Kembali', danger: true, run: () => openOld('edit'),
       });
     }
-    const no = key === 'revert' ? revertBlock(o) : key === 'return' ? returnBlock(o) : key === 'remove' ? removeBlock(o) || splitRemoveBlock(o, orders) : key === 'undoSplit' ? undoSplitBlock(splitPair(o, orders)) : '';
-    if (no) return setWrong({ kind: 'block', id: o.id, block: { title: key === 'revert' ? 'Belum bisa dikembalikan' : key === 'return' ? 'Tidak bisa ditandai Return' : key === 'undoSplit' ? 'Kirim sebagian belum bisa dibatalkan' : 'Belum bisa dihapus', text: no, ...(o.wrongShipOf ? { openId: o.wrongShipOf.id, openCode: tagCode(o.wrongShipOf.code) } : {}) } });
+    const no = key === 'revert' ? revertBlock(o) : key === 'return' ? returnBlock(o) : key === 'remove' || key === 'cancelWeb' ? removeBlock(o) || splitRemoveBlock(o, orders) : key === 'undoSplit' ? undoSplitBlock(splitPair(o, orders)) : '';
+    if (no) return setWrong({ kind: 'block', id: o.id, block: { title: key === 'revert' ? 'Belum bisa dikembalikan' : key === 'return' ? 'Tidak bisa ditandai Return' : key === 'undoSplit' ? 'Kirim sebagian belum bisa dibatalkan' : key === 'cancelWeb' ? 'Belum bisa dibatalkan' : 'Belum bisa dihapus', text: no, ...(o.wrongShipOf ? { openId: o.wrongShipOf.id, openCode: tagCode(o.wrongShipOf.code) } : {}) } });
     switch (key) {
       case 'wrong':
       case 'wrongChange':

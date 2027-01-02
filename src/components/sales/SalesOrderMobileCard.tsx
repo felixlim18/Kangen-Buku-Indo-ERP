@@ -25,6 +25,7 @@ import { getEffectiveOrderLogistics } from '../../lib/sales-logistics-utils';
 import { isIncomplete, missingData } from '../../lib/order-data';
 import { canUndoSplit, listText } from '../../lib/split-order';
 import { isSk, isWaitingReturn, startBlock, unbilledText } from '../../lib/wrong-ship';
+import { cancelNotDelete, webLabel, webNotice } from '../../lib/website-order';
 import { WrongTag } from './wrong-ship/WrongShipPart';
 
 interface SalesOrderMobileCardProps {
@@ -229,10 +230,10 @@ export const SalesOrderMobileCard: React.FC<SalesOrderMobileCardProps> = React.m
               <span className="text-neutral-300 dark:text-neutral-700 text-xs">•</span>
 
               <span
-                className="text-[11.5px] font-bold truncate max-w-[110px]"
+                className="text-[11.5px] font-bold truncate max-w-[130px]"
                 style={{ color: channelColor }}
               >
-                {channelName}
+                {webLabel(order) || channelName}
               </span>
             </div>
 
@@ -281,6 +282,9 @@ export const SalesOrderMobileCard: React.FC<SalesOrderMobileCardProps> = React.m
           <div className="flex flex-wrap items-center gap-1.5 mb-3 text-[11px] text-neutral-500 dark:text-neutral-400">
             <span className="font-medium">{formattedDate}</span>
             <span className="kbi-sd-theme"><WrongTag order={order} /></span>
+            {webNotice(order)?.tone === 'red' && (
+              <span className="inline-flex items-center px-1.5 py-0.5 rounded-md font-bold text-[10px] bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300">{order.status === 'cancelled' ? 'Website belum batal' : 'Batal di website'}</span>
+            )}
 
             {showReadyStockHighlight && (
               <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md font-bold text-[10px] bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
@@ -661,9 +665,9 @@ export const SalesOrderMobileCard: React.FC<SalesOrderMobileCardProps> = React.m
                     <Trash2 className="w-4 h-4" />
                   </div>
                   <div className="text-left flex-1">
-                    <div className="font-bold">Hapus Orderan</div>
+                    <div className="font-bold">{cancelNotDelete(order) ? 'Batalkan order' : 'Hapus Orderan'}</div>
                     <div className="text-[11px] text-rose-500 font-normal">
-                      Hapus pesanan ini secara permanen
+                      {cancelNotDelete(order) ? 'Pesanan di website ikut batal' : 'Hapus pesanan ini secara permanen'}
                     </div>
                   </div>
                 </button>

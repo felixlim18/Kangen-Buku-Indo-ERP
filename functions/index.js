@@ -49,6 +49,12 @@ exports.sendMetaPurchaseEvent = onDocumentWritten(
       return;
     }
 
+    // Pesanan kangenbukuindo.com: Purchase-nya sudah dikirim oleh website
+    if (orderData.websiteOrder) {
+      logger.info(`Skipped - order [${orderId}] dari website.`);
+      return;
+    }
+
     // 3. NORMALISASI NOMOR TELEPON
     let phHash = null;
     let rawPhone = orderData.phoneNumber || "";
@@ -260,6 +266,25 @@ const DUET_API_KEY = defineSecret("DUET_API_KEY");
 exports.duetMcp = onRequest(
   { region: "asia-east1", secrets: [DUET_API_KEY], timeoutSeconds: 60, memory: "1GiB", maxInstances: 2, invoker: "public" },
   (req, res) => require("./lineWebhook").duetApp(req, res),
+);
+
+// Pesanan kangenbukuindo.com (src/server/website-order.ts): pesanan baru jadi SO draft, dan pembatalan di ERP diteruskan ke website.
+// Kunci: npm run website:setup, lalu tempel yang sama di wp-config.php. Hosting me-rewrite /api/website/order ke websiteOrder.
+const WEBSITE_ORDER_KEY = defineSecret("WEBSITE_ORDER_KEY");
+exports.websiteOrder = onRequest(
+  { region: "asia-east1", secrets: [WEBSITE_ORDER_KEY], timeoutSeconds: 60, memory: "512MiB", maxInstances: 3, invoker: "public" },
+  (req, res) => require("./lineWebhook").websiteOrderHandler(req, res),
+);
+// retry: website yang sedang tidak bisa dihubungi dicoba lagi otomatis, paling lama 24 jam.
+exports.cancelWebsiteOrder = onDocumentWritten(
+  { document: "salesOrders/{orderId}", database: ERP_DATABASE, region: "asia-east1", secrets: [WEBSITE_ORDER_KEY], timeoutSeconds: 60, memory: "256MiB", retry: true },
+  async (event) => {
+    const before = event.data && event.data.before && event.data.before.exists ? event.data.before.data() : null;
+    const after = event.data && event.data.after && event.data.after.exists ? event.data.after.data() : null;
+    if (!after || !after.websiteOrder || after.status !== "cancelled") return;
+    const result = await require("./lineWebhook").cancelWebsiteOrder(event.params.orderId, before, after);
+    if (result) logger.info(`Batal di website: ${event.params.orderId} ${result}`);
+  },
 );
 
 // Card "SO siap dikirim" ke owner LINE (src/server/shipAgent.ts): SO Pending yang stoknya cukup,

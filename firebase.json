@@ -100,6 +100,13 @@
         }
       },
       {
+        "source": "/api/website/order",
+        "function": {
+          "functionId": "websiteOrder",
+          "region": "asia-east1"
+        }
+      },
+      {
         "source": "**",
         "destination": "/index.html"
       }
